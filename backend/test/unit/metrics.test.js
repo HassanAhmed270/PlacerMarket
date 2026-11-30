@@ -1,7 +1,7 @@
 const express = require('express');
 const request = require('supertest');
 const metricsMiddleware = require('../../src/middleware/metricsMiddleware');
-const { snapshotMetrics, recordRequestStatus, recordQueueFailure } = require('../../src/lib/metrics');
+const { snapshotMetrics, recordRequestStatus, recordQueueFailure, recordWebVital } = require('../../src/lib/metrics');
 
 describe('FR-79h: process metrics', () => {
   test('FR-79h: metrics counts requests and status classes', async () => {
@@ -24,6 +24,13 @@ describe('FR-79h: process metrics', () => {
     const before = snapshotMetrics().queueFailures;
     recordQueueFailure();
     expect(snapshotMetrics().queueFailures).toBe(before + 1);
+  });
+
+  test('FR-81d: webVitals appear in process metrics after a posted timing', () => {
+    recordWebVital('LCP', 1200, '/listing/:id');
+    const snapshot = snapshotMetrics();
+    expect(snapshot.webVitals.scope).toContain('reset on restart');
+    expect(snapshot.webVitals.metrics['/listing/:id'].LCP.count).toBeGreaterThan(0);
   });
 
   test('FR-79h: the real app counts requests and status classes', async () => {

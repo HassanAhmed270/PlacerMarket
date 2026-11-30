@@ -19,6 +19,18 @@ afterAll(async () => {
 });
 
 describe('FR-79h: Admin metrics route permissions', () => {
+  test('FR-81d: webVitals appear in Admin metrics after a posted timing', async () => {
+    const app = getApp();
+    const rum = await request(app)
+      .post('/api/rum')
+      .send({ metric: 'LCP', value: 1200, route: '/listing/:id' });
+    expect(rum.status).toBe(204);
+    const admin = await request(app)
+      .get('/api/admin/metrics')
+      .set('Authorization', authHeader(harness.adminId));
+    expect(admin.status).toBe(200);
+    expect(admin.body.webVitals.metrics['/listing/:id'].LCP.count).toBeGreaterThan(0);
+  });
   test('FR-79h: metrics endpoint requires Admin permission and denies Moderator, seller and buyer', async () => {
     const app = getApp();
     const admin = await request(app)
