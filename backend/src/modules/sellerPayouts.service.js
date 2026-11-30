@@ -15,6 +15,7 @@ const reservations = require('./reservations.service');
 const escrowPayments = require('./escrowPayments.service');
 const moneyAudit = require('./moneyAudit.service');
 const settlement = require('./settlement.service');
+const { formatPakistanDateTime, formatPakistanDate } = require('../lib/pakistanTime');
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VALID_METHODS = ['bank', 'easypaisa', 'jazzcash'];
@@ -35,6 +36,30 @@ const PAYOUT_EXPORT_COLUMNS = [
   ['paidOn', 'paid_on'],
   ['paidAt', 'paid_at'],
 ];
+
+const PAYOUT_EXPORT_HEADERS = [
+  'payoutId',
+  'orderId',
+  'sellerId',
+  'attempt',
+  'status',
+  'amount',
+  'currency',
+  'method',
+  'transferReference',
+  'initiatedAt_pkt',
+  'initiatedAt_utc',
+  'paidOn_pkt',
+  'paidOn_utc',
+  'paidAt_pkt',
+  'paidAt_utc',
+];
+
+function utcIsoValue(value) {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'string' && value) return value;
+  return null;
+}
 
 async function getApprovalRequirement(client, amount) {
   let threshold;
@@ -925,12 +950,24 @@ async function exportSellerPayoutsCsv(adminId, sessionId, filters) {
       values
     );
     const csvRows = [
-      PAYOUT_EXPORT_COLUMNS.map(([header]) => header).join(','),
-      ...rows.map((row) => PAYOUT_EXPORT_COLUMNS.map(([, column]) => {
-        const value = row[column];
-        const formattedValue = column === 'paid_on' ? dateOnly(value) : value;
-        return csvCell(formattedValue);
-      }).join(',')),
+      PAYOUT_EXPORT_HEADERS.join(','),
+      ...rows.map((row) => [
+        csvCell(row.id),
+        csvCell(row.order_id),
+        csvCell(row.seller_id),
+        csvCell(row.attempt),
+        csvCell(row.status),
+        csvCell(row.amount),
+        csvCell(row.currency),
+        csvCell(row.method),
+        csvCell(row.transfer_reference),
+        csvCell(formatPakistanDateTime(row.initiated_at)),
+        csvCell(utcIsoValue(row.initiated_at)),
+        csvCell(formatPakistanDate(row.paid_on)),
+        csvCell(dateOnly(row.paid_on)),
+        csvCell(formatPakistanDateTime(row.paid_at)),
+        csvCell(utcIsoValue(row.paid_at)),
+      ].join(',')),
     ];
 
     await moneyAudit.recordMoneyAuditEvent(client, {

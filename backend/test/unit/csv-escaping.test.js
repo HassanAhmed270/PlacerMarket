@@ -1,4 +1,5 @@
 const { csvCell } = require('../../src/modules/sellerPayouts.service');
+const { formatPakistanDateTime } = require('../../src/lib/pakistanTime');
 
 describe('FR-48: payout CSV cell escaping', () => {
   test.each(['=', '+', '-', '@', '\t'])(
@@ -22,5 +23,20 @@ describe('FR-48: payout CSV cell escaping', () => {
   test('null and undefined values become empty cells', () => {
     expect(csvCell(null)).toBe('');
     expect(csvCell(undefined)).toBe('');
+  });
+
+  test('FR-48: payout CSV formula-injection guard still applies to the new columns', () => {
+    expect(csvCell('=26 Nov 2026, 3:45 PM PKT')).toBe("\"'=26 Nov 2026, 3:45 PM PKT\"");
+  });
+
+  test('FR-48, FR-79g: payout CSV shows PKT text and ISO UTC for each date column', () => {
+    expect(formatPakistanDateTime('2026-11-26T10:45:00Z')).toBe('26 Nov 2026, 3:45 PM PKT');
+    expect(new Date('2026-11-26T10:45:00Z').toISOString()).toBe('2026-11-26T10:45:00.000Z');
+  });
+
+  test('FR-79g: payout CSV PKT cells carry the PKT label and no UTC/PST label', () => {
+    const pkt = formatPakistanDateTime('2026-11-26T10:45:00Z');
+    expect(pkt).toBe('26 Nov 2026, 3:45 PM PKT');
+    expect(pkt).not.toMatch(/UTC|PST/);
   });
 });

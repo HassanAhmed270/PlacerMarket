@@ -28,6 +28,28 @@ function adminAuthHeader(adminId, sessionId) {
   return `Bearer ${signAccessToken(adminId, { secret: JWT_SECRET, sessionId })}`;
 }
 
+function splitCsvRow(row) {
+  const cells = [];
+  let cell = '';
+  let quoted = false;
+  for (let index = 0; index < row.length; index += 1) {
+    const char = row[index];
+    if (char === '"' && row[index + 1] === '"') {
+      cell += '"';
+      index += 1;
+    } else if (char === '"') {
+      quoted = !quoted;
+    } else if (char === ',' && !quoted) {
+      cells.push(cell);
+      cell = '';
+    } else {
+      cell += char;
+    }
+  }
+  cells.push(cell);
+  return cells;
+}
+
 async function createAdminSession(adminId) {
   const sessionId = crypto.randomUUID();
   await db.query(
@@ -213,11 +235,15 @@ describe('FR-48: Admin payout CSV export', () => {
     expect(response.headers['content-disposition']).toBe('attachment; filename=payouts.csv');
     expect(response.headers['cache-control']).toBe('private, no-store');
     expect(csv.split('\r\n')[0]).toBe(
-      'payoutId,orderId,sellerId,attempt,status,amount,currency,method,transferReference,initiatedAt,paidOn,paidAt'
+      'payoutId,orderId,sellerId,attempt,status,amount,currency,method,transferReference,initiatedAt_pkt,initiatedAt_utc,paidOn_pkt,paidOn_utc,paidAt_pkt,paidAt_utc'
     );
     const csvRows = csv.split('\r\n');
     expect(csvRows).toHaveLength(2);
-    expect(csvRows[1].split(',')).toHaveLength(12);
+    expect(splitCsvRow(csvRows[1])).toHaveLength(15);
+    expect(csv).toContain('1 Jan 2020, 5:00 PM PKT');
+    expect(csv).toContain('2020-01-01T12:00:00.000Z');
+    expect(csv).not.toContain('PST');
+    expect(csv).not.toContain('UTC PKT');
     expect(csvRows[1].startsWith(`${payout.id},${scenario.orderId},${scenario.sellerId},1,initiated,`)).toBe(true);
     expect(csv.toLowerCase()).not.toMatch(/@|payout_bank_account|payout_wallet_number|wallet details|bank details/);
     for (const value of Object.values(sensitiveRows[0])) {
