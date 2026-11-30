@@ -100,9 +100,9 @@ async function getBusinessDate(client) {
 /** FR-48: format PostgreSQL DATE values without shifting their local calendar date. */
 function dateOnly(value) {
   if (value instanceof Date) {
-    const year = String(value.getFullYear()).padStart(4, '0');
-    const month = String(value.getMonth() + 1).padStart(2, '0');
-    const day = String(value.getDate()).padStart(2, '0');
+    const year = String(value.getUTCFullYear()).padStart(4, '0');
+    const month = String(value.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(value.getUTCDate()).padStart(2, '0');
     return `${year}-${month}-${day}`;
   }
   if (typeof value === 'string') return value.slice(0, 10);

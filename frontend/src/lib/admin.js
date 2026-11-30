@@ -1,3 +1,5 @@
+import { formatPakistanDateTime, pakistanDateTimeInputToIso } from './pakistanTime.js'
+
 const STATUS_LABELS = Object.freeze({
   bag: 'Bag',
   order_placed: 'Order placed',
@@ -128,8 +130,6 @@ export function formatAdminAmount(amount, currency) {
   return currency ? `${currency} ${amount}` : amount
 }
 
-import { formatPakistanDateTime } from './pakistanTime.js'
-
 export function formatAdminDate(value, _options = {}) {
   return formatPakistanDateTime(value)
 }
@@ -222,23 +222,8 @@ export function orderActionEligibility(order, permissions = {}, now = Date.now()
   }
 }
 
-export function localDateTimeToIsoWithOffset(value, offsetMinutes) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
-    return ''
-  }
-  const date = new Date(value)
-  if (!Number.isFinite(date.getTime())) return ''
-  const [year, month, day, hour, minute] = value.split(/[-T:]/).map(Number)
-  if (date.getFullYear() !== year || date.getMonth() + 1 !== month ||
-      date.getDate() !== day || date.getHours() !== hour || date.getMinutes() !== minute) {
-    return ''
-  }
-  const timezoneOffset = Number.isFinite(offsetMinutes) ? offsetMinutes : date.getTimezoneOffset()
-  const localOffset = -timezoneOffset
-  const sign = localOffset >= 0 ? '+' : '-'
-  const absoluteOffset = Math.abs(localOffset)
-  const offset = `${sign}${String(Math.floor(absoluteOffset / 60)).padStart(2, '0')}:${String(absoluteOffset % 60).padStart(2, '0')}`
-  return `${value}:00${offset}`
+export function localDateTimeToIsoWithOffset(value, _offsetMinutes) {
+  return pakistanDateTimeInputToIso(value)
 }
 
 export function validateReturnDecisionForm({ decision, decisionNote, sellerAtFault = false }) {

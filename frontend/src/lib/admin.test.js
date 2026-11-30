@@ -179,6 +179,10 @@ test('FR-86: delivery city toggle labels describe the next action', () => {
   assert.equal(deliveryCityActionLabel(false), 'Activate')
 })
 
+test('FR-79g: courier pickup submit uses the Pakistan offset', () => {
+  assert.equal(localDateTimeToIsoWithOffset('2026-11-26T15:45', -480), '2026-11-26T15:45:00+05:00')
+})
+
 test('FR-69: manual refund helpers keep the request full-balance and prevent requester decisions', () => {
   const reason = 'Customer service reviewed the delivery issue.'
   assert.equal(validateManualRefundReason('too short'), 'A reason between 20 and 1000 characters is required.')
@@ -230,7 +234,7 @@ test('Admin order eligibility hints follow the order state and available permiss
 })
 
 test('Admin datetime-local values become ISO timestamps with their local offset', () => {
-  assert.equal(localDateTimeToIsoWithOffset('2026-11-07T10:15', 300), '2026-11-07T10:15:00-05:00')
+  assert.equal(localDateTimeToIsoWithOffset('2026-11-07T10:15', 300), '2026-11-07T10:15:00+05:00')
   assert.equal(localDateTimeToIsoWithOffset('invalid', 0), '')
 })
 

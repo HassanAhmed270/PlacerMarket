@@ -14,15 +14,9 @@ import {
   validateFailedForm,
   validatePaidForm,
 } from './lib/payouts.js'
+import { pakistanToday } from './lib/pakistanTime.js'
 
-function localToday() {
-  const date = new Date()
-  return [
-    String(date.getFullYear()).padStart(4, '0'),
-    String(date.getMonth() + 1).padStart(2, '0'),
-    String(date.getDate()).padStart(2, '0'),
-  ].join('-')
-}
+
 
 function fieldValue(value) {
   return value === null || value === undefined || value === '' ? '—' : value
@@ -33,7 +27,7 @@ export default function AdminSellerPayoutDetail({ payoutId, currentAdminId }) {
   const [paidForm, setPaidForm] = useState({
     method: 'bank',
     transferReference: '',
-    paidOn: localToday(),
+    paidOn: pakistanToday(),
     note: '',
   })
   const [failureReason, setFailureReason] = useState('')
@@ -85,7 +79,7 @@ export default function AdminSellerPayoutDetail({ payoutId, currentAdminId }) {
 
   function submitPaid(event) {
     event.preventDefault()
-    const validation = validatePaidForm({ ...paidForm, today: localToday() })
+    const validation = validatePaidForm({ ...paidForm, today: pakistanToday() })
     if (validation) {
       setError(validation)
       return
@@ -222,11 +216,11 @@ export default function AdminSellerPayoutDetail({ payoutId, currentAdminId }) {
               required
             />
           </label>
-          <label>Paid on
+          <label>Paid on (PKT)
             <input
               type="date"
               value={paidForm.paidOn}
-              max={localToday()}
+              max={pakistanToday()}
               onChange={(event) => updatePaidForm('paidOn', event.target.value)}
               required
             />

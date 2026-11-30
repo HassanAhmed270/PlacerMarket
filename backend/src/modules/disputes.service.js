@@ -173,7 +173,7 @@ async function fileDispute(orderId, buyerId, { reasonText, evidenceUrls }, {
     const complaintWindowDays = Number(complaintWindowSetting);
     const payoutHoldDays = Number(payoutHoldSetting ?? 5);
     const windowCloses = new Date(order.delivered_at);
-    windowCloses.setDate(windowCloses.getDate() + complaintWindowDays);
+    windowCloses.setUTCDate(windowCloses.getUTCDate() + complaintWindowDays);
     if (!disputeAfterPayout && new Date() > windowCloses) {
       throw new ValidationError(`Complaint window (${complaintWindowDays} days post-delivery) has closed (FR-43)`);
     }
@@ -234,7 +234,7 @@ async function getBuyerDisputeFilingStatus(order) {
   if (order.deliveredAt) {
     const complaintWindowDays = Number(await settlement.getSetting('complaint_window_days'));
     const windowCloses = new Date(order.deliveredAt);
-    windowCloses.setDate(windowCloses.getDate() + complaintWindowDays);
+    windowCloses.setUTCDate(windowCloses.getUTCDate() + complaintWindowDays);
     complaintWindowClosesAt = windowCloses.toISOString();
     withinComplaintWindow = new Date() <= windowCloses;
   }

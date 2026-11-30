@@ -1,3 +1,5 @@
+import { pakistanToday } from './pakistanTime.js'
+
 const PAYOUT_STATUS_LABELS = Object.freeze({
   initiated: 'Payout being prepared',
   paid: 'Paid',
@@ -11,13 +13,6 @@ function isValidDate(value) {
   if (typeof value !== 'string' || !DATE_PATTERN.test(value)) return false
   const date = new Date(`${value}T00:00:00.000Z`)
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
-}
-
-function localDateString(date = new Date()) {
-  const year = String(date.getFullYear()).padStart(4, '0')
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
 }
 
 function dateDaysBefore(value, days) {
@@ -75,7 +70,7 @@ export function validatePaidForm(input = {}) {
     method,
     transferReference,
     paidOn,
-    today = localDateString(),
+    today = pakistanToday(),
   } = input || {}
   if (!['bank', 'easypaisa', 'jazzcash'].includes(method)) {
     return 'Choose bank, Easypaisa, or JazzCash.'

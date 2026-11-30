@@ -333,7 +333,7 @@ function HandoverForm({ order, onSuccess, onError, onNotice }) {
     <section className="admin-card">
       <h2>Record handover</h2>
       <form className="admin-form" onSubmit={submit}>
-        <label>Courier pickup time
+        <label>Courier pickup time (PKT)
           <input name="courierPickupAt" type="datetime-local" required />
         </label>
         <label>Handover confirmation note

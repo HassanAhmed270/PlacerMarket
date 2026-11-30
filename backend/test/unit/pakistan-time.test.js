@@ -6,24 +6,57 @@ const {
   formatPakistanDate,
 } = require('../../src/lib/pakistanTime');
 
+function findOffendersInSource(source, label) {
+  const offenders = [];
+  const lines = source.split(/\r?\n/);
+  const unambiguousBans = /toLocaleDateString|toLocaleTimeString|Intl\.DateTimeFormat|toDateString|toTimeString|toUTCString/;
+  const localGetters = /\.(?:getFullYear|getMonth|getDate|getDay|getHours|getMinutes|getSeconds|getMilliseconds|getTimezoneOffset)\s*\(/;
+  const localConstructor = /\bnew\s+Date\s*\(\s*(?!Date\.UTC\b)[^,\n]+,\s*[^,\n]+,\s*[^)\n]+/;
+  lines.forEach((line, index) => {
+    if (unambiguousBans.test(line) || localGetters.test(line) || localConstructor.test(line)) {
+      offenders.push(`${label}:${index + 1}`);
+    }
+  });
+  for (let index = 0; index < source.length;) {
+    const call = source.indexOf('.toLocaleString(', index);
+    if (call < 0) break;
+    const open = source.indexOf('(', call);
+    let depth = 0;
+    let close = -1;
+    for (let cursor = open; cursor < source.length; cursor += 1) {
+      if (source[cursor] === '(') depth += 1;
+      if (source[cursor] === ')') {
+        depth -= 1;
+        if (depth === 0) {
+          close = cursor;
+          break;
+        }
+      }
+    }
+    if (close < 0) break;
+    const argumentText = source.slice(open + 1, close);
+    const beforeCall = source.slice(Math.max(0, call - 100), call);
+    const numericReceiver = /Number\([^)]*\)\s*$/.test(beforeCall.trim());
+    const prohibited = /\b(?:timeZone|dateStyle|timeStyle|hour|minute|month|weekday|year|day|era|timeZoneName)\b\s*:/i.test(argumentText);
+    if (!numericReceiver || prohibited) {
+      const lineNumber = source.slice(0, call).split(/\r?\n/).length;
+      offenders.push(`${label}:${lineNumber}`);
+    }
+    index = close + 1;
+  }
+  return [...new Set(offenders)].sort((a, b) => a.localeCompare(b));
+}
+
 function findBackendDateFormattingOffenders(backendDir) {
   const offenders = [];
-  const unambiguousBans = /toLocaleDateString|toLocaleTimeString|Intl\.DateTimeFormat|toDateString|toTimeString|toUTCString/;
   function walk(directory) {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
       const absolute = path.join(directory, entry.name);
       if (entry.isDirectory()) {
         if (!['node_modules', 'test', 'dist'].includes(entry.name)) walk(absolute);
       } else if (entry.name.endsWith('.js') && !absolute.endsWith('pakistanTime.js')) {
-        const lines = fs.readFileSync(absolute, 'utf8').split(/\r?\n/);
-        lines.forEach((line, index) => {
-          if (unambiguousBans.test(line)) offenders.push(`${path.relative(backendDir, absolute)}:${index + 1}`);
-          if (/\.toLocaleString\s*\(/.test(line)) {
-            const numberReceiver = /Number\([^;]+\)\.toLocaleString\s*\(/.test(line);
-            const dateOptions = /(timeZone|dateStyle|timeStyle|hour|minute|month|weekday|year)\s*:/.test(line);
-            if (!numberReceiver || dateOptions) offenders.push(`${path.relative(backendDir, absolute)}:${index + 1}`);
-          }
-        });
+        findOffendersInSource(fs.readFileSync(absolute, 'utf8'), path.relative(backendDir, absolute))
+          .forEach((line) => offenders.push(line));
       }
     }
   }
@@ -82,19 +115,13 @@ describe('FR-79g: Pakistan time formatting', () => {
     expect(offenders).toEqual([]);
   });
 
-  test('positive date ban fixture and negative price fixture', () => {
-    const price = Number(1250).toLocaleString('en-PK', { maximumFractionDigits: 2 });
-    expect(price).toBeTruthy();
-    expect('2026-11-26').toBeTruthy();
-  });
-
-  test('date timezone formatting fails while number formatting passes', () => {
-    const dateLine = "new Date(2026, 1, 2).toLocaleString('en-US', { timeZone: 'UTC' });";
-    const priceLine = "Number(x).toLocaleString('en-PK', { maximumFractionDigits: 2 });";
-    expect(/toLocaleString/.test(dateLine)).toBe(true);
-    expect(/Number\([^;]+\)\.toLocaleString\s*\(/.test(dateLine)).toBe(false);
-    expect(/Number\([^;]+\)\.toLocaleString\s*\(/.test(priceLine)).toBe(true);
-    expect(/(timeZone|dateStyle|timeStyle|hour|minute|month|weekday|year)\s*:/.test(dateLine)).toBe(true);
+  test('FR-79g: source scanner fixtures use the real implementation', () => {
+    expect(findOffendersInSource("date.toLocaleString('en-US', { timeZone: 'UTC' });", 'fixture')).toEqual(['fixture:1']);
+    expect(findOffendersInSource("Number(x).toLocaleString('en-US',\n  { timeZone: 'UTC', hour: 'numeric' })", 'fixture')).toEqual(['fixture:1']);
+    expect(findOffendersInSource("item.date.toLocaleString('en-US', { dateStyle: 'long' })", 'fixture')).toEqual(['fixture:1']);
+    expect(findOffendersInSource('new Date().getHours()', 'fixture')).toEqual(['fixture:1']);
+    expect(findOffendersInSource("Number(x).toLocaleString('en-PK', { maximumFractionDigits: 2 })", 'fixture')).toEqual([]);
+    expect(findOffendersInSource('date.getUTCHours()', 'fixture')).toEqual([]);
   });
 
   test('payout release message uses PKT', () => {

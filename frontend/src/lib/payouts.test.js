@@ -13,6 +13,7 @@ import {
   validateHeldDecision,
   validatePaidForm,
 } from './payouts.js'
+import { pakistanToday } from './pakistanTime.js'
 
 test('FR-48: formatPkr groups string amounts without numeric conversion and is null-safe', () => {
   assert.equal(formatPkr('1187.97'), 'PKR 1,187.97')
@@ -68,6 +69,16 @@ test('FR-48: paid form validates method, reference, real date, and the 90-day wi
   assert.match(validatePaidForm({ ...valid, paidOn: '2026-11-17' }), /future/)
   assert.equal(validatePaidForm({ ...valid, paidOn: '2026-08-18' }), '')
   assert.match(validatePaidForm({ ...valid, paidOn: '2026-08-17' }), /older than 90 days/)
+})
+
+test('FR-79g: payout paid-on default and max use the Pakistan date', () => {
+  assert.equal(pakistanToday(new Date('2026-11-26T19:30:00Z')), '2026-11-27')
+  assert.equal(validatePaidForm({
+    method: 'bank',
+    transferReference: 'BANK-123',
+    paidOn: '2026-11-27',
+    today: pakistanToday(new Date('2026-11-26T19:30:00Z')),
+  }), '')
 })
 
 test('FR-48: failure and held-funds forms enforce their note requirements', () => {

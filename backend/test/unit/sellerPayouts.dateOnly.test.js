@@ -1,12 +1,12 @@
 const { dateOnly } = require('../../src/modules/sellerPayouts.service');
 
 describe('FR-48: payout DATE formatting', () => {
-  test('formats a local-midnight Date from local calendar parts', () => {
-    expect(dateOnly(new Date(2026, 10, 16, 0, 0, 0))).toBe('2026-11-16');
+  test('formats an ISO UTC midnight Date as the UTC calendar date', () => {
+    expect(dateOnly(new Date('2026-11-16T00:00:00Z'))).toBe('2026-11-16');
   });
 
-  test('formats a Date at 23:59 from local calendar parts', () => {
-    expect(dateOnly(new Date(2026, 10, 16, 23, 59, 0))).toBe('2026-11-16');
+  test('formats an ISO UTC late-evening Date as the UTC calendar date', () => {
+    expect(dateOnly(new Date('2026-11-16T23:59:00Z'))).toBe('2026-11-16');
   });
 
   test('formats a YYYY-MM-DD string', () => {
