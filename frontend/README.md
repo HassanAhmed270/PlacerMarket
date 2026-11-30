@@ -87,3 +87,10 @@ npm.cmd run check:bundle
 
 The tests use Node's built-in test runner and require no additional dependency.
 The production build does not emit source maps.
+
+## Lighthouse
+
+`npm.cmd run check:lighthouse` builds the app and runs the mobile Lighthouse
+budget against the local `vite preview` shell. CI audits `/` and `/login` only
+because the API is not running there. The API is required for API-backed page
+data and the Lighthouse result does not verify those hosted flows.
