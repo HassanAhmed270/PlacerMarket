@@ -9,6 +9,7 @@ const runbooks = [
   'backend/RUNBOOK_LOST_REFUSED_PARCEL.md',
   'backend/RUNBOOK_BACKUP_RESTORE.md',
   'backend/RUNBOOK_INCIDENT_RESPONSE.md',
+  'backend/RUNBOOK_MEDIA_WATERMARK.md',
 ];
 
 const unsafePatterns = [
@@ -19,7 +20,7 @@ const unsafePatterns = [
 ];
 
 describe('FR-79h: operator runbooks', () => {
-  test('FR-79h: all six runbooks are complete, sourced, and contain no secrets or placeholders', () => {
+  test('FR-79h: all operator runbooks are complete, sourced, and contain no secrets or placeholders', () => {
     for (const relativePath of runbooks) {
       const filePath = path.join(repoRoot, relativePath);
       expect(fs.existsSync(filePath)).toBe(true);
