@@ -44,6 +44,13 @@ test('FR-81d: Lighthouse runs only in the frontend workflow job', () => {
   assert.deepEqual(lighthouseJobs, ['frontend'])
 })
 
+test('FR-81d: frontend CI supplies the production API URL', () => {
+  const workflow = fs.readFileSync(path.join(repoDir, '.github/workflows/backend.yml'), 'utf8')
+  const frontend = workflow.slice(workflow.indexOf('  frontend:'), workflow.length)
+  assert.match(frontend, /^    env:\s*$/m)
+  assert.match(frontend, /^      VITE_API_BASE_URL: http:\/\/localhost:3000\/api\s*$/m)
+})
+
 test('FR-81d: lighthouse budgets match the owner decision', () => {
   const config = JSON.parse(fs.readFileSync(path.join(frontendDir, 'lighthouserc.json'), 'utf8'))
   assert.equal(config.ci.collect.settings.formFactor, 'mobile')
