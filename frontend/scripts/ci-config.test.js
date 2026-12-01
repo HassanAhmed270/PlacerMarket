@@ -46,7 +46,7 @@ test('FR-81d: Lighthouse runs only in the frontend workflow job', () => {
 
 test('FR-81d: lighthouse budgets match the owner decision', () => {
   const config = JSON.parse(fs.readFileSync(path.join(frontendDir, 'lighthouserc.json'), 'utf8'))
-  assert.equal(config.ci.collect.settings.preset, 'mobile')
+  assert.equal(config.ci.collect.settings.formFactor, 'mobile')
   assert.equal(config.ci.collect.numberOfRuns, 3)
   assert.deepEqual(config.ci.assert.assertions['categories:performance'], ['error', { minScore: 0.85 }])
   assert.deepEqual(config.ci.assert.assertions['largest-contentful-paint'], ['error', { maxNumericValue: 2500 }])
