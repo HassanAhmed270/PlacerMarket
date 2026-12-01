@@ -1,14 +1,15 @@
 # DEVELOPMENT_HANDOFF.md — resuming Poshaak development
 
-**State updated 2026-10-25.** Poshaak (formerly "Marketplace" — same project)
-has a backend, React/Vite frontend, PostgreSQL queue and migrations. Phase 3
-implementation and gate evidence are mapped in `PHASE3_GATE_REPORT.md`.
-Backend unit/smoke passed 46 suites/581 tests; frontend tests passed 16/16;
-frontend lint, build and public-bundle check passed. The guarded integration
-suite could not start because `TEST_DATABASE_URL` was unset. Phase 3 is not
-closed; production provider/CDN/snapshot checks remain pending. Read
-`MASTER_PROJECT_CONTEXT.md`, `Phases.md`, `PHASE3_GATE_REPORT.md` and
-`LIVE_CHECKS.md` for current status.
+**State updated 2026-12-01.** Poshaak (formerly "Marketplace" — same project)
+has a backend, React/Vite frontend, PostgreSQL queue and migrations. Current
+work is on `review/phase6-8-6-9-launch-completion`. Phase 6 remains **IN
+PROGRESS**: Stages 6.0–6.7 are implemented on this branch; the Stage 6.8/6.9
+documentation deliverables are committed, but the full stages and launch gate
+remain open pending production infrastructure, owner decisions, load-test/CI
+evidence, and browser/production checks. See `Phases.md`,
+`PHASE6_LAUNCH_READINESS_REPORT.md`, `GAP_LIST_SWEEP_REPORT.md`, and
+`LIVE_CHECKS.md`. Older dated updates below are historical snapshots, not the
+current phase status.
 
 **Phase 4 documentation update (2026-10-28):** owner decisions Q1–Q19 are
 recorded in `DECISIONS_2026-10-25.md`; `Phases.md` now defines Task 0 as

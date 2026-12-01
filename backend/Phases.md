@@ -1,7 +1,15 @@
 # Phases.md — build order (backend and frontend in parallel)
 
 Created 2026-10-13, **consolidated 2026-10-14** with the Poshaak scale, auth and
-listing-media decisions. **Current phase: Phase 6 is IN PROGRESS. Stages 6.0 to 6.7 are complete on this branch; stages 6.8 and 6.9 are open. Launch readiness (security rows, deployment, monitoring, load tests, runbooks, frontend launch items) remains open. See backend/PHASE6_LAUNCH_READINESS_REPORT.md.**
+listing-media decisions. **Current phase: Phase 6 is IN PROGRESS. Stages 6.0–6.7
+are implemented on this branch. The Stage 6.8/6.9 documentation deliverables
+(operator runbooks, watermark regeneration gap, and the 25-row gap sweep with
+60 proposed-tick reviews) are committed on this branch; this does not mean
+Stages 6.8/6.9 or the Phase 6 launch gate are complete. Load testing, CI/audit
+closure, security and infrastructure work, owner decisions, and production
+checks remain open. No requirement checkboxes were changed. See
+`backend/PHASE6_LAUNCH_READINESS_REPORT.md` and
+`backend/GAP_LIST_SWEEP_REPORT.md`.**
 
 ## How phases work
 

@@ -5,6 +5,19 @@ Branch: `review/phase6-5-launch-audit`. This is a read-only audit of code. No
 checkboxes were changed. Evidence below is repository paths with line numbers,
 named test titles, and raw command summaries.
 
+## Current branch status update (2026-12-01)
+
+The audit sections below are a Phase 6.5 snapshot, not a claim about the current
+branch. On `review/phase6-8-6-9-launch-completion`, the six operational runbooks,
+the watermark regeneration-gap runbook, and the 25-row gap-list/60-candidate
+review are committed. This closes those documentation deliverables only; it
+does not complete Stages 6.8/6.9 or the Phase 6 launch gate. The source
+checkboxes remain unchanged. Load-test scripts/approved targets, production
+infrastructure and owner checks, final artwork, and remaining CI/audit/security
+work remain open. SEC-14 is still not adopted pending owner confirmation. See
+`GAP_LIST_SWEEP_REPORT.md` for the current sweep and `LIVE_CHECKS.md` for
+deployment-side work.
+
 ## Summary by class
 
 Status classes: `DONE_WITH_TEST` means code exists and a named test exists;

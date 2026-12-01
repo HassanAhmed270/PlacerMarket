@@ -5,7 +5,20 @@ instructions: `DEVELOPMENT_HANDOFF.md`. Full state and architecture:
 `MASTER_PROJECT_CONTEXT.md`. Poshaak is the single name of the project (it was
 first called "Marketplace").
 
-Current phase: Phase 5 backend complete (stages 5.1 to 5.8b merged to main at 0460ecc51c26da877f294177174ab7453b018da9, verified 2026-11-19). After Stage 6.0, expect backend unit 68 suites / 1021 tests and integration 47 suites / 579 tests. Frontend for Phase 5 flows and the owner's browser click-through are not done. Launch blockers, not gate blockers: payment gateway, legal clearance, courier, a real second Admin; the owner's browser click-through is still pending (Scenarios A and B passed on 2026-11-10; Scenario C through the new Buyer "Report a problem" screen, Scenario D and the notifications remain). Post-closure changes on main `4c011b0`: the Buyer problem-report screen (FR-43, FR-43a, FR-43b rows still unticked) and the one-origin session fix (FR-84); see `open-questions.md` Resolved 2026-11-10.
+**Current status (2026-12-01):** work continues on
+`review/phase6-8-6-9-launch-completion`; `origin/main` remains at
+`1d7d0088b02b0e7e07ec8e9cbfc78a647d186fbd`. Phase 6 is **IN PROGRESS**. Stages
+6.0–6.7 are implemented on this branch. Stage 6.8/6.9 documentation deliverables
+are committed, but the stages and launch gate are not complete: production
+infrastructure, load testing/targets, CI and audit closure, owner decisions,
+and production/browser checks remain. See `Phases.md`,
+`PHASE6_LAUNCH_READINESS_REPORT.md`, and `GAP_LIST_SWEEP_REPORT.md`. The SEC-14
+decision remains “not adopted,” pending owner confirmation. No spec/security
+checkboxes were changed.
+
+The dated stage notes below are historical evidence, not current gate status.
+The owner's browser click-through and payment/legal/courier/second-Admin
+readiness remain owner-side work unless separately reported as complete.
 Stage 6.0 - hardening: commission changes require a `commission.update` step-up grant (migration 043) and write a `commission_percent_changed` audit event; payout hold release uses `order_payout_hold_released`; Moderator navigation hides Admin-only links. Verified: backend unit 68 suites / 1021 tests; integration 47 suites / 579 tests (three runs); frontend 66 tests, lint/build/bundle check passed (largest public route 76.6 KB gzip). Second-Admin script diagnosis is documented in the stage report.
 Stage 6.1 - seller flows (frontend): additive seller and buyer order reads now expose latest return details, dispute id/action flags, and safe lost/refused delivery outcomes (`outcome`, `recordedAt` only). The seller screens cover return responses, dispute evidence and party evidence, buyer reviews and blind reveal, and lost/refused status; compact seller-list badges reuse the same flow labels. Verified: backend unit 68 suites / 1028 tests; integration 47 suites / 580 tests (three successful runs); frontend 86 tests, lint: 0 warnings, build/bundle check passed (largest public route 77.4 KB gzip). Buyer refusal-at-the-door self-service remains out of Phase 6; the Admin records refused/lost outcomes. The API still returns chargeback statuses to buyers and sellers, but seller and buyer screens do not render chargeback data.
 Stage 6.2 - buyer flows: backend unit 68 suites / 1029 tests; integration 47 suites / 587 tests (three clean runs); frontend 91 tests, lint 0 warnings and 0 errors, build and bundle check passed (largest public route 77.5 KB gzip). The buyer order summary exposes additive `returnFiling.canRequestReturn`, sharing the complaint-window helper with return filing; buyer list exposes disputeStatus only. Buyer Order, Dispute and My Orders cover returns, dispute evidence/status/withdrawal, lost/refused delivery status, and seller reviews/blind reveal. Public seller reviews are not in this stage. Chargebacks are never rendered or used in buyer logic, and buyer refusal-at-the-door is not offered.
