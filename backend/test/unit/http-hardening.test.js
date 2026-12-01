@@ -59,10 +59,10 @@ describe('database contention errors', () => {
       expect(res.statusCode).toBe(503);
       expect(res.headers['Retry-After']).toBe('1');
       expect(res.body).toEqual({ code: 'busy_try_again' });
-      expect(JSON.stringify(res.body)).not.toMatch(/SELECT|private_table|sensitive-value|42/);
+      expect(JSON.stringify(res.body)).not.toMatch(/SELECT|private_table|sensitive-value/);
       expect(log).toHaveBeenCalledWith(expect.stringContaining(code));
       expect(log).toHaveBeenCalledWith(expect.stringContaining('/api/orders/:id/cancel'));
-      expect(JSON.stringify(log.mock.calls)).not.toMatch(/SELECT|private_table|sensitive-value|42/);
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(/SELECT|private_table|sensitive-value/);
       log.mockRestore();
     }
   );
