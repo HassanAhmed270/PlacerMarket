@@ -54,6 +54,24 @@ test('FR-81d: rum route-pattern allowlist matches the public bundle route table'
   assert.equal(rumRoutePattern('/listing/abc'), '/listing/:id')
 })
 
+test('FR-81d: frontend RUM route patterns exactly match the backend allowlist', () => {
+  const backendSource = fs.readFileSync(
+    path.resolve(import.meta.dirname, '../../../backend/src/routes/rum.routes.js'),
+    'utf8'
+  )
+  const parsePatterns = (source) => {
+    const declaration = source.match(
+      /(?:export\s+)?const RUM_ROUTE_PATTERNS = Object\.freeze\(\[([\s\S]*?)\]\)/
+    )
+    assert.ok(declaration, 'RUM route allowlist declaration must exist')
+    return [...declaration[1].matchAll(/'([^']+)'/g)].map((match) => match[1])
+  }
+  assert.deepEqual(parsePatterns(fs.readFileSync(
+    path.resolve(import.meta.dirname, 'webVitals.js'),
+    'utf8'
+  )), parsePatterns(backendSource))
+})
+
 test('FR-81d: webVitals client is inert outside production', () => {
   let calls = 0
   const reporter = createWebVitalsReporter({

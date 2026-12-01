@@ -46,9 +46,9 @@ app.use('/api', helmet({
 app.use('/api', cachePolicy);
 app.use('/api', createCorsMiddleware());
 app.use('/api/webhooks/payments', paymentWebhooks);
+app.use('/api/rum', express.json({ limit: '2kb' }), require('./routes/rum.routes'));
 app.use(express.json({ limit: '1mb' }));
 app.use('/api/media/listings', express.raw({ type: 'application/octet-stream', limit: '5mb' }));
-app.use('/api/rum', express.json({ limit: '2kb' }), require('./routes/rum.routes'));
 // Express 5 leaves req.body undefined when a request has no body (Express 4 gave {}); handlers read req.body.x.
 app.use((req, _res, next) => {
   req.body ??= {};

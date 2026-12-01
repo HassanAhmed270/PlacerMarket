@@ -24,6 +24,21 @@ describe('FR-81d: RUM endpoint', () => {
     expect(res.headers['cache-control']).toContain('no-store');
   });
 
+  test('FR-81d: rum endpoint enforces the 2 KB JSON limit in the real app and accepts valid JSON', async () => {
+    const validBody = JSON.stringify({ metric: 'LCP', value: 1200, route: '/' });
+    const oversized = await request(app)
+      .post('/api/rum')
+      .set('Content-Type', 'application/json')
+      .send(`${validBody}${' '.repeat(3 * 1024)}`);
+    expect([400, 413]).toContain(oversized.status);
+
+    const valid = await request(app)
+      .post('/api/rum')
+      .set('Content-Type', 'application/json')
+      .send(validBody);
+    expect(valid.status).toBe(204);
+  });
+
   test('FR-81d: rum endpoint rejects unknown metric, route, extra keys and invalid values', async () => {
     for (const payload of [
       { metric: 'UNKNOWN', value: 100, route: '/' },
