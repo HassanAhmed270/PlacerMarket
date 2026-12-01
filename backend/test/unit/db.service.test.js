@@ -2,6 +2,7 @@ const mockQuery = jest.fn();
 const mockClientQuery = jest.fn();
 const mockRelease = jest.fn();
 const mockPoolErrorHandlers = [];
+const mockTypeParsers = new Map();
 const mockConnect = jest.fn(async () => ({
   query: (...a) => mockClientQuery(...a),
   release: (...a) => mockRelease(...a),
@@ -14,6 +15,7 @@ jest.mock('pg', () => ({
       if (event === 'error') mockPoolErrorHandlers.push(handler);
     },
   })),
+  types: { setTypeParser: (oid, parser) => mockTypeParsers.set(oid, parser) },
 }));
 const db = require('../../src/db.service');
 const { Pool } = require('pg');
@@ -23,6 +25,11 @@ const constructedPoolConfig = Pool.mock.calls[0]?.[0];
 beforeEach(() => jest.clearAllMocks());
 
 describe('db.service helpers', () => {
+  test('FR-48: PostgreSQL DATE values are returned as their original calendar-date strings', () => {
+    expect(mockTypeParsers.get(1082)).toEqual(expect.any(Function));
+    expect(mockTypeParsers.get(1082)('2026-11-30')).toBe('2026-11-30');
+  });
+
   test('FR-79c: pool has bounded size and short connection, statement, idle, and lock timeouts', () => {
     expect(constructedPoolConfig).toEqual(expect.objectContaining({
       max: 10, connectionTimeoutMillis: 1000, idleTimeoutMillis: 30000,

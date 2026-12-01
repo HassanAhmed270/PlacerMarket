@@ -3,12 +3,15 @@
  * timeouts implement the web-process portion of FR-79c. Read and write use
  * the same pool today (FR-79e); query remains a compatibility entry point.
  */
-const { Pool } = require('pg');
+const pg = require('pg');
+const { Pool } = pg;
 const { ServiceUnavailableError } = require('./lib/errors');
 const { sslOptionFor } = require('./lib/databaseConnection');
 const { logger } = require('./lib/logger');
 
 const RETRYABLE_TRANSACTION_CODES = new Set(['55P03', '40P01', '40001']);
+
+pg.types.setTypeParser(1082, (value) => value);
 
 function positiveInteger(name, fallback) {
   const raw = process.env[name];
