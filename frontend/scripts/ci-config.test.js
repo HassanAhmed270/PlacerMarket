@@ -27,6 +27,23 @@ test('FR-81d: CI frontend job runs lint, test, build, bundle budget, audit and L
   }
 })
 
+test('FR-81d: Lighthouse runs only in the frontend workflow job', () => {
+  const workflow = fs.readFileSync(path.join(repoDir, '.github/workflows/backend.yml'), 'utf8')
+  const jobsSection = workflow.split(/^jobs:\s*$/m)[1]
+  assert.ok(jobsSection, 'workflow must define jobs')
+  const jobs = jobsSection
+    .split(/(?=^  [A-Za-z0-9_-]+:\s*$)/m)
+    .map((block) => ({
+      name: block.match(/^  ([A-Za-z0-9_-]+):\s*$/m)?.[1],
+      block,
+    }))
+    .filter((job) => job.name)
+  const lighthouseJobs = jobs
+    .filter(({ block }) => /^      - run: npm run check:lighthouse\s*$/m.test(block))
+    .map(({ name }) => name)
+  assert.deepEqual(lighthouseJobs, ['frontend'])
+})
+
 test('FR-81d: lighthouse budgets match the owner decision', () => {
   const config = JSON.parse(fs.readFileSync(path.join(frontendDir, 'lighthouserc.json'), 'utf8'))
   assert.equal(config.ci.collect.settings.preset, 'mobile')
