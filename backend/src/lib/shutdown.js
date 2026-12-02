@@ -34,6 +34,7 @@ async function closeWebWithDeadline({
   logger,
   processRef = process,
   setReadinessUnavailable = () => {},
+  workerShutdown = null,
 }) {
   setReadinessUnavailable();
   let timer;
@@ -47,6 +48,7 @@ async function closeWebWithDeadline({
           server.close((error) => error ? reject(error) : resolve());
           if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
         });
+        if (workerShutdown) await workerShutdown('SIGTERM');
         await queueClient.stopProducer();
         await redis.stop();
         await hashPool.close();

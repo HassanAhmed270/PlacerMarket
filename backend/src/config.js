@@ -118,6 +118,10 @@ function getSecurityLimits(env = process.env) {
 
 function getRuntimeConfig(env = process.env) {
   const production = env.NODE_ENV === 'production';
+  const workerMode = env.WORKER_MODE || 'separate';
+  if (!['separate', 'embedded'].includes(workerMode)) {
+    throw new Error('Configuration error: WORKER_MODE must be separate or embedded');
+  }
   const trustProxyHops = parseTrustProxyHops(env);
   if (env.LOG_LEVEL && !['debug', 'info', 'warn', 'error'].includes(String(env.LOG_LEVEL).toLowerCase())) {
     if (production) throw new Error('Configuration error: LOG_LEVEL must be debug, info, warn, or error.');
@@ -174,6 +178,7 @@ function getRuntimeConfig(env = process.env) {
   const jwtConfig = { ...jwt };
   return Object.freeze({
     production,
+    workerMode,
     trustProxyHops,
     port: positiveInteger(env, 'PORT', 3000),
     jwt: jwtConfig,

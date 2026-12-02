@@ -113,6 +113,9 @@ async function startWorker({
   cdnPurger,
   logger: workerLogger = logger,
   validatePaymentsGate = assertPaymentsAdminGate,
+  queueClient,
+  redisClient,
+  registerProcessHandlers = true,
 } = {}) {
   const shutdownTimeoutMs = shutdownTimeout(process.env);
   await validatePaymentsGate();
@@ -132,13 +135,18 @@ async function startWorker({
       production: process.env.NODE_ENV === 'production',
     })
       : null);
-  const redis = createRedisClient();
+  const redis = redisClient || createRedisClient();
   const databaseUrl = process.env.QUEUE_DATABASE_URL || process.env.DATABASE_URL_WORKER || process.env.DATABASE_URL;
-  const queue = createQueueClient({ connectionString: databaseUrl, worker: true });
+  const queue = queueClient || createQueueClient({ connectionString: databaseUrl, worker: true });
+  const ownsConnections = !queueClient && !redisClient;
   try {
-    await redis.start();
-    await queue.start();
-    await startProducer();
+    if (ownsConnections) {
+      await redis.start();
+      await queue.start();
+      await startProducer();
+    } else {
+      await queue.start();
+    }
     await queue.boss.work(
       QUEUES.NOTIFICATIONS,
       { batchSize: 1, localConcurrency: WORKER_CONCURRENCY[QUEUES.NOTIFICATIONS], transactional: true },
@@ -201,6 +209,10 @@ async function startWorker({
       shuttingDown = (async () => {
         stopHeartbeat();
         workerLogger.info(`Poshaak worker shutting down (${signal})`);
+        if (!ownsConnections) {
+          await queue.stop();
+          return;
+        }
         const db = require('./src/db.service');
         await closeWorkerWithDeadline({
           queue,
@@ -213,14 +225,16 @@ async function startWorker({
       })();
       return shuttingDown;
     }
-    process.once('SIGINT', () => shutdown('SIGINT').catch((error) => {
-      workerLogger.error('Worker shutdown failed', { code: error?.code || 'unknown' });
-      process.exitCode = 1;
-    }));
-    process.once('SIGTERM', () => shutdown('SIGTERM').catch((error) => {
-      workerLogger.error('Worker shutdown failed', { code: error?.code || 'unknown' });
-      process.exitCode = 1;
-    }));
+    if (registerProcessHandlers) {
+      process.once('SIGINT', () => shutdown('SIGINT').catch((error) => {
+        workerLogger.error('Worker shutdown failed', { code: error?.code || 'unknown' });
+        process.exitCode = 1;
+      }));
+      process.once('SIGTERM', () => shutdown('SIGTERM').catch((error) => {
+        workerLogger.error('Worker shutdown failed', { code: error?.code || 'unknown' });
+        process.exitCode = 1;
+      }));
+    }
     return { queue, shutdown };
   } catch (error) {
     await queue.stop().catch(() => {});

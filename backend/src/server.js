@@ -26,12 +26,14 @@ async function startServer({
   validateJwt = getJwtConfig,
   validateConfiguration = getRuntimeConfig,
   validatePaymentsGate = assertPaymentsAdminGate,
+  workerStarter = (...args) => require('../worker').startWorker(...args),
   hashPool = passwordHashPool,
   logger = defaultLogger,
 } = {}) {
   const shutdownTimeoutMs = shutdownTimeout(process.env);
   let redis;
   let queueStartAttempted = false;
+  let workerRuntime = null;
   let stage = 'configuration';
   try {
     validateJwt();
@@ -45,6 +47,18 @@ async function startServer({
     stage = 'queue';
     queueStartAttempted = true;
     await queueClient.startProducer();
+    const runtimeConfig = validateConfiguration();
+    if (runtimeConfig.workerMode === 'embedded') {
+      const embeddedQueue = queueClient.createQueueClient
+        ? queueClient.createQueueClient({ connectionString: process.env.QUEUE_DATABASE_URL || process.env.DATABASE_URL_WORKER || process.env.DATABASE_URL, worker: true })
+        : queueClient;
+      workerRuntime = await workerStarter({
+        queueClient: embeddedQueue,
+        redisClient: redis,
+        registerProcessHandlers: false,
+        validatePaymentsGate,
+      });
+    }
     const port = process.env.PORT || 3000;
     stage = 'listen';
     const server = await new Promise((resolve, reject) => {
@@ -68,6 +82,7 @@ async function startServer({
           timeoutMs: shutdownTimeoutMs,
           logger,
           setReadinessUnavailable: () => healthRoutes.setShuttingDown(true),
+          workerShutdown: workerRuntime?.shutdown,
         });
       })();
       return shuttingDown;

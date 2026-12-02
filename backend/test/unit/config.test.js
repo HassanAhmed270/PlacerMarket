@@ -111,6 +111,15 @@ describe('FR-84c: production configuration validation', () => {
       .toThrow('fake credential adapters are forbidden in production');
   });
 
+  test('FR-79h: rejects invalid WORKER_MODE', () => {
+    expect(() => getRuntimeConfig({ JWT_ACCESS_SECRET: 'j'.repeat(32), WORKER_MODE: 'invalid' }))
+      .toThrow('WORKER_MODE');
+  });
+
+  test('FR-79h: separate is the default WORKER_MODE', () => {
+    expect(getRuntimeConfig({ JWT_ACCESS_SECRET: 'j'.repeat(32) }).workerMode).toBe('separate');
+  });
+
   test('loads approved FR-83d values and configurable FR-84b settings', () => {
     const config = getRuntimeConfig({
       JWT_ACCESS_SECRET: 'j'.repeat(32),
