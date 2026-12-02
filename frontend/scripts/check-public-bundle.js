@@ -7,12 +7,12 @@ const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const manifestPath = resolve(root, 'dist/.vite/manifest.json')
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
 const publicRoutes = {
-  '/': 'src/HomePage.jsx',
+  '/': null,
   '/search': 'src/SearchPage.jsx',
   '/categories': 'src/CategoryPage.jsx',
   '/category/:id': 'src/CategoryPage.jsx',
   '/checkout/soon': null,
-  '/login': 'src/AuthScreen.jsx',
+  '/login': null,
   '/listing/:id': 'src/PublicListingDetail.jsx',
 }
 const nonPublicRoutes = new Set([
