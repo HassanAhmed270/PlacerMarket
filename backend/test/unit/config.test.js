@@ -11,6 +11,7 @@ function validProductionEnv(overrides = {}) {
     CORS_ORIGINS: 'https://poshaak.test',
     EMAIL_SENDER_ADAPTER: 'provider',
     EMAIL_PROVIDER_API_KEY: 'email-provider-secret',
+    EMAIL_FROM: 'Poshaak <no-reply@poshaak.test>',
     EMAIL_QUEUE_ENCRYPTION_SECRET: 'email-queue-encryption-secret-material-32bytes',
     STAFF_TOTP_ENCRYPTION_SECRET: 'staff-totp-encryption-key-material-at-least-32bytes',
     PAYOUT_ENCRYPTION_ACTIVE_KEY_ID: '2026-01',
@@ -68,6 +69,13 @@ describe('FR-84c: production configuration validation', () => {
   test('production requires a dedicated signing secret for private media URLs', () => {
     expect(() => getRuntimeConfig(validProductionEnv({ MEDIA_SIGNING_SECRET: undefined })))
       .toThrow('MEDIA_SIGNING_SECRET is missing');
+  });
+
+  test('FR-79h: production requires a valid EMAIL_FROM', () => {
+    expect(() => getRuntimeConfig(validProductionEnv({ EMAIL_FROM: undefined })))
+      .toThrow('EMAIL_FROM');
+    expect(() => getRuntimeConfig(validProductionEnv({ EMAIL_FROM: 'bad from' })))
+      .toThrow('EMAIL_FROM');
   });
 
   test('refuses wildcard or empty production CORS origins', () => {

@@ -150,7 +150,7 @@ async function startWorker({
       withQueueFailureCounter(async ([job]) => {
         if (!selectedEmailSender) throw new Error('No email sender is configured for queued email delivery.');
         const message = decryptEmailPayload(job.data?.encryptedPayload);
-        await selectedEmailSender.send(message);
+        await selectedEmailSender.send({ ...message, queueMessageId: job.id });
       })
     );
     await pageSnapshots.enqueueFullSnapshotRebuild();

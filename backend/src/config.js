@@ -142,6 +142,9 @@ function getRuntimeConfig(env = process.env) {
     assertCredential(env, 'JWT_ACCESS_SECRET', { minimumBytes: 32 });
     redis = assertUrl(env, 'REDIS_URL', ['redis:', 'rediss:']);
     assertCredential(env, 'EMAIL_PROVIDER_API_KEY');
+    if (typeof env.EMAIL_FROM !== 'string' || !/^([^<>@\s]+@[^<>@\s]+|.{1,128}<[^<>@\s]+@[^<>@\s]+>)$/.test(env.EMAIL_FROM.trim())) {
+      throw new Error('Configuration error: EMAIL_FROM is missing or malformed');
+    }
     assertCredential(env, 'EMAIL_QUEUE_ENCRYPTION_SECRET', { minimumBytes: 32 });
     assertCredential(env, 'STAFF_TOTP_ENCRYPTION_SECRET', { minimumBytes: 32 });
     payoutKeyProvider = keyProviderFromEnv(env);

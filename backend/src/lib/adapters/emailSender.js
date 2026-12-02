@@ -11,6 +11,10 @@ function createEmailSender({ adapter, allowFake = false, production = false } = 
   if (adapter === 'fake' && production) {
     throw new Error('Credential configuration error: fake email sender requires explicit non-production opt-in.');
   }
+  if (adapter === 'provider') {
+    const { createResendEmailSender } = require('./resendEmailSender');
+    return createResendEmailSender();
+  }
   if (production) throw new Error('Credential configuration error: a live email sender is required in production.');
   if (adapter !== 'fake' || allowFake !== true) {
     throw new Error('Credential configuration error: select a live email sender or explicitly enable the fake adapter.');
