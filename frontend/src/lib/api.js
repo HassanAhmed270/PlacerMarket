@@ -337,7 +337,7 @@ export function createApiClient({
     staffLogin: (input) => post('users/login/totp', input),
     verifyEmailCode: (input) => post('users/login/verify-email-code', input),
     register: (input) => post('users/register', input),
-    requestPasswordReset: (email) => post('users/password/forgot', { email }),
+    requestPasswordReset: (email, challengeToken) => post('users/password/forgot', { email, challengeToken }),
     resetPassword: (input) => post('users/password/reset', input),
     refresh,
     logout: () => post('users/logout', {}, { authenticated: true }),

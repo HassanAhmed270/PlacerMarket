@@ -15,6 +15,36 @@ function AuthScreen() {
   const [attemptId, setAttemptId] = useState('')
   const [accessToken, setAccessToken] = useState('')
   const [busy, setBusy] = useState(false)
+  const [challengeToken, setChallengeToken] = useState('')
+
+  useEffect(() => {
+    if (!['/login', '/register', '/forgot-password'].includes(path)) return undefined
+    const siteKey = import.meta.env?.VITE_TURNSTILE_SITE_KEY
+    if (!siteKey) return undefined
+    const existing = document.querySelector('script[data-turnstile]')
+    const renderWidget = () => {
+      if (window.turnstile && document.getElementById('turnstile-widget')) {
+        window.turnstile.render('#turnstile-widget', {
+          sitekey: siteKey,
+          callback: (token) => setChallengeToken(token),
+          'expired-callback': () => setChallengeToken(''),
+        })
+      }
+    }
+    if (existing) {
+      existing.addEventListener('load', renderWidget, { once: true })
+      if (window.turnstile) renderWidget()
+    } else {
+      const script = document.createElement('script')
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js'
+      script.async = true
+      script.defer = true
+      script.dataset.turnstile = 'true'
+      script.addEventListener('load', renderWidget, { once: true })
+      document.head.appendChild(script)
+    }
+    return () => setChallengeToken('')
+  }, [path])
 
   useEffect(() => {
     if (path !== '/login' && path !== '/account') return undefined
@@ -119,10 +149,10 @@ function AuthScreen() {
           setNotice('Enter the current code from your authenticator app.')
         }
       } else if (path === '/register') {
-        await api.register({ name: form.get('name'), phone: form.get('phone'), email: form.get('email'), password: form.get('password') })
+        await api.register({ name: form.get('name'), phone: form.get('phone'), email: form.get('email'), password: form.get('password'), challengeToken: challengeToken || undefined })
         setNotice('Registration received. Check your email for verification instructions.')
       } else if (path === '/forgot-password') {
-        await api.requestPasswordReset(form.get('email'))
+        await api.requestPasswordReset(form.get('email'), challengeToken || undefined)
         setNotice('If the address can be verified, password reset instructions will be sent.')
       } else {
         await api.resetPassword({ token: new URLSearchParams(window.location.search).get('token') || form.get('token'), password: form.get('password') })
@@ -155,6 +185,7 @@ function AuthScreen() {
           {path === '/login' && (challenge || staffFactor) && <label>{staffFactor ? 'Authenticator code' : 'Email code'}<input name="code" inputMode="numeric" autoComplete="one-time-code" required pattern="\d{6}" /></label>}
           {path === '/reset-password' && <><label>Reset token<input name="token" required defaultValue={new URLSearchParams(window.location.search).get('token') || ''} /></label><label>New password<input name="password" type="password" autoComplete="new-password" required minLength="12" maxLength="128" /></label></>}
           {path === '/register' && <label>Password<input name="password" type="password" autoComplete="new-password" required minLength="12" maxLength="128" /></label>}
+          {['/login', '/register', '/forgot-password'].includes(path) && <div id="turnstile-widget" />}
           <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : labels[path]}</button>
         </form>
         {notice && <p role="status" className="auth-notice">{notice}</p>}

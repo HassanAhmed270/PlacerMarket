@@ -82,7 +82,7 @@ router.post('/login', limiters.login, async (req, res) => {
           allowFake: process.env.ALLOW_FAKE_ADAPTERS === 'true' || process.env.DEV_FAKES === '1',
           production: process.env.NODE_ENV === 'production',
         });
-        const verification = await verifier.verify(req.body.challengeToken);
+        const verification = await verifier.verify({ token: req.body.challengeToken, ip: req.ip });
         if (!verification?.verified) {
           return res.status(202).json({ challengeRequired: true, factor: 'email', challenge: true });
         }
@@ -151,7 +151,7 @@ router.post('/email/verification/request', limiters.emailCodeIpSignal, async (re
       allowFake: process.env.ALLOW_FAKE_ADAPTERS === 'true',
       production: process.env.NODE_ENV === 'production',
     });
-    const verification = await verifier.verify(req.body.challengeToken);
+    const verification = await verifier.verify({ token: req.body.challengeToken, ip: req.ip });
     if (!verification?.verified) return res.status(202).json({ message: 'If the address can be verified, instructions will be sent.' });
   }
   await users.requestEmailVerification(req.body.email);
