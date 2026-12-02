@@ -40,7 +40,7 @@ Deploy the database migrator first, the backend web process second, and the work
 | `S3_SECRET_ACCESS_KEY` | S3 credential; secret. |
 | `S3_FORCE_PATH_STYLE` | `true` for compatible providers. |
 
-On Vercel, import `frontend/vercel.json`. Replace the clearly marked `__API_ORIGIN__` and `__STORAGE_ORIGIN__` placeholders in `frontend/security-headers.json`, regenerate both output artifacts, and deploy.
+On Vercel, configure `API_ORIGIN` and `STORAGE_ORIGIN` as bare HTTPS origins in the build environment. Set the build command to `node scripts/build-header-configs.js --from-env && npm run build`. The committed `vercel.json` and nginx snippet intentionally remain placeholder templates; the build command generates environment-specific header artifacts without committing them.
 
 For Neon: web and worker/embedded processes use `DATABASE_URL` with the pooled endpoint. Set `DATABASE_URL_WORKER` and `QUEUE_DATABASE_URL` to the direct endpoint for migrations and queue sessions where prepared transactions or LISTEN/NOTIFY are used. Set `DATABASE_URL_MIGRATOR` to the direct endpoint for migrations. Set `DATABASE_SSL=verify-full`.
 
