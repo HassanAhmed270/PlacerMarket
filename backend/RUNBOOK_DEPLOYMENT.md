@@ -28,8 +28,21 @@ Deploy the database migrator first, the backend web process second, and the work
 | `EMAIL_SENDER_ADAPTER` | Must be `provider` in production. |
 | `CHALLENGE_VERIFIER_ADAPTER` | Must be `provider` in production. |
 | `PUBLIC_BASE_URL` | Public frontend origin. |
+| `EMAIL_FROM` | Verified Resend sender address. Secret only if it contains account routing data. |
+| `EMAIL_REQUEST_TIMEOUT_MS` | Resend HTTP timeout. |
+| `CHALLENGE_REQUEST_TIMEOUT_MS` | Turnstile HTTP timeout. |
+| `WORKER_MODE` | `separate` (default) or `embedded` for the Render free web-only process. |
+| `MEDIA_STORAGE_ADAPTER` | `s3` in production. |
+| `S3_ENDPOINT` | S3-compatible endpoint, such as Cloudflare R2 or Backblaze B2. |
+| `S3_REGION` | Region; use `auto` for R2. |
+| `S3_BUCKET` | Private media bucket name. |
+| `S3_ACCESS_KEY_ID` | S3 credential; secret. |
+| `S3_SECRET_ACCESS_KEY` | S3 credential; secret. |
+| `S3_FORCE_PATH_STYLE` | `true` for compatible providers. |
 
 On Vercel, import `frontend/vercel.json`. Replace the clearly marked `__API_ORIGIN__` and `__STORAGE_ORIGIN__` placeholders in `frontend/security-headers.json`, regenerate both output artifacts, and deploy.
+
+For Neon: web and worker/embedded processes use `DATABASE_URL` with the pooled endpoint. Set `DATABASE_URL_WORKER` and `QUEUE_DATABASE_URL` to the direct endpoint for migrations and queue sessions where prepared transactions or LISTEN/NOTIFY are used. Set `DATABASE_URL_MIGRATOR` to the direct endpoint for migrations. Set `DATABASE_SSL=verify-full`.
 
 For nginx, include `frontend/deploy/nginx-security-headers.conf.example` in the HTTPS server block and replace the placeholders before activation.
 
