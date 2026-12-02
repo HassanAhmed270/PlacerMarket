@@ -535,7 +535,7 @@ a:focus-visible {
 .admin-row { margin-top: 18px; padding: 18px 0 0; border-top: 1px solid var(--cream-200); }
 .admin-row form { max-width: 620px; }
 .button-row { display: flex; gap: 10px; }
-.route-loading { min-height: 50vh; display: grid; place-items: center; color: var(--muted); }
+.route-loading { min-height: 60vh; display: grid; place-items: center; color: var(--muted); }
 .search-page h1 { margin: 0 0 25px; color: var(--green-950); font: 400 clamp(32px, 5vw, 48px)/1.1 var(--font-display); }
 .search-results { display: grid; margin: 0; padding: 0; gap: 12px; list-style: none; }
 .search-result a { display: flex; min-height: 76px; padding: 16px 20px; align-items: center; gap: 20px; border: 1px solid var(--cream-200); background: var(--color-cream-card); color: var(--green-950); text-decoration: none; }
