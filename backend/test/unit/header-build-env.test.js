@@ -18,7 +18,15 @@ describe('FR-79h: Vercel header origins come from validated build environment', 
   test('rejects empty, HTTP, path, and credential-bearing origins without echoing values', () => {
     const root = createGeneratorCopy();
     try {
-      for (const badOrigin of ['', 'http://api.example.test', 'https://api.example.test/path', 'https://user:pass@api.example.test']) {
+      for (const badOrigin of [
+        '',
+        'http://api.example.test',
+        'https://api.example.test/path',
+        'https://api.example.test?',
+        'https://api.example.test#',
+        'https://user:pass@api.example.test',
+        'https://@api.example.test',
+      ]) {
         let failure;
         try {
           execFileSync(process.execPath, [path.join(root, 'scripts/build-header-configs.js'), '--from-env'], {

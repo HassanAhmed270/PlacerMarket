@@ -9,6 +9,9 @@ function parseOrigin(value, name) {
   if (typeof value !== 'string' || value.trim() !== value || !value) {
     throw new Error(`${name} must be a bare HTTPS origin.`);
   }
+  if (!/^https:\/\/[^/?#@]+\/?$/i.test(value)) {
+    throw new Error(`${name} must be a bare HTTPS origin.`);
+  }
   let url;
   try {
     url = new URL(value);
