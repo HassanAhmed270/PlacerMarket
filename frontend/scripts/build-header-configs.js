@@ -26,18 +26,22 @@ function parseOrigin(value, name) {
 }
 
 const fromEnv = process.argv.includes('--from-env');
+let apiOrigin = '__API_ORIGIN__';
+let storageOrigin = '__STORAGE_ORIGIN__';
 let policy = sourcePolicy;
 if (fromEnv) {
   try {
+    apiOrigin = parseOrigin(process.env.API_ORIGIN, 'API_ORIGIN');
+    storageOrigin = parseOrigin(process.env.STORAGE_ORIGIN, 'STORAGE_ORIGIN');
     policy = {
       ...sourcePolicy,
       csp: sourcePolicy.csp
-        .replaceAll('__API_ORIGIN__', parseOrigin(process.env.API_ORIGIN, 'API_ORIGIN'))
-        .replaceAll('__STORAGE_ORIGIN__', parseOrigin(process.env.STORAGE_ORIGIN, 'STORAGE_ORIGIN')),
+        .replaceAll('__API_ORIGIN__', apiOrigin)
+        .replaceAll('__STORAGE_ORIGIN__', storageOrigin),
     };
   } catch (error) {
     console.error(error.message);
-    process.exitCode = 1;
+    process.exit(1);
   }
 }
 
@@ -46,32 +50,29 @@ const headers = Object.entries(policy)
   .map(([name, value]) => ({ key: name, value }));
 headers.unshift({ key: 'Content-Security-Policy', value: policy.csp });
 
-const vercel = [
-  {
-    source: '/(.*)',
-    headers,
-  },
-];
+const vercel = {
+  rewrites: [
+    { source: '/api/:path*', destination: `${apiOrigin}/api/:path*` },
+    { source: '/((?!api/).*)', destination: '/index.html' },
+  ],
+  headers: [{ source: '/(.*)', headers }],
+};
 
 const nginx = headers
   .map(({ key, value }) => `add_header ${key} "${value.replace(/"/g, '\\"')}" always;`)
   .join('\n');
 
 const requiresRealOrigins = process.argv.includes('--require-real-origins');
-const unresolved = requiresRealOrigins
-  ? Object.entries(policy)
-    .filter(([, value]) => typeof value === 'string')
-    .flatMap(([name, value]) => /__[A-Za-z0-9_]+__/.test(value) ? [name] : [])
-  : [];
+const unresolved = [...new Set(
+  [...JSON.stringify({ policy, vercel, nginx }).matchAll(/__[A-Za-z0-9_]+__/g)]
+    .map(([placeholder]) => placeholder),
+)];
 
-const outputHasUnresolved = Object.values(policy)
-  .some((value) => typeof value === 'string' && /__[A-Za-z0-9_]+__/.test(value));
-
-if (unresolved.length) {
-  console.error(`Unresolved header origin placeholders: ${unresolved.join(', ')}`);
+if (requiresRealOrigins && unresolved.length) {
+  console.error(`Unresolved deployment placeholders: ${unresolved.join(', ')}`);
   process.exitCode = 1;
-} else if (fromEnv && outputHasUnresolved) {
-  console.error('Header output contains unresolved placeholders.');
+} else if (fromEnv && unresolved.length) {
+  console.error(`Generated deployment output contains unresolved placeholders: ${unresolved.join(', ')}`);
   process.exitCode = 1;
 } else if (process.argv.includes('--check')) {
   const vercelPath = path.join(frontendDir, 'vercel.json');

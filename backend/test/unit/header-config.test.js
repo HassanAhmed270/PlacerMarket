@@ -79,7 +79,11 @@ describe('SEC-21: API and frontend header policy', () => {
     const policy = JSON.parse(fs.readFileSync(path.join(frontendDir, 'security-headers.json'), 'utf8'));
     const vercel = JSON.parse(fs.readFileSync(path.join(frontendDir, 'vercel.json'), 'utf8'));
     const nginx = fs.readFileSync(path.join(frontendDir, 'deploy/nginx-security-headers.conf.example'), 'utf8');
-    expect(vercel[0].headers.map(({ key, value }) => [key, value]))
+    expect(vercel.rewrites).toEqual([
+      { source: '/api/:path*', destination: '__API_ORIGIN__/api/:path*' },
+      { source: '/((?!api/).*)', destination: '/index.html' },
+    ]);
+    expect(vercel.headers[0].headers.map(({ key, value }) => [key, value]))
       .toContainEqual(['Content-Security-Policy', policy.csp]);
     expect(nginx).toContain(policy.csp);
   });
@@ -145,13 +149,20 @@ describe('SEC-21: API and frontend header policy', () => {
       }
       expect(failure).toBeDefined();
       expect(failure.status).not.toBe(0);
-      const realPolicy = fs.readFileSync(path.join(repositoryDir, 'frontend/security-headers.json'), 'utf8')
-        .replaceAll('__API_ORIGIN__', 'https://api.poshaak.test')
-        .replaceAll('__STORAGE_ORIGIN__', 'https://storage.poshaak.test');
-      fs.writeFileSync(path.join(tempDir, 'security-headers.json'), realPolicy);
-      expect(() => execFileSync(process.execPath, [path.join(scriptDir, 'build-header-configs.js'), '--require-real-origins'], { stdio: 'pipe' })).not.toThrow();
-      fs.writeFileSync(path.join(tempDir, 'security-headers.json'), realPolicy.replace('https://api.poshaak.test', 'https://api.poshaak.test __extra_2__'));
-      expect(() => execFileSync(process.execPath, [path.join(scriptDir, 'build-header-configs.js'), '--require-real-origins'], { stdio: 'pipe' })).toThrow();
+      expect(failure.stderr.toString()).toContain('__API_ORIGIN__');
+      expect(() => execFileSync(process.execPath, [
+        path.join(scriptDir, 'build-header-configs.js'), '--from-env', '--require-real-origins',
+      ], {
+        stdio: 'pipe',
+        env: {
+          ...process.env,
+          API_ORIGIN: 'https://api.poshaak.test',
+          STORAGE_ORIGIN: 'https://storage.poshaak.test',
+        },
+      })).not.toThrow();
+      const generated = JSON.parse(fs.readFileSync(path.join(tempDir, 'vercel.json'), 'utf8'));
+      expect(generated.rewrites[0].destination).toBe('https://api.poshaak.test/api/:path*');
+      expect(JSON.stringify(generated)).not.toMatch(/__[A-Za-z0-9_]+__/);
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }

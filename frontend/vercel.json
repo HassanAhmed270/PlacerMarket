@@ -1,27 +1,39 @@
-[
-  {
-    "source": "/(.*)",
-    "headers": [
-      {
-        "key": "Content-Security-Policy",
-        "value": "default-src 'self'; img-src 'self' data: __STORAGE_ORIGIN__; connect-src 'self' __API_ORIGIN__; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
-      },
-      {
-        "key": "X-Content-Type-Options",
-        "value": "nosniff"
-      },
-      {
-        "key": "Referrer-Policy",
-        "value": "strict-origin-when-cross-origin"
-      },
-      {
-        "key": "Permissions-Policy",
-        "value": "camera=(), microphone=(), geolocation=(), payment=()"
-      },
-      {
-        "key": "Strict-Transport-Security",
-        "value": "max-age=31536000; includeSubDomains"
-      }
-    ]
-  }
-]
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "__API_ORIGIN__/api/:path*"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; img-src 'self' data: __STORAGE_ORIGIN__; connect-src 'self' __API_ORIGIN__; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(), payment=()"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=31536000; includeSubDomains"
+        }
+      ]
+    }
+  ]
+}

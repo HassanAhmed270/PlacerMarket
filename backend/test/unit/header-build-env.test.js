@@ -47,7 +47,7 @@ describe('FR-79h: Vercel header origins come from validated build environment', 
     }
   });
 
-  test('substitutes both origins and leaves no placeholder in generated headers', () => {
+  test('substitutes both origins in CSP and API rewrite and leaves no placeholder', () => {
     const root = createGeneratorCopy();
     try {
       execFileSync(process.execPath, [path.join(root, 'scripts/build-header-configs.js'), '--from-env'], {
@@ -58,11 +58,14 @@ describe('FR-79h: Vercel header origins come from validated build environment', 
           STORAGE_ORIGIN: 'https://media.example.test',
         },
       });
-      const vercel = fs.readFileSync(path.join(root, 'vercel.json'), 'utf8');
+      const vercel = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
       const nginx = fs.readFileSync(path.join(root, 'deploy/nginx-security-headers.conf.example'), 'utf8');
-      expect(vercel).toContain('https://api.example.test:8443');
-      expect(vercel).toContain('https://media.example.test');
-      expect(vercel).not.toMatch(/__[A-Za-z0-9_]+__/);
+      expect(vercel.rewrites[0].destination).toBe('https://api.example.test:8443/api/:path*');
+      expect(vercel.headers[0].headers.find(({ key }) => key === 'Content-Security-Policy').value)
+        .toContain('https://api.example.test:8443');
+      expect(vercel.headers[0].headers.find(({ key }) => key === 'Content-Security-Policy').value)
+        .toContain('https://media.example.test');
+      expect(JSON.stringify(vercel)).not.toMatch(/__[A-Za-z0-9_]+__/);
       expect(nginx).not.toMatch(/__[A-Za-z0-9_]+__/);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
