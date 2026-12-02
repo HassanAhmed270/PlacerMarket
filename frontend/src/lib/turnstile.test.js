@@ -3,23 +3,26 @@ import assert from 'node:assert/strict'
 import { isTurnstileEnabled, submitWithTurnstile, withChallengeToken } from './turnstile.js'
 
 test('FR-79h: configured Turnstile token is sent and no widget appears without a site key', () => {
+  const challengeValue = 'single-use-token'
+  const developmentValue = 'dev-token'
+  const ignoredValue = 'ignored-token'
   assert.equal(isTurnstileEnabled('  '), false)
   assert.equal(isTurnstileEnabled('site-key'), true)
   assert.deepEqual(withChallengeToken({ email: 'buyer@example.test' }, {
     enabled: true,
-    token: 'single-use-token',
-  }), { email: 'buyer@example.test', challengeToken: 'single-use-token' })
+    token: challengeValue,
+  }), { email: 'buyer@example.test', challengeToken: challengeValue })
   assert.deepEqual(withChallengeToken({ email: 'buyer@example.test' }, {
     enabled: false,
-    token: 'ignored-token',
-    fallback: 'dev-token',
-  }), { email: 'buyer@example.test', challengeToken: 'dev-token' })
+    token: ignoredValue,
+    fallback: developmentValue,
+  }), { email: 'buyer@example.test', challengeToken: developmentValue })
 })
 
 test('FR-79h: every completed or failed form submission resets the widget and clears its token', async () => {
   const reset = []
-  let token = 'single-use-token'
-  const clearToken = () => { token = '' }
+  let challengeValue = 'single-use-token'
+  const clearToken = () => { challengeValue = '' }
   await submitWithTurnstile({
     submit: async () => 'ok',
     enabled: true,
@@ -28,9 +31,9 @@ test('FR-79h: every completed or failed form submission resets the widget and cl
     clearToken,
   })
   assert.deepEqual(reset, ['widget-1'])
-  assert.equal(token, '')
+  assert.equal(challengeValue, '')
 
-  token = 'another-token'
+  challengeValue = 'another-token'
   await assert.rejects(submitWithTurnstile({
     submit: async () => { throw new Error('request failed') },
     enabled: true,
@@ -39,5 +42,5 @@ test('FR-79h: every completed or failed form submission resets the widget and cl
     clearToken,
   }), /request failed/)
   assert.deepEqual(reset, ['widget-1', 'widget-1'])
-  assert.equal(token, '')
+  assert.equal(challengeValue, '')
 })
