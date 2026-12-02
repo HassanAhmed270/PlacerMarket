@@ -150,6 +150,13 @@ function getRuntimeConfig(env = process.env) {
     payoutKeyProvider = keyProviderFromEnv(env);
     assertCredential(env, 'MEDIA_SIGNING_SECRET', { minimumBytes: 32 });
     assertCredential(env, 'CHALLENGE_PROVIDER_KEY');
+    if (env.MEDIA_STORAGE_ADAPTER === 's3') {
+      for (const name of ['S3_ENDPOINT', 'S3_REGION', 'S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY']) {
+        if (name !== 'S3_REGION' && (typeof env[name] !== 'string' || !env[name].trim())) {
+          throw new Error(`Configuration error: ${name} is required`);
+        }
+      }
+    }
     if (env.EMAIL_SENDER_ADAPTER === 'fake' || env.CHALLENGE_VERIFIER_ADAPTER === 'fake' || env.ALLOW_FAKE_ADAPTERS === 'true' || env.DEV_FAKES === '1') {
       throw new Error('Configuration error: fake credential adapters are forbidden in production.');
     }
