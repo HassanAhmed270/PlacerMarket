@@ -67,7 +67,7 @@ describe('SEC-24: real client IP behind a trusted proxy', () => {
     }
   }, 15000);
 
-  test('SEC-24: the real app derives req.ip from X-Forwarded-For with TRUST_PROXY_HOPS=2', async () => {
+  test('SEC-24: two trusted proxy hops keep the spoofed leftmost X-Forwarded-For value out of req.ip', async () => {
     const loaded = loadRealApp(2);
     try {
       addIpProbe(loaded.app);

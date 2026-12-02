@@ -107,6 +107,7 @@ describe('SEC-21: API and frontend header policy', () => {
       healthCheckPath: '/healthz',
     });
     expect(web.envVars.find(({ key }) => key === 'WORKER_MODE')).toEqual({ key: 'WORKER_MODE', value: 'embedded' });
+    expect(web.envVars.find(({ key }) => key === 'TRUST_PROXY_HOPS')).toEqual({ key: 'TRUST_PROXY_HOPS', value: '2' });
     expect(web).not.toHaveProperty('autoDeploy');
     expect(renderYaml).toMatch(/^\s*# - type: worker$/m);
     expect(renderYaml).toMatch(/#.*WORKER_MODE: separate.*poshaak-web/);

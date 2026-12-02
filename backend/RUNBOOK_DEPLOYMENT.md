@@ -6,6 +6,8 @@ The Render free-tier configuration runs the web service from `backend/` with `np
 
 The browser uses the Vercel origin for API requests. Vercel proxies `/api/:path*` to the Render API origin before applying the SPA fallback, so deep links such as `/login` resolve to `index.html` while API paths are not captured by that fallback. Keep the refresh cookie `SameSite=Strict`; do not point browser API calls directly at Render.
 
+For the Vercel-to-Render proxy chain, set `TRUST_PROXY_HOPS=2`. This assumes Vercel appends the client IP to `X-Forwarded-For` and Render appends the Vercel egress IP. Express then skips the trusted Render and Vercel hops and uses the client entry for `req.ip`, which is the IP rate limits key on. A lower value makes requests share a Vercel or Render proxy IP bucket; a higher value can trust a client-supplied leftmost value and permit IP spoofing. After deploy, make six wrong logins from one browser, then one from a phone on mobile data; the phone request must not be rate-limited by the browser's IP bucket.
+
 ## Environment variables
 
 | Name | Meaning |
