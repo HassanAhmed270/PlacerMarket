@@ -118,6 +118,10 @@ function getSecurityLimits(env = process.env) {
 
 function getRuntimeConfig(env = process.env) {
   const production = env.NODE_ENV === 'production';
+  const emailProvider = env.EMAIL_PROVIDER || 'resend';
+  if (!['resend', 'brevo'].includes(emailProvider)) {
+    throw new Error('Configuration error: EMAIL_PROVIDER must be resend or brevo.');
+  }
   const workerMode = env.WORKER_MODE || 'separate';
   if (!['separate', 'embedded'].includes(workerMode)) {
     throw new Error('Configuration error: WORKER_MODE must be separate or embedded');
@@ -187,6 +191,7 @@ function getRuntimeConfig(env = process.env) {
     redisUrl: production ? redis.href : env.REDIS_URL,
     limits: Object.freeze(limits),
     emailAdapter: env.EMAIL_SENDER_ADAPTER || null,
+    emailProvider,
     challengeAdapter: env.CHALLENGE_VERIFIER_ADAPTER || null,
     allowFakeAdapters: !production && (env.ALLOW_FAKE_ADAPTERS === 'true' || env.DEV_FAKES === '1'),
     payoutKeyProvider,

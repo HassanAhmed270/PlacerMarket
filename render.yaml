@@ -34,6 +34,8 @@ services:
         sync: false
       - key: EMAIL_PROVIDER_API_KEY
         sync: false
+      - key: EMAIL_PROVIDER
+        value: brevo
       - key: EMAIL_FROM
         sync: false
       - key: EMAIL_REQUEST_TIMEOUT_MS
@@ -105,6 +107,8 @@ services:
   #       sync: false
   #     - key: EMAIL_PROVIDER_API_KEY
   #       sync: false
+  #     - key: EMAIL_PROVIDER
+  #       value: brevo
   #     - key: EMAIL_FROM
   #       sync: false
   #     - key: EMAIL_REQUEST_TIMEOUT_MS

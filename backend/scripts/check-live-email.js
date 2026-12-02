@@ -1,14 +1,14 @@
-const { createResendEmailSender } = require('../src/lib/adapters/resendEmailSender');
+const { createEmailSender } = require('../src/lib/adapters/emailSender');
 
 async function main() {
   const address = process.argv[2];
   if (!address) {
-    console.log('FAIL');
+    console.log('invalid_arguments');
     process.exitCode = 1;
     return;
   }
   try {
-    const sender = createResendEmailSender();
+    const sender = createEmailSender({ adapter: 'provider' });
     await sender.send({
       to: address,
       subject: 'Poshaak live email check',

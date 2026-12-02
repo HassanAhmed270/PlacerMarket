@@ -12,8 +12,16 @@ function createEmailSender({ adapter, allowFake = false, production = false } = 
     throw new Error('Credential configuration error: fake email sender requires explicit non-production opt-in.');
   }
   if (adapter === 'provider') {
-    const { createResendEmailSender } = require('./resendEmailSender');
-    return createResendEmailSender();
+    const provider = process.env.EMAIL_PROVIDER || 'resend';
+    if (provider === 'resend') {
+      const { createResendEmailSender } = require('./resendEmailSender');
+      return createResendEmailSender();
+    }
+    if (provider === 'brevo') {
+      const { createBrevoEmailSender } = require('./brevoEmailSender');
+      return createBrevoEmailSender();
+    }
+    throw new Error('Configuration error: EMAIL_PROVIDER must be resend or brevo.');
   }
   if (production) throw new Error('Credential configuration error: a live email sender is required in production.');
   if (adapter !== 'fake' || allowFake !== true) {

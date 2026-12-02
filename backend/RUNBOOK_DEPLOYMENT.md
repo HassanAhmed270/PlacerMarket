@@ -26,6 +26,7 @@ Set `CORS_ORIGINS=https://<project>.vercel.app` for the Vercel deployment. Use t
 | `CORS_ORIGINS` | Exact comma-separated allowed frontend origins; for Vercel use `https://<project>.vercel.app` with no trailing slash or path. |
 | `TRUST_PROXY_HOPS` | Trusted proxy-hop count, integer 0–10. |
 | `SHUTDOWN_TIMEOUT_MS` | Maximum graceful-shutdown deadline. |
+| `EMAIL_PROVIDER` | `resend` (default) or `brevo`; Render is configured for `brevo`. |
 | `EMAIL_PROVIDER_API_KEY` | Email provider credential. |
 | `EMAIL_QUEUE_ENCRYPTION_SECRET` | Email-payload queue encryption secret. |
 | `STAFF_TOTP_ENCRYPTION_SECRET` | Staff TOTP encryption secret. |
@@ -36,8 +37,8 @@ Set `CORS_ORIGINS=https://<project>.vercel.app` for the Vercel deployment. Use t
 | `EMAIL_SENDER_ADAPTER` | Must be `provider` in production. |
 | `CHALLENGE_VERIFIER_ADAPTER` | Must be `provider` in production. |
 | `PUBLIC_BASE_URL` | Public frontend origin. |
-| `EMAIL_FROM` | Verified Resend sender address. Secret only if it contains account routing data. |
-| `EMAIL_REQUEST_TIMEOUT_MS` | Resend HTTP timeout. |
+| `EMAIL_FROM` | Verified sender address for the selected provider. Secret only if it contains account routing data. |
+| `EMAIL_REQUEST_TIMEOUT_MS` | Email provider HTTP timeout. |
 | `CHALLENGE_REQUEST_TIMEOUT_MS` | Turnstile HTTP timeout. |
 | `WORKER_MODE` | `separate` (default) or `embedded` for the Render free web-only process. |
 | `MEDIA_STORAGE_ADAPTER` | `s3` in production. |
@@ -49,6 +50,8 @@ Set `CORS_ORIGINS=https://<project>.vercel.app` for the Vercel deployment. Use t
 | `S3_FORCE_PATH_STYLE` | `true` for compatible providers. |
 
 On Vercel, set `VITE_API_BASE_URL=/api` and configure `API_ORIGIN` and `STORAGE_ORIGIN` as bare HTTPS origins in the build environment. Set the build command to `node scripts/build-header-configs.js --from-env && npm run build`. The API origin is used only by the Vercel rewrite; the browser connects to `'self'`. The committed `vercel.json` and nginx snippet intentionally remain placeholder templates; the build command generates environment-specific rewrite and header configuration without committing it.
+
+For Brevo, configure a verified sender on a domain you own. Gmail or Yahoo sender addresses may be filtered or rejected by recipients' mail servers; a verified own-domain sender is required for reliable real-user delivery. A provider timeout can cause a retried job to send the same one-time code twice; this is acceptable because codes are single-use.
 
 For Neon: web and worker/embedded processes use `DATABASE_URL` with the pooled endpoint. Set `DATABASE_URL_WORKER` and `QUEUE_DATABASE_URL` to the direct endpoint for migrations and queue sessions where prepared transactions or LISTEN/NOTIFY are used. Set `DATABASE_URL_MIGRATOR` to the direct endpoint for migrations. Set `DATABASE_SSL=verify-full`.
 

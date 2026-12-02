@@ -108,9 +108,12 @@ describe('SEC-21: API and frontend header policy', () => {
     });
     expect(web.envVars.find(({ key }) => key === 'WORKER_MODE')).toEqual({ key: 'WORKER_MODE', value: 'embedded' });
     expect(web.envVars.find(({ key }) => key === 'TRUST_PROXY_HOPS')).toEqual({ key: 'TRUST_PROXY_HOPS', value: '2' });
+    expect(web.envVars.find(({ key }) => key === 'EMAIL_PROVIDER')).toEqual({ key: 'EMAIL_PROVIDER', value: 'brevo' });
     expect(web).not.toHaveProperty('autoDeploy');
     expect(renderYaml).toMatch(/^\s*# - type: worker$/m);
     expect(renderYaml).toMatch(/#.*WORKER_MODE: separate.*poshaak-web/);
+    expect(renderYaml).toContain('#     - key: EMAIL_PROVIDER');
+    expect(renderYaml).toContain('#       value: brevo');
     expect(renderYaml).toContain('#   startCommand: npm run worker');
     expect(renderYaml).not.toMatch(/password|secret-value|postgres:\/\/[^<\s]+:[^@]+@|rediss?:\/\/[^<\s]+:[^@]+@/i);
   });

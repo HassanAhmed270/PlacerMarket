@@ -24,6 +24,13 @@ function validProductionEnv(overrides = {}) {
 }
 
 describe('FR-84c: production configuration validation', () => {
+  test('FR-83e: EMAIL_PROVIDER defaults to Resend, accepts Brevo, and rejects invalid production values', () => {
+    expect(getRuntimeConfig(validProductionEnv()).emailProvider).toBe('resend');
+    expect(getRuntimeConfig(validProductionEnv({ EMAIL_PROVIDER: 'brevo' })).emailProvider).toBe('brevo');
+    expect(() => getRuntimeConfig(validProductionEnv({ EMAIL_PROVIDER: 'unsupported-provider' })))
+      .toThrow('Configuration error: EMAIL_PROVIDER must be resend or brevo.');
+  });
+
   test('FR-79g: production startup rejects an unsupported LOG_LEVEL', () => {
     expect(() => getRuntimeConfig(validProductionEnv({ LOG_LEVEL: 'verbose' })))
       .toThrow('LOG_LEVEL must be debug, info, warn, or error');
