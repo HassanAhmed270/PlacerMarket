@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { SiteLayout } from './SiteLayout.jsx'
+import HomePage from './HomePage.jsx'
+import AuthScreen from './AuthScreen.jsx'
 import { api } from './lib/api.js'
 import { getBuyDestination } from './lib/browse.js'
 import './App.css'
 
-const HomePage = lazy(() => import('./HomePage.jsx'))
-const AuthScreen = lazy(() => import('./AuthScreen.jsx'))
 const SearchPage = lazy(() => import('./SearchPage.jsx'))
 const PublicListingDetail = lazy(() => import('./PublicListingDetail.jsx'))
 const CategoryPage = lazy(() => import('./CategoryPage.jsx'))
