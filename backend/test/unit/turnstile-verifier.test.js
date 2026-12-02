@@ -20,4 +20,24 @@ describe('FR-79h: Turnstile challenge verifier', () => {
     const verifier = createTurnstileVerifier({ secret: 'test-secret', fetchImpl: jest.fn().mockResolvedValue({ status: 503 }) });
     await expect(verifier.verify({ token: 'token' })).resolves.toEqual({ verified: false, source: 'turnstile' });
   });
+
+  test('only boolean success true verifies the response', async () => {
+    const fetchImpl = jest.fn()
+      .mockResolvedValueOnce({ status: 200, json: async () => ({}) })
+      .mockResolvedValueOnce({ status: 200, json: async () => ({ success: 'true' }) })
+      .mockResolvedValueOnce({ status: 200, json: async () => { throw new Error('invalid JSON'); } });
+    const verifier = createTurnstileVerifier({ secret: 'test-secret', fetchImpl });
+    for (const token of ['empty-response', 'string-success', 'invalid-json']) {
+      await expect(verifier.verify({ token })).resolves.toEqual({ verified: false, source: 'turnstile' });
+    }
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  test('empty and oversized tokens are rejected without a provider request', async () => {
+    const fetchImpl = jest.fn();
+    const verifier = createTurnstileVerifier({ secret: 'test-secret', fetchImpl });
+    await expect(verifier.verify({ token: '' })).resolves.toEqual({ verified: false, source: 'turnstile' });
+    await expect(verifier.verify({ token: 'x'.repeat(2049) })).resolves.toEqual({ verified: false, source: 'turnstile' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
 });

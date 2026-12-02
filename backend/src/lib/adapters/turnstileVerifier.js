@@ -16,7 +16,9 @@ function createTurnstileVerifier({
   return Object.freeze({
     kind: 'live',
     async verify({ token, ip } = {}) {
-      if (typeof token !== 'string' || !token) return { verified: false, source: 'turnstile' };
+      if (typeof token !== 'string' || token.length === 0 || token.length > 2048) {
+        return { verified: false, source: 'turnstile' };
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
