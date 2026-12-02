@@ -74,7 +74,6 @@ describe('SEC-21: API and frontend header policy', () => {
 
   test('SEC-21: generated vercel.json and nginx snippet match security-headers.json', () => {
     const frontendDir = path.join(repositoryDir, 'frontend');
-    execFileSync(process.execPath, [path.join(frontendDir, 'scripts/build-header-configs.js')], { stdio: 'pipe' });
     execFileSync(process.execPath, [path.join(frontendDir, 'scripts/build-header-configs.js'), '--check'], { stdio: 'pipe' });
     const policy = JSON.parse(fs.readFileSync(path.join(frontendDir, 'security-headers.json'), 'utf8'));
     const vercel = JSON.parse(fs.readFileSync(path.join(frontendDir, 'vercel.json'), 'utf8'));

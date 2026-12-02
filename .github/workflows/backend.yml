@@ -58,6 +58,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      - run: node scripts/build-header-configs.js --check
       - run: npm run build
       - run: npm run check:bundle
       - run: npm audit --omit=dev

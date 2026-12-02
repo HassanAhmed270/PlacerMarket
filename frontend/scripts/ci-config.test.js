@@ -13,6 +13,7 @@ test('FR-81d: CI frontend job runs lint, test, build, bundle budget, audit and L
     'npm ci',
     'npm run lint',
     'npm test',
+    'node scripts/build-header-configs.js --check',
     'npm run build',
     'npm run check:bundle',
     'npm audit --omit=dev',
