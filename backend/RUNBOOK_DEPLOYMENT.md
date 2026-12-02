@@ -2,6 +2,8 @@
 
 Deploy the database migrator first, the backend web process second, and the worker third. Provision PostgreSQL, Redis, object storage, CDN and the frontend host before starting production processes.
 
+The Render free-tier configuration runs the web service from `backend/` with `npm ci --omit=dev` and `npm start`, using `WORKER_MODE=embedded` so the worker runs in the web process. The paid worker service remains commented in `render.yaml`; to enable it, uncomment that service and change the web service to `WORKER_MODE=separate`.
+
 ## Environment variables
 
 | Name | Meaning |

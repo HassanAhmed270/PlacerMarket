@@ -4,6 +4,7 @@ const express = require('express');
 const request = require('supertest');
 const { execFileSync } = require('node:child_process');
 const os = require('node:os');
+const yaml = require('js-yaml');
 
 const repositoryDir = path.resolve(__dirname, '../../..');
 
@@ -89,16 +90,30 @@ describe('SEC-21: API and frontend header policy', () => {
     expect(html).not.toMatch(/\sstyle\s*=|<style[\s>]/i);
   });
 
-  test('FR-79h: render.yaml has no secret values and defines only web and worker', () => {
-    const yaml = fs.readFileSync(path.join(repositoryDir, 'render.yaml'), 'utf8');
-    expect(yaml.match(/^\s*- type:\s*(\w+)/gm).map((line) => line.match(/(\w+)$/)[1]))
-      .toEqual(['web', 'worker']);
-    expect(yaml).not.toMatch(/password|secret-value|postgres:\/\/[^<\s]+:[^@]+@|rediss?:\/\/[^<\s]+:[^@]+@/i);
+  test('FR-79h: Render uses a free embedded web service and keeps the paid worker commented', () => {
+    const renderYaml = fs.readFileSync(path.join(repositoryDir, 'render.yaml'), 'utf8');
+    const renderConfig = yaml.load(renderYaml);
+    expect(renderConfig.services.map(({ type }) => type)).toEqual(['web']);
+    const [web] = renderConfig.services;
+    expect(web).toMatchObject({
+      rootDir: 'backend',
+      plan: 'free',
+      buildCommand: 'npm ci --omit=dev',
+      startCommand: 'npm start',
+      healthCheckPath: '/healthz',
+    });
+    expect(web.envVars.find(({ key }) => key === 'WORKER_MODE')).toEqual({ key: 'WORKER_MODE', value: 'embedded' });
+    expect(web).not.toHaveProperty('autoDeploy');
+    expect(renderYaml).toMatch(/^\s*# - type: worker$/m);
+    expect(renderYaml).toMatch(/#.*WORKER_MODE: separate.*poshaak-web/);
+    expect(renderYaml).toContain('#   startCommand: npm run worker');
+    expect(renderYaml).not.toMatch(/password|secret-value|postgres:\/\/[^<\s]+:[^@]+@|rediss?:\/\/[^<\s]+:[^@]+@/i);
   });
 
-  test('FR-79h: every production-required env var in config.js appears in render.yaml', () => {
-    const config = fs.readFileSync(path.join(repositoryDir, 'backend/src/config.js'), 'utf8');
-    const yaml = fs.readFileSync(path.join(repositoryDir, 'render.yaml'), 'utf8');
+  test('FR-79h: Render defines required env vars and documents every active secret', () => {
+    const renderConfig = yaml.load(fs.readFileSync(path.join(repositoryDir, 'render.yaml'), 'utf8'));
+    const web = renderConfig.services.find(({ type }) => type === 'web');
+    const envVars = new Set(web.envVars.map(({ key }) => key));
     for (const key of [
       'DATABASE_URL', 'REDIS_URL', 'JWT_ACCESS_SECRET', 'CORS_ORIGINS',
       'EMAIL_PROVIDER_API_KEY', 'EMAIL_QUEUE_ENCRYPTION_SECRET',
@@ -107,7 +122,11 @@ describe('SEC-21: API and frontend header policy', () => {
       'CHALLENGE_PROVIDER_KEY', 'TRUST_PROXY_HOPS', 'DATABASE_SSL',
       'SHUTDOWN_TIMEOUT_MS',
     ]) {
-      expect(yaml).toContain(`key: ${key}`);
+      expect(envVars.has(key)).toBe(true);
+    }
+    const runbook = fs.readFileSync(path.join(repositoryDir, 'backend/RUNBOOK_DEPLOYMENT.md'), 'utf8');
+    for (const { key, sync } of web.envVars) {
+      if (sync === false) expect(runbook).toContain(`| \`${key}\` |`);
     }
   });
 

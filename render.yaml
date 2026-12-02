@@ -2,6 +2,10 @@ services:
   - type: web
     name: poshaak-web
     env: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
     healthCheckPath: /healthz
     envVars:
       - key: NODE_ENV
@@ -13,7 +17,7 @@ services:
       - key: SHUTDOWN_TIMEOUT_MS
         value: "25000"
       - key: WORKER_MODE
-        value: separate
+        value: embedded
       - key: DATABASE_URL
         sync: false
       - key: DATABASE_URL_WORKER
@@ -68,44 +72,76 @@ services:
         value: provider
       - key: PUBLIC_BASE_URL
         sync: false
-  # All-free alternative: set WORKER_MODE=embedded on the web service and omit this paid worker service.
-  - type: worker
-    name: poshaak-worker
-    env: node
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: TRUST_PROXY_HOPS
-        value: "1"
-      - key: DATABASE_SSL
-        value: verify-full
-      - key: SHUTDOWN_TIMEOUT_MS
-        value: "25000"
-      - key: DATABASE_URL
-        sync: false
-      - key: DATABASE_URL_WORKER
-        sync: false
-      - key: QUEUE_DATABASE_URL
-        sync: false
-      - key: REDIS_URL
-        sync: false
-      - key: JWT_ACCESS_SECRET
-        sync: false
-      - key: EMAIL_PROVIDER_API_KEY
-        sync: false
-      - key: EMAIL_QUEUE_ENCRYPTION_SECRET
-        sync: false
-      - key: STAFF_TOTP_ENCRYPTION_SECRET
-        sync: false
-      - key: PAYOUT_ENCRYPTION_KEYS_JSON
-        sync: false
-      - key: PAYOUT_ENCRYPTION_ACTIVE_KEY_ID
-        sync: false
-      - key: MEDIA_SIGNING_SECRET
-        sync: false
-      - key: CHALLENGE_PROVIDER_KEY
-        sync: false
-      - key: EMAIL_SENDER_ADAPTER
-        value: provider
-      - key: CHALLENGE_VERIFIER_ADAPTER
-        value: provider
+  # Paid worker option: uncomment this service and set WORKER_MODE: separate on poshaak-web.
+  # - type: worker
+  #   name: poshaak-worker
+  #   env: node
+  #   rootDir: backend
+  #   plan: starter
+  #   buildCommand: npm ci --omit=dev
+  #   startCommand: npm run worker
+  #   envVars:
+  #     - key: NODE_ENV
+  #       value: production
+  #     - key: TRUST_PROXY_HOPS
+  #       value: "1"
+  #     - key: DATABASE_SSL
+  #       value: verify-full
+  #     - key: SHUTDOWN_TIMEOUT_MS
+  #       value: "25000"
+  #     - key: WORKER_MODE
+  #       value: separate
+  #     - key: DATABASE_URL
+  #       sync: false
+  #     - key: DATABASE_URL_WORKER
+  #       sync: false
+  #     - key: QUEUE_DATABASE_URL
+  #       sync: false
+  #     - key: REDIS_URL
+  #       sync: false
+  #     - key: JWT_ACCESS_SECRET
+  #       sync: false
+  #     - key: CORS_ORIGINS
+  #       sync: false
+  #     - key: EMAIL_PROVIDER_API_KEY
+  #       sync: false
+  #     - key: EMAIL_FROM
+  #       sync: false
+  #     - key: EMAIL_REQUEST_TIMEOUT_MS
+  #       value: "8000"
+  #     - key: EMAIL_QUEUE_ENCRYPTION_SECRET
+  #       sync: false
+  #     - key: STAFF_TOTP_ENCRYPTION_SECRET
+  #       sync: false
+  #     - key: PAYOUT_ENCRYPTION_KEYS_JSON
+  #       sync: false
+  #     - key: PAYOUT_ENCRYPTION_ACTIVE_KEY_ID
+  #       sync: false
+  #     - key: MEDIA_SIGNING_SECRET
+  #       sync: false
+  #     - key: CHALLENGE_PROVIDER_KEY
+  #       sync: false
+  #     - key: CHALLENGE_REQUEST_TIMEOUT_MS
+  #       value: "8000"
+  #     - key: EMAIL_SENDER_ADAPTER
+  #       value: provider
+  #     - key: CHALLENGE_VERIFIER_ADAPTER
+  #       value: provider
+  #     - key: MEDIA_STORAGE_ADAPTER
+  #       value: s3
+  #     - key: S3_ENDPOINT
+  #       sync: false
+  #     - key: S3_REGION
+  #       value: auto
+  #     - key: S3_BUCKET
+  #       sync: false
+  #     - key: S3_ACCESS_KEY_ID
+  #       sync: false
+  #     - key: S3_SECRET_ACCESS_KEY
+  #       sync: false
+  #     - key: S3_FORCE_PATH_STYLE
+  #       value: "true"
+  #     - key: S3_FORCE_PATH_STYLE
+  #       value: "true"
+  #     - key: PUBLIC_BASE_URL
+  #       sync: false
