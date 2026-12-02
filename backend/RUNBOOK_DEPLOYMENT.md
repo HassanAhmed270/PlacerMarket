@@ -8,6 +8,8 @@ The browser uses the Vercel origin for API requests. Vercel proxies `/api/:path*
 
 For the Vercel-to-Render proxy chain, set `TRUST_PROXY_HOPS=2`. This assumes Vercel appends the client IP to `X-Forwarded-For` and Render appends the Vercel egress IP. Express then skips the trusted Render and Vercel hops and uses the client entry for `req.ip`, which is the IP rate limits key on. A lower value makes requests share a Vercel or Render proxy IP bucket; a higher value can trust a client-supplied leftmost value and permit IP spoofing. After deploy, make six wrong logins from one browser, then one from a phone on mobile data; the phone request must not be rate-limited by the browser's IP bucket.
 
+Set `CORS_ORIGINS=https://<project>.vercel.app` for the Vercel deployment. Use the exact origin with no trailing slash or path; API POSTs include an `Origin` header, and the refresh endpoint separately checks that same allowlist.
+
 ## Environment variables
 
 | Name | Meaning |
@@ -21,7 +23,7 @@ For the Vercel-to-Render proxy chain, set `TRUST_PROXY_HOPS=2`. This assumes Ver
 | `DATABASE_CA_CERT` | Optional PEM certificate text. |
 | `REDIS_URL` | Redis URL. |
 | `JWT_ACCESS_SECRET` | External access-token signing secret. |
-| `CORS_ORIGINS` | Exact comma-separated allowed frontend origins. |
+| `CORS_ORIGINS` | Exact comma-separated allowed frontend origins; for Vercel use `https://<project>.vercel.app` with no trailing slash or path. |
 | `TRUST_PROXY_HOPS` | Trusted proxy-hop count, integer 0–10. |
 | `SHUTDOWN_TIMEOUT_MS` | Maximum graceful-shutdown deadline. |
 | `EMAIL_PROVIDER_API_KEY` | Email provider credential. |

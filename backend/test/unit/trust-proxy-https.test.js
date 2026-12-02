@@ -13,12 +13,12 @@ const APP_ENV_KEYS = [
   'PAYMENT_GATEWAY_PROVIDER',
 ];
 
-function loadRealApp(hops) {
+function loadRealApp(hops, corsOrigins = 'https://poshaak.test') {
   const original = Object.fromEntries(APP_ENV_KEYS.map((key) => [key, process.env[key]]));
   process.env.NODE_ENV = 'production';
   process.env.TRUST_PROXY_HOPS = String(hops);
   process.env.JWT_ACCESS_SECRET = 'j'.repeat(48);
-  process.env.CORS_ORIGINS = 'https://poshaak.test';
+  process.env.CORS_ORIGINS = corsOrigins;
   process.env.PAYMENTS_ENABLED = '0';
   process.env.PAYMENT_GATEWAY_PROVIDER = 'fake';
   let app;
@@ -108,6 +108,30 @@ describe('SEC-24: real client IP behind a trusted proxy', () => {
         expect(res.body.ip).toBe('198.51.100.20');
       });
   });
+});
+
+describe('SEC-22: Vercel API origin allowlist', () => {
+  test('SEC-22: same-origin refresh POST accepts the listed Vercel origin and refuses an unlisted origin', async () => {
+    const origin = 'https://example-project.vercel.app';
+    const loaded = loadRealApp(2, origin);
+    try {
+      const allowed = await request(loaded.app)
+        .post('/api/users/auth/refresh')
+        .set('X-Forwarded-Proto', 'https')
+        .set('Origin', origin);
+      expect(allowed.status).toBe(401);
+      expect(allowed.headers['access-control-allow-origin']).toBe(origin);
+
+      const refused = await request(loaded.app)
+        .post('/api/users/auth/refresh')
+        .set('X-Forwarded-Proto', 'https')
+        .set('Origin', 'https://unlisted-project.vercel.app');
+      expect(refused.status).toBe(403);
+      expect(refused.body).toEqual({ error: 'Origin is not allowed' });
+    } finally {
+      loaded.restore();
+    }
+  }, 15000);
 });
 
 describe('SEC-21: production HTTPS and proxy configuration', () => {
