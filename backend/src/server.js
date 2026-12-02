@@ -37,7 +37,7 @@ async function startServer({
   let stage = 'configuration';
   try {
     validateJwt();
-    validateConfiguration();
+    const runtimeConfig = validateConfiguration();
     await validatePaymentsGate();
     redis = redisFactory();
     const app = loadApp(); // CORS configuration is validated while app is loaded.
@@ -47,8 +47,7 @@ async function startServer({
     stage = 'queue';
     queueStartAttempted = true;
     await queueClient.startProducer();
-    const runtimeConfig = validateConfiguration();
-    if (runtimeConfig.workerMode === 'embedded') {
+    if ((runtimeConfig?.workerMode || process.env.WORKER_MODE || 'separate') === 'embedded') {
       const embeddedQueue = queueClient.createQueueClient
         ? queueClient.createQueueClient({ connectionString: process.env.QUEUE_DATABASE_URL || process.env.DATABASE_URL_WORKER || process.env.DATABASE_URL, worker: true })
         : queueClient;
