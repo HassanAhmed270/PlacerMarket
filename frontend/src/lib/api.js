@@ -9,8 +9,20 @@ export function resolveApiBaseUrl({
   production = Boolean(import.meta.env?.PROD),
   location = globalThis.location,
 } = {}) {
-  if (configuredBaseUrl) return configuredBaseUrl
-  if (production) throw new Error('VITE_API_BASE_URL must be set for production builds.')
+  const configured = typeof configuredBaseUrl === 'string' ? configuredBaseUrl.trim() : configuredBaseUrl
+  if (configured) {
+    if (production && configured !== '/api') {
+      let parsed
+      try { parsed = new URL(configured) } catch {
+        throw new Error('VITE_API_BASE_URL must be /api or an absolute HTTPS URL in production.')
+      }
+      if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password || parsed.search || parsed.hash) {
+        throw new Error('VITE_API_BASE_URL must be /api or an absolute HTTPS URL in production.')
+      }
+    }
+    return configured
+  }
+  if (production) throw new Error('VITE_API_BASE_URL must be /api or an absolute HTTPS URL in production.')
   if (development) {
     if (!location?.hostname) throw new Error('The development API base requires the page hostname.')
     return `http://${location.hostname}:3000/api`
@@ -130,7 +142,7 @@ export function createApiClient({
 
   async function getAuthenticatedImage(path) {
     const imageUrl = path.startsWith('/api/')
-      ? `${new URL(normalizedBaseUrl).origin}${path}`
+      ? (normalizedBaseUrl.startsWith('/') ? path : `${new URL(normalizedBaseUrl).origin}${path}`)
       : `${normalizedBaseUrl}/${path.replace(/^\/+/, '')}`
     const response = await authenticatedFetch(imageUrl, {
       method: 'GET', headers: { ...(accessTokenInMemory ? { Authorization: `Bearer ${accessTokenInMemory}` } : {}) },

@@ -35,9 +35,7 @@ if (fromEnv) {
     storageOrigin = parseOrigin(process.env.STORAGE_ORIGIN, 'STORAGE_ORIGIN');
     policy = {
       ...sourcePolicy,
-      csp: sourcePolicy.csp
-        .replaceAll('__API_ORIGIN__', apiOrigin)
-        .replaceAll('__STORAGE_ORIGIN__', storageOrigin),
+      csp: sourcePolicy.csp.replaceAll('__STORAGE_ORIGIN__', storageOrigin),
     };
   } catch (error) {
     console.error(error.message);

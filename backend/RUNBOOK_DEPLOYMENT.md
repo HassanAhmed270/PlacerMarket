@@ -44,7 +44,7 @@ The browser uses the Vercel origin for API requests. Vercel proxies `/api/:path*
 | `S3_SECRET_ACCESS_KEY` | S3 credential; secret. |
 | `S3_FORCE_PATH_STYLE` | `true` for compatible providers. |
 
-On Vercel, configure `API_ORIGIN` and `STORAGE_ORIGIN` as bare HTTPS origins in the build environment. Set the build command to `node scripts/build-header-configs.js --from-env && npm run build`. The committed `vercel.json` and nginx snippet intentionally remain placeholder templates; the build command generates environment-specific rewrite and header configuration without committing it.
+On Vercel, set `VITE_API_BASE_URL=/api` and configure `API_ORIGIN` and `STORAGE_ORIGIN` as bare HTTPS origins in the build environment. Set the build command to `node scripts/build-header-configs.js --from-env && npm run build`. The API origin is used only by the Vercel rewrite; the browser connects to `'self'`. The committed `vercel.json` and nginx snippet intentionally remain placeholder templates; the build command generates environment-specific rewrite and header configuration without committing it.
 
 For Neon: web and worker/embedded processes use `DATABASE_URL` with the pooled endpoint. Set `DATABASE_URL_WORKER` and `QUEUE_DATABASE_URL` to the direct endpoint for migrations and queue sessions where prepared transactions or LISTEN/NOTIFY are used. Set `DATABASE_URL_MIGRATOR` to the direct endpoint for migrations. Set `DATABASE_SSL=verify-full`.
 

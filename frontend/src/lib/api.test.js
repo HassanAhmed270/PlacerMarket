@@ -2,14 +2,35 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ApiError, createApiClient, resolveApiBaseUrl } from './api.js'
 
-test('FR-84: development API default follows the page host and production requires configuration', () => {
+test('FR-84: development API default follows the page host and production accepts /api or HTTPS', () => {
   assert.equal(resolveApiBaseUrl({
     development: true,
     location: { hostname: '127.0.0.1', protocol: 'http:' },
   }), 'http://127.0.0.1:3000/api')
+  assert.equal(resolveApiBaseUrl({ configuredBaseUrl: '/api', production: true }), '/api')
   assert.equal(resolveApiBaseUrl({ configuredBaseUrl: 'https://api.example.test/api', production: true }),
     'https://api.example.test/api')
-  assert.throws(() => resolveApiBaseUrl({ production: true }), /VITE_API_BASE_URL must be set/)
+  assert.throws(() => resolveApiBaseUrl({ configuredBaseUrl: '', production: true }), /VITE_API_BASE_URL/)
+  assert.throws(() => resolveApiBaseUrl({ production: true }), /VITE_API_BASE_URL/)
+  assert.throws(() => resolveApiBaseUrl({ configuredBaseUrl: 'http://api.example.test/api', production: true }),
+    /absolute HTTPS URL/)
+})
+
+test('same-origin API base keeps authenticated image requests relative', async () => {
+  let requestUrl
+  const client = createApiClient({
+    baseUrl: '/api',
+    fetchImpl: async (url) => {
+      requestUrl = url
+      return { ok: true, blob: async () => new Blob(['image']) }
+    },
+  })
+
+  const objectUrl = await client.getAuthenticatedImage('/api/media/images/1/original')
+
+  assert.equal(requestUrl, '/api/media/images/1/original')
+  assert.match(objectUrl, /^blob:/)
+  URL.revokeObjectURL(objectUrl)
 })
 
 test('public catalog client requests the existing main-categories endpoint', async () => {
