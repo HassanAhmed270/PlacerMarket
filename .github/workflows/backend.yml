@@ -36,6 +36,8 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
+      - run: npm ci
+        working-directory: frontend
       - run: npm test -- --runInBand
       - run: npm run test:integration
       - run: npm run db:check-schema
