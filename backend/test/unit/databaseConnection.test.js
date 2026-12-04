@@ -26,7 +26,7 @@ describe('FR-79g: database TLS and role URLs', () => {
 
   test('FR-79g: verify-full builds an ssl option with rejectUnauthorized true', () => {
     expect(sslOptionFor({ DATABASE_SSL: 'verify-full', DATABASE_CA_CERT: 'CA PEM' }))
-      .toEqual({ rejectUnauthorized: true, ca: 'CA PEM', sslmode: 'require' });
+      .toEqual({ rejectUnauthorized: true, ca: 'CA PEM' });
   });
 
   test('FR-79g: worker and migrator URLs fall back to DATABASE_URL', () => {
