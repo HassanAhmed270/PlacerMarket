@@ -9,6 +9,7 @@ const { createCdnPurger } = require('../../src/lib/adapters/cdnPurger');
 const { createStorageAdapter } = require('../../src/lib/storage');
 const { createRedisClient } = require('../../src/lib/redis');
 const { createQueueClient } = require('../../src/lib/queue');
+const { shutdownTimeout } = require('../../src/lib/shutdown');
 
 const renderPath = path.resolve(__dirname, '../../../render.yaml');
 
@@ -56,6 +57,7 @@ describe('FR-79h: documented Render production environment validates before netw
 
       const config = getRuntimeConfig(env);
       expect(config).toMatchObject({ production: true, workerMode: 'embedded', emailProvider: 'brevo' });
+      expect(shutdownTimeout(process.env)).toBe(25000);
       expect(keyProviderFromEnv(env).activeKeyId).toBe('test-key');
       expect(createCdnPurger({
         adapter: env.CDN_PURGE_ADAPTER,
