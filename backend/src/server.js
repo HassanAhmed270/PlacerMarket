@@ -8,6 +8,7 @@ const { assertPaymentsAdminGate } = require('./lib/paymentsAdminGate');
 const { shutdownTimeout, closeWebWithDeadline } = require('./lib/shutdown');
 const healthRoutes = require('./routes/health.routes');
 const { logger: defaultLogger } = require('./lib/logger');
+const { sanitizeStartupDetail } = require('./lib/safeError');
 
 function safeConfigurationMessage(error) {
   const message = error?.message;
@@ -38,7 +39,9 @@ async function startServer({
   try {
     validateJwt();
     const runtimeConfig = validateConfiguration();
+    stage = 'payments-gate';
     await validatePaymentsGate();
+    stage = 'configuration';
     redis = redisFactory();
     const app = loadApp(); // CORS configuration is validated while app is loaded.
 
@@ -48,6 +51,7 @@ async function startServer({
     queueStartAttempted = true;
     await queueClient.startProducer();
     if ((runtimeConfig?.workerMode || process.env.WORKER_MODE || 'separate') === 'embedded') {
+      stage = 'worker';
       const embeddedQueue = queueClient.createQueueClient
         ? queueClient.createQueueClient({ connectionString: process.env.QUEUE_DATABASE_URL || process.env.DATABASE_URL_WORKER || process.env.DATABASE_URL, worker: true })
         : queueClient;
@@ -87,11 +91,21 @@ async function startServer({
       return shuttingDown;
     }
     process.once('SIGINT', () => shutdown('SIGINT').catch((error) => {
-      logger.error('Web shutdown failed', { code: error?.code || 'unknown' });
+      logger.error('Web shutdown failed', {
+        stage: 'listen',
+        errorName: error?.name || 'Error',
+        errorCode: error?.code || 'none',
+        detail: sanitizeStartupDetail(error),
+      });
       process.exitCode = 1;
     }));
     process.once('SIGTERM', () => shutdown('SIGTERM').catch((error) => {
-      logger.error('Web shutdown failed', { code: error?.code || 'unknown' });
+      logger.error('Web shutdown failed', {
+        stage: 'listen',
+        errorName: error?.name || 'Error',
+        errorCode: error?.code || 'none',
+        detail: sanitizeStartupDetail(error),
+      });
       process.exitCode = 1;
     }));
     return { server, shutdown };
@@ -100,10 +114,14 @@ async function startServer({
     if (redis) await redis.stop().catch(() => {});
     await dbPool.end().catch(() => {});
     await searchPool.end().catch(() => {});
-    const configurationMessage = stage === 'configuration' ? safeConfigurationMessage(error) : null;
+    const configurationMessage = safeConfigurationMessage(error);
     if (configurationMessage) logger.error(configurationMessage);
-    else if (stage === 'redis') logger.error(`Redis unavailable (${error?.code || 'unknown'})`);
-    else logger.error('Web startup failed', { code: error?.code || 'unknown' });
+    else logger.error('Web startup failed', {
+      stage,
+      errorName: error?.name || 'Error',
+      errorCode: error?.code || 'none',
+      detail: sanitizeStartupDetail(error),
+    });
     throw error;
   }
 }

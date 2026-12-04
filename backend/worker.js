@@ -27,6 +27,7 @@ const { assertPaymentsAdminGate } = require('./src/lib/paymentsAdminGate');
 const settlementConsistency = require('./src/modules/settlementConsistency.service');
 const { shutdownTimeout, closeWorkerWithDeadline } = require('./src/lib/shutdown');
 const { logger } = require('./src/lib/logger');
+const { sanitizeStartupDetail } = require('./src/lib/safeError');
 
 function startWorkerHeartbeat(workerLogger = logger) {
   const timer = setInterval(() => workerLogger.info('worker heartbeat'), 60000);
@@ -118,7 +119,10 @@ async function startWorker({
   registerProcessHandlers = true,
 } = {}) {
   const shutdownTimeoutMs = shutdownTimeout(process.env);
+  let stage = 'configuration';
+  stage = 'payments-gate';
   await validatePaymentsGate();
+  stage = 'configuration';
   if (process.env.NODE_ENV === 'production') keyProviderFromEnv(process.env);
   const selectedCdnPurger = cdnPurger || createCdnPurger({
     adapter: process.env.CDN_PURGE_ADAPTER || (process.env.NODE_ENV === 'production' ? undefined : 'fake'),
@@ -141,12 +145,16 @@ async function startWorker({
   const ownsConnections = !queueClient && !redisClient;
   try {
     if (ownsConnections) {
+      stage = 'redis';
       await redis.start();
+      stage = 'queue';
       await queue.start();
       await startProducer();
     } else {
+      stage = 'queue';
       await queue.start();
     }
+    stage = 'worker';
     await queue.boss.work(
       QUEUES.NOTIFICATIONS,
       { batchSize: 1, localConcurrency: WORKER_CONCURRENCY[QUEUES.NOTIFICATIONS], transactional: true },
@@ -227,11 +235,21 @@ async function startWorker({
     }
     if (registerProcessHandlers) {
       process.once('SIGINT', () => shutdown('SIGINT').catch((error) => {
-        workerLogger.error('Worker shutdown failed', { code: error?.code || 'unknown' });
+        workerLogger.error('Worker shutdown failed', {
+          stage: 'worker',
+          errorName: error?.name || 'Error',
+          errorCode: error?.code || 'none',
+          detail: sanitizeStartupDetail(error),
+        });
         process.exitCode = 1;
       }));
       process.once('SIGTERM', () => shutdown('SIGTERM').catch((error) => {
-        workerLogger.error('Worker shutdown failed', { code: error?.code || 'unknown' });
+        workerLogger.error('Worker shutdown failed', {
+          stage: 'worker',
+          errorName: error?.name || 'Error',
+          errorCode: error?.code || 'none',
+          detail: sanitizeStartupDetail(error),
+        });
         process.exitCode = 1;
       }));
     }
@@ -240,6 +258,7 @@ async function startWorker({
     await queue.stop().catch(() => {});
     await stopProducer().catch(() => {});
     await redis.stop().catch(() => {});
+    try { error.startupStage = stage; } catch (_) {}
     throw error;
   }
 }
@@ -250,7 +269,12 @@ if (require.main === module) {
       logger.error(error.message);
     } else if (process.env.NODE_ENV === 'production' && /^PAYOUT_ENCRYPTION_(?:KEYS_JSON|ACTIVE_KEY_ID)/.test(error?.message || '')) {
       logger.error(error.message);
-    } else logger.error('Worker startup failed', { code: error?.code || 'unknown' });
+    } else logger.error('Worker startup failed', {
+      stage: error?.startupStage || 'worker',
+      errorName: error?.name || 'Error',
+      errorCode: error?.code || 'none',
+      detail: sanitizeStartupDetail(error),
+    });
     process.exitCode = 1;
   });
 }
