@@ -30,9 +30,9 @@ describe('db.service helpers', () => {
     expect(mockTypeParsers.get(1082)('2026-11-30')).toBe('2026-11-30');
   });
 
-  test('FR-79c: pool has bounded size and short connection, statement, idle, and lock timeouts', () => {
+  test('FR-79c: pool has bounded size and 20-second cold-compute connection, statement, idle, and lock timeouts', () => {
     expect(constructedPoolConfig).toEqual(expect.objectContaining({
-      max: 10, connectionTimeoutMillis: 1000, idleTimeoutMillis: 30000,
+      max: 10, connectionTimeoutMillis: 20000, idleTimeoutMillis: 30000,
       statement_timeout: 5000, idle_in_transaction_session_timeout: 10000, lock_timeout: 1000,
     }));
   });

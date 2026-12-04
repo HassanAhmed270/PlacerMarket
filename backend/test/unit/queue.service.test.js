@@ -59,6 +59,7 @@ describe('FR-77, FR-77a: PostgreSQL queue configuration and durable enqueue API'
 
     expect(client.boss.constructorOptions).toEqual(expect.objectContaining({
       schema: 'pgboss', migrate: false, createSchema: false, useListenNotify: false, schedule: false,
+      connectionTimeoutMillis: 20000,
     }));
     expect(client.boss.queues).toHaveLength(10);
     expect(client.boss.queues.find(({ name }) => name === queue.QUEUES.EMAIL).options.retryLimit).toBe(5);

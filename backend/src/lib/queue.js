@@ -154,6 +154,13 @@ function createQueueClient({
   logger = defaultLogger,
 } = {}) {
   if (!connectionString) throw new Error('DATABASE_URL is required to connect the PostgreSQL queue.');
+  const connectionTimeoutMillis = (() => {
+    const raw = process.env.DATABASE_CONNECT_TIMEOUT_MS;
+    if (raw === undefined || raw === '') return 20000;
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value) || value <= 0) throw new Error('DATABASE_CONNECT_TIMEOUT_MS must be a positive integer');
+    return value;
+  })();
 
   let boss = PgBossClass ? new PgBossClass({
     connectionString,
@@ -169,7 +176,7 @@ function createQueueClient({
     monitorVacuum: worker,
     reindex: false,
     max: worker ? 10 : 3,
-    connectionTimeoutMillis: 1000,
+    connectionTimeoutMillis,
   }) : null;
 
   function attachLogging() {
@@ -203,7 +210,7 @@ function createQueueClient({
         monitorVacuum: worker,
         reindex: false,
         max: worker ? 10 : 3,
-        connectionTimeoutMillis: 1000,
+        connectionTimeoutMillis,
       });
       attachLogging();
     }
