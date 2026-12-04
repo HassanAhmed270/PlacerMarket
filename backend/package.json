@@ -4,7 +4,7 @@
   "description": "Poshaak marketplace backend - plain Express + pg scaffold, JS (no TypeScript)",
   "main": "src/server.js",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.12.0 <23"
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.js",
