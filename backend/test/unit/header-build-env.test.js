@@ -11,6 +11,7 @@ function createGeneratorCopy() {
   fs.mkdirSync(path.join(root, 'deploy'));
   fs.copyFileSync(path.join(repositoryDir, 'frontend/scripts/build-header-configs.js'), path.join(root, 'scripts/build-header-configs.js'));
   fs.copyFileSync(path.join(repositoryDir, 'frontend/security-headers.json'), path.join(root, 'security-headers.json'));
+  fs.copyFileSync(path.join(repositoryDir, 'frontend/vercel.template.json'), path.join(root, 'vercel.template.json'));
   return root;
 }
 
@@ -21,6 +22,7 @@ describe('FR-79h: Vercel header origins come from validated build environment', 
       for (const badOrigin of [
         '',
         'http://api.example.test',
+        'https://api.example.test/',
         'https://api.example.test/path',
         'https://api.example.test?',
         'https://api.example.test#',
@@ -42,6 +44,28 @@ describe('FR-79h: Vercel header origins come from validated build environment', 
         expect(stderr).toContain('API_ORIGIN must be a bare HTTPS origin.');
         expect(stderr).not.toContain('pass');
       }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('accepts explicit origin flags and writes concrete Vercel and nginx configs', () => {
+    const root = createGeneratorCopy();
+    try {
+      execFileSync(process.execPath, [
+        path.join(root, 'scripts/build-header-configs.js'),
+        '--api-origin', 'https://api.example.test',
+        '--storage-origin', 'https://media.example.test',
+        '--require-real-origins',
+      ], { stdio: 'pipe' });
+      const vercel = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
+      const nginx = fs.readFileSync(path.join(root, 'deploy/nginx-security-headers.conf.example'), 'utf8');
+      const csp = vercel.headers[0].headers.find(({ key }) => key === 'Content-Security-Policy').value;
+      expect(vercel.rewrites[0].destination).toBe('https://api.example.test/api/:path*');
+      expect(csp.match(/https:\/\/media\.example\.test/g)).toHaveLength(1);
+      expect(nginx).toContain('# Vercel API rewrite origin: https://api.example.test');
+      expect(nginx).toContain('https://media.example.test');
+      expect(JSON.stringify(vercel)).not.toMatch(/__[A-Za-z0-9_]+__/);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -69,6 +93,7 @@ describe('FR-79h: Vercel header origins come from validated build environment', 
         .toContain('https://media.example.test');
       expect(JSON.stringify(vercel)).not.toMatch(/__[A-Za-z0-9_]+__/);
       expect(nginx).not.toMatch(/__[A-Za-z0-9_]+__/);
+      expect(nginx).toContain('# Vercel API rewrite origin: https://api.example.test:8443');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

@@ -1,3 +1,5 @@
+# Vercel Build Command: npm run build
+# To change frontend origins, run the generator with --api-origin and --storage-origin, then commit frontend/vercel.json and the nginx example.
 services:
   - type: web
     name: poshaak-web

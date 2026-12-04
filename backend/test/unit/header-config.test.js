@@ -34,6 +34,25 @@ function loadRealApp() {
   };
 }
 
+function copyHeaderConfigFixture() {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poshaak-header-check-'));
+  fs.mkdirSync(path.join(tempDir, 'scripts'));
+  fs.mkdirSync(path.join(tempDir, 'deploy'));
+  for (const relativePath of [
+    'scripts/build-header-configs.js',
+    'security-headers.json',
+    'vercel.template.json',
+    'vercel.json',
+    'deploy/nginx-security-headers.conf.example',
+  ]) {
+    const sourcePath = path.join(repositoryDir, 'frontend', relativePath);
+    const targetPath = path.join(tempDir, relativePath);
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.copyFileSync(sourcePath, targetPath);
+  }
+  return tempDir;
+}
+
 describe('SEC-21: API and frontend header policy', () => {
   test('SEC-21: API responses carry default-src none and frame-ancestors none', async () => {
     const loaded = loadRealApp();
@@ -73,19 +92,65 @@ describe('SEC-21: API and frontend header policy', () => {
     }
   });
 
-  test('SEC-21: generated vercel.json and nginx snippet match security-headers.json', () => {
+  test('SEC-21: committed vercel.json uses real origins while its template retains placeholders', () => {
     const frontendDir = path.join(repositoryDir, 'frontend');
     execFileSync(process.execPath, [path.join(frontendDir, 'scripts/build-header-configs.js'), '--check'], { stdio: 'pipe' });
-    const policy = JSON.parse(fs.readFileSync(path.join(frontendDir, 'security-headers.json'), 'utf8'));
+    const template = JSON.parse(fs.readFileSync(path.join(frontendDir, 'vercel.template.json'), 'utf8'));
     const vercel = JSON.parse(fs.readFileSync(path.join(frontendDir, 'vercel.json'), 'utf8'));
     const nginx = fs.readFileSync(path.join(frontendDir, 'deploy/nginx-security-headers.conf.example'), 'utf8');
+    const apiOrigin = 'https://placermarket.onrender.com';
+    const storageOrigin = 'https://453fcf977b7ddd752b15ff9c36de3a24.r2.cloudflarestorage.com';
+    const csp = vercel.headers[0].headers.find(({ key }) => key === 'Content-Security-Policy').value;
+    const imgSrc = csp.split(';').find((directive) => directive.trim().startsWith('img-src'));
+    expect(template.rewrites[0].destination).toBe('__API_ORIGIN__/api/:path*');
+    expect(JSON.stringify(template)).toContain('__STORAGE_ORIGIN__');
     expect(vercel.rewrites).toEqual([
-      { source: '/api/:path*', destination: '__API_ORIGIN__/api/:path*' },
+      { source: '/api/:path*', destination: `${apiOrigin}/api/:path*` },
       { source: '/((?!api/).*)', destination: '/index.html' },
     ]);
-    expect(vercel.headers[0].headers.map(({ key, value }) => [key, value]))
-      .toContainEqual(['Content-Security-Policy', policy.csp]);
-    expect(nginx).toContain(policy.csp);
+    expect(JSON.stringify(vercel)).not.toMatch(/__/);
+    expect(csp).toContain("connect-src 'self'");
+    expect(imgSrc.split(storageOrigin)).toHaveLength(2);
+    expect(imgSrc).not.toContain('__STORAGE_ORIGIN__');
+    expect(nginx).toContain(`# Vercel API rewrite origin: ${apiOrigin}`);
+    expect(nginx).toContain(storageOrigin);
+  });
+
+  test('SEC-21: --check rejects a hand-edited origin in committed vercel.json', () => {
+    function expectEditedOriginRejected(edit) {
+      const tempDir = copyHeaderConfigFixture();
+      const vercelPath = path.join(tempDir, 'vercel.json');
+      try {
+        const vercel = JSON.parse(fs.readFileSync(vercelPath, 'utf8'));
+        edit(vercel);
+        fs.writeFileSync(vercelPath, `${JSON.stringify(vercel, null, 2)}\n`);
+        let failure;
+        try {
+          execFileSync(process.execPath, [path.join(tempDir, 'scripts/build-header-configs.js'), '--check'], { stdio: 'pipe' });
+        } catch (error) {
+          failure = error;
+        }
+        expect(failure).toBeDefined();
+        expect(failure.status).not.toBe(0);
+        expect(failure.stderr.toString()).toContain('nginx security headers example does not match generation');
+      } finally {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    }
+
+    expectEditedOriginRejected((vercel) => {
+      const csp = vercel.headers[0].headers.find(({ key }) => key === 'Content-Security-Policy');
+      csp.value = csp.value.replace(
+        'https://453fcf977b7ddd752b15ff9c36de3a24.r2.cloudflarestorage.com',
+        'https://changed.example.test',
+      );
+    });
+    expectEditedOriginRejected((vercel) => {
+      vercel.rewrites[0].destination = vercel.rewrites[0].destination.replace(
+        'https://placermarket.onrender.com',
+        'https://changed.example.test',
+      );
+    });
   });
 
   test('SEC-21: frontend index has no inline scripts or style attributes', () => {
@@ -144,6 +209,7 @@ describe('SEC-21: API and frontend header policy', () => {
     fs.mkdirSync(scriptDir);
     fs.copyFileSync(path.join(repositoryDir, 'frontend/scripts/build-header-configs.js'), path.join(scriptDir, 'build-header-configs.js'));
     fs.writeFileSync(path.join(tempDir, 'security-headers.json'), fs.readFileSync(path.join(repositoryDir, 'frontend/security-headers.json'), 'utf8'));
+    fs.copyFileSync(path.join(repositoryDir, 'frontend/vercel.template.json'), path.join(tempDir, 'vercel.template.json'));
     try {
       let failure;
       try {

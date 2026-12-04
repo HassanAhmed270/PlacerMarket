@@ -52,7 +52,14 @@ Set `CORS_ORIGINS=https://<project>.vercel.app` for the Vercel deployment. Use t
 | `S3_SECRET_ACCESS_KEY` | S3 credential; secret. |
 | `S3_FORCE_PATH_STYLE` | `true` for compatible providers. |
 
-On Vercel, set `VITE_API_BASE_URL=/api` and configure `API_ORIGIN` and `STORAGE_ORIGIN` as bare HTTPS origins in the build environment. Set the build command to `node scripts/build-header-configs.js --from-env && npm run build`. The API origin is used only by the Vercel rewrite; the browser connects to `'self'`. The committed `vercel.json` and nginx snippet intentionally remain placeholder templates; the build command generates environment-specific rewrite and header configuration without committing it.
+On Vercel, set `VITE_API_BASE_URL=/api` and set the Build Command to `npm run build`. Vercel reads `vercel.json` before the build, so do not run the config generator as the Build Command. The committed `frontend/vercel.json` contains the production origins. To change either origin, run this from `frontend/`, then commit the generated `vercel.json` and nginx example and push:
+
+```sh
+node scripts/build-header-configs.js --api-origin https://placermarket.onrender.com --storage-origin https://453fcf977b7ddd752b15ff9c36de3a24.r2.cloudflarestorage.com --require-real-origins
+node scripts/build-header-configs.js --check
+```
+
+The `--from-env` mode remains available when `API_ORIGIN` and `STORAGE_ORIGIN` are set, but it is for generating committed config before deployment, not for the Vercel Build Command. The API origin is used only by the Vercel rewrite; the browser connects to `'self'`.
 
 Both Render and Vercel read the `engines.node` range from their respective `package.json` files. The project is pinned to Node 22 with `>=22.12.0 <23`; do not set `NODE_VERSION` by hand. The backend and frontend `.node-version` files also specify `22`.
 
@@ -60,6 +67,6 @@ For Brevo, configure a verified sender on a domain you own. Gmail or Yahoo sende
 
 For Neon: web and worker/embedded processes use `DATABASE_URL` with the pooled endpoint. Set `DATABASE_URL_WORKER` and `QUEUE_DATABASE_URL` to the direct endpoint for migrations and queue sessions where prepared transactions or LISTEN/NOTIFY are used. Set `DATABASE_URL_MIGRATOR` to the direct endpoint for migrations. Set `DATABASE_SSL=verify-full`.
 
-For nginx, include `frontend/deploy/nginx-security-headers.conf.example` in the HTTPS server block and replace the placeholders before activation.
+For nginx, include `frontend/deploy/nginx-security-headers.conf.example` in the HTTPS server block. The example is generated with the committed Vercel origins; regenerate and commit it alongside `frontend/vercel.json` when either origin changes.
 
-Before deployment, run `node frontend/scripts/build-header-configs.js --require-real-origins`. The command exits non-zero until `__API_ORIGIN__`, `__STORAGE_ORIGIN__`, and every other `__*__` placeholder are replaced with real origins.
+Before deployment, run `node frontend/scripts/build-header-configs.js --check` to verify the committed Vercel config, its placeholder template, and the nginx example.

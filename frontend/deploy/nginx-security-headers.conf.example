@@ -1,4 +1,5 @@
-add_header Content-Security-Policy "default-src 'self'; img-src 'self' data: __STORAGE_ORIGIN__; connect-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'" always;
+# Vercel API rewrite origin: https://placermarket.onrender.com
+add_header Content-Security-Policy "default-src 'self'; img-src 'self' data: https://453fcf977b7ddd752b15ff9c36de3a24.r2.cloudflarestorage.com; connect-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'" always;
 add_header X-Content-Type-Options "nosniff" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
