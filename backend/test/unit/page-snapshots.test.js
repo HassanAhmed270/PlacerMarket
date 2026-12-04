@@ -130,4 +130,25 @@ describe('FR-81a, FR-82b public snapshots', () => {
       .toThrow('requires explicit non-production opt-in');
     await expect(fake.purge(['not-absolute'])).rejects.toThrow('absolute URL paths');
   });
+
+  test('FR-79h: explicit no-CDN live adapter skips paths and production still rejects missing or fake purgers', async () => {
+    const purger = createCdnPurger({
+      adapter: 'live',
+      adapterModule: './noCdnPurger',
+      production: true,
+    });
+    expect(purger).toMatchObject({ kind: 'live', provider: 'none' });
+    expect(Object.isFrozen(purger)).toBe(true);
+    await expect(purger.purge(['/listing/example', '/sitemap.xml'])).resolves.toEqual({
+      purged: 0,
+      skipped: 2,
+      reason: 'no-cdn',
+    });
+    await expect(purger.purge(['not-absolute'])).rejects.toThrow(TypeError);
+    await expect(purger.purge(null)).rejects.toThrow(TypeError);
+    expect(() => createCdnPurger({ production: true }))
+      .toThrow('a live CDN purger is required in production');
+    expect(() => createCdnPurger({ adapter: 'fake', production: true }))
+      .toThrow('a live CDN purger is required in production');
+  });
 });

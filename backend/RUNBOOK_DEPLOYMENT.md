@@ -1,8 +1,8 @@
 # Deployment runbook
 
-Deploy the database migrator first, the backend web process second, and the worker third. Provision PostgreSQL, Redis, object storage, CDN and the frontend host before starting production processes.
+Deploy the database migrator first, the backend web process second, and the worker third. Provision PostgreSQL, Redis, object storage and the frontend host before starting production processes; provision a CDN only if using a live CDN purger.
 
-The Render free-tier configuration runs the web service from `backend/` with `npm ci --omit=dev` and `npm start`, using `WORKER_MODE=embedded` so the worker runs in the web process. The paid worker service remains commented in `render.yaml`; to enable it, uncomment that service and change the web service to `WORKER_MODE=separate`.
+The Render free-tier configuration runs the web service from `backend/` with `npm ci --omit=dev` and `npm start`, using `WORKER_MODE=embedded` so the worker runs in the web process. Since this private R2 media setup has no CDN cache to purge, configure `CDN_PURGE_ADAPTER=live` and `CDN_PURGE_ADAPTER_MODULE=./noCdnPurger`; this explicit live adapter reports purges as skipped without network calls. Replace it with a real CDN adapter if a CDN is added later. The paid worker service remains commented in `render.yaml`; to enable it, uncomment that service and change the web service to `WORKER_MODE=separate`.
 
 The browser uses the Vercel origin for API requests. Vercel proxies `/api/:path*` to the Render API origin before applying the SPA fallback, so deep links such as `/login` resolve to `index.html` while API paths are not captured by that fallback. Keep the refresh cookie `SameSite=Strict`; do not point browser API calls directly at Render.
 
@@ -42,6 +42,8 @@ Set `CORS_ORIGINS=https://<project>.vercel.app` for the Vercel deployment. Use t
 | `EMAIL_REQUEST_TIMEOUT_MS` | Email provider HTTP timeout. |
 | `CHALLENGE_REQUEST_TIMEOUT_MS` | Turnstile HTTP timeout. |
 | `WORKER_MODE` | `separate` (default) or `embedded` for the Render free web-only process. |
+| `CDN_PURGE_ADAPTER` | Set to `live` when using the explicit no-CDN adapter on free hosting. |
+| `CDN_PURGE_ADAPTER_MODULE` | Set to `./noCdnPurger` for free hosting without a CDN; replace with a live CDN adapter module if a CDN is added. |
 | `MEDIA_STORAGE_ADAPTER` | `s3` in production. |
 | `S3_ENDPOINT` | S3-compatible endpoint, such as Cloudflare R2 or Backblaze B2. |
 | `S3_REGION` | Region; use `auto` for R2. |

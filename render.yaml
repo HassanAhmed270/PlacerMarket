@@ -18,6 +18,10 @@ services:
         value: "25000"
       - key: WORKER_MODE
         value: embedded
+      - key: CDN_PURGE_ADAPTER
+        value: live
+      - key: CDN_PURGE_ADAPTER_MODULE
+        value: ./noCdnPurger
       - key: DATABASE_URL
         sync: false
       - key: DATABASE_URL_WORKER
@@ -93,6 +97,10 @@ services:
   #       value: "25000"
   #     - key: WORKER_MODE
   #       value: separate
+  #     - key: CDN_PURGE_ADAPTER
+  #       value: live
+  #     - key: CDN_PURGE_ADAPTER_MODULE
+  #       value: ./noCdnPurger
   #     - key: DATABASE_URL
   #       sync: false
   #     - key: DATABASE_URL_WORKER
