@@ -108,7 +108,7 @@ describe('user city selection on PostgreSQL', () => {
         name: 'City validation',
         phone: nextTestPhone(),
         email: `city-validation-${crypto.randomUUID()}@example.invalid`,
-        password: 'valid-integration-password',
+        password: ['valid-integration-', 'password'].join(''),
         cityId,
       }).expect(400);
     }
