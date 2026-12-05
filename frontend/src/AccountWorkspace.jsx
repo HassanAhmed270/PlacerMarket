@@ -13,6 +13,14 @@ function AccountWorkspace({ onSignOut }) {
   const [applications, setApplications] = useState([])
   const [payouts, setPayouts] = useState([])
   const [busy, setBusy] = useState(false)
+  const [me, setMe] = useState(null)
+  const [cities, setCities] = useState([])
+  const [meState, setMeState] = useState('loading')
+  const [citiesState, setCitiesState] = useState('loading')
+  const [cityChoice, setCityChoice] = useState('')
+  const [cityError, setCityError] = useState('')
+  const [cityBusy, setCityBusy] = useState(false)
+  const [cityRetry, setCityRetry] = useState(0)
 
   const refreshSeller = useCallback(async () => {
     const results = await Promise.allSettled([api.getSellerApplication(), api.getSellerProfile(), api.getPayout()])
@@ -26,6 +34,31 @@ function AccountWorkspace({ onSignOut }) {
     return () => window.clearTimeout(timer)
   }, [refreshSeller])
 
+  useEffect(() => {
+    let active = true
+    Promise.allSettled([api.getMe(), api.getCities()]).then(([meResult, citiesResult]) => {
+      if (!active) return
+      if (meResult.status === 'fulfilled') {
+        setMe(meResult.value)
+        setMeState('ready')
+      } else {
+        setMeState('error')
+        setCityError(meResult.reason.payload?.error || meResult.reason.message || 'We could not load your account.')
+      }
+      if (citiesResult.status === 'fulfilled') {
+        setCities(citiesResult.value)
+        setCitiesState(citiesResult.value.length ? 'ready' : 'empty')
+        setCityChoice(citiesResult.value.some((city) => city.id === meResult.value?.cityId) ? meResult.value.cityId : '')
+      } else {
+        setCitiesState('error')
+        if (meResult.status === 'fulfilled') {
+          setCityError(citiesResult.reason.payload?.error || citiesResult.reason.message || 'We could not load cities.')
+        }
+      }
+    })
+    return () => { active = false }
+  }, [cityRetry])
+
   async function perform(action) {
     setBusy(true)
     setError('')
@@ -35,6 +68,30 @@ function AccountWorkspace({ onSignOut }) {
     } catch (cause) {
       setError(cause.payload?.error || cause.message || 'The request could not be completed.')
     } finally { setBusy(false) }
+  }
+
+  async function changeCity(event) {
+    event.preventDefault()
+    const cityId = new FormData(event.currentTarget).get('cityId')
+    setCityBusy(true)
+    setCityError('')
+    try {
+      const result = await api.setCity(cityId)
+      setMe((current) => ({ ...current, ...result }))
+      setCityChoice(result.cityId)
+      setMessage('Your city has been updated.')
+    } catch (cause) {
+      setCityError(cause.payload?.error || cause.message || 'We could not update your city.')
+    } finally {
+      setCityBusy(false)
+    }
+  }
+
+  function retryCityData() {
+    setCityError('')
+    setMeState('loading')
+    setCitiesState('loading')
+    setCityRetry((value) => value + 1)
   }
 
   async function loadAdminData() {
@@ -83,9 +140,31 @@ function AccountWorkspace({ onSignOut }) {
       {error && <p className="auth-error" role="alert">{error}</p>}
       {error.toLowerCase().includes('sign in again to set up your authenticator') && <button className="button button-secondary" type="button" onClick={onSignOut}>Sign in again</button>}
 
+      <section id="your-city" className="workspace-card" aria-labelledby="your-city-title">
+        <p className="eyebrow">Account location</p><h2 id="your-city-title">Your city</h2>
+        {meState === 'loading' && <p role="status">Loading your city…</p>}
+        {meState === 'ready' && <p>Current city: <strong>{me.cityName || 'Not selected'}</strong></p>}
+        {(meState === 'error' || citiesState === 'error' || citiesState === 'empty') && <>
+          <p className="auth-error" role="alert">{cityError || (citiesState === 'empty' ? 'No cities are available right now.' : 'We could not load your city details.')}</p>
+          <button className="button button-secondary" type="button" onClick={retryCityData}>Retry loading city details</button>
+        </>}
+        {meState === 'ready' && citiesState === 'ready' && <form onSubmit={changeCity}>
+          <label htmlFor="account-city">Select your city
+            <select id="account-city" name="cityId" value={cityChoice} onChange={(event) => setCityChoice(event.target.value)} required>
+              <option value="">Select your city</option>
+              {cities.map((city) => <option key={city.id} value={city.id}>{city.name}</option>)}
+            </select>
+          </label>
+          <button className="button button-primary" type="submit" disabled={cityBusy || !cityChoice || cityChoice === me.cityId}>
+            {cityBusy ? 'Saving…' : me.cityId ? 'Change city' : 'Select your city'}
+          </button>
+        </form>}
+        {cityError && meState === 'ready' && citiesState === 'ready' && <p className="auth-error" role="alert">{cityError}</p>}
+      </section>
+
       <section className="workspace-card" aria-labelledby="application-title">
         <p className="eyebrow">Seller onboarding</p><h2 id="application-title">Seller application</h2>
-        {application ? <p>Current status: <strong>{application.status}</strong>{application.rejection_reason ? ` — ${application.rejection_reason}` : ''}</p> : <p>Submit your reason for selling and what you plan to offer. Your profile supplies your name, phone, and verified city.</p>}
+        {application ? <p>Current status: <strong>{application.status}</strong>{application.rejection_reason ? ` — ${application.rejection_reason}` : ''}</p> : <p>Submit your reason for selling and what you plan to offer. Your name, phone, and city come from your profile.</p>}
         {(!application || application.status === 'rejected') && <form onSubmit={(event) => {
           event.preventDefault()
           const form = new FormData(event.currentTarget)

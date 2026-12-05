@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api } from './lib/api.js'
 import { getLoginReturnTo } from './lib/browse.js'
+import { buildRegistrationPayload } from './lib/authForm.js'
 import { isTurnstileEnabled, submitWithTurnstile, withChallengeToken } from './lib/turnstile.js'
 
 const AccountWorkspace = lazy(() => import('./AccountWorkspace.jsx'))
@@ -20,6 +21,10 @@ function AuthScreen() {
   const [accessToken, setAccessToken] = useState('')
   const [busy, setBusy] = useState(false)
   const [challengeToken, setChallengeToken] = useState('')
+  const [cities, setCities] = useState([])
+  const [cityState, setCityState] = useState(() => window.location.pathname === '/register' ? 'loading' : 'idle')
+  const [cityError, setCityError] = useState('')
+  const [cityRetry, setCityRetry] = useState(0)
   const turnstileWidgetId = useRef(null)
   const containerRef = useRef(null)
   const turnstileSiteKey = import.meta.env?.VITE_TURNSTILE_SITE_KEY
@@ -64,6 +69,21 @@ function AuthScreen() {
   }, [path, turnstileEnabled, turnstileSiteKey])
 
   useEffect(() => {
+    if (path !== '/register') return undefined
+    let active = true
+    api.getCities().then((items) => {
+      if (!active) return
+      setCities(items)
+      setCityState(items.length ? 'ready' : 'empty')
+    }).catch((cause) => {
+      if (!active) return
+      setCityError(cause.payload?.error || cause.message || 'We could not load cities.')
+      setCityState('error')
+    })
+    return () => { active = false }
+  }, [path, cityRetry])
+
+  useEffect(() => {
     if (path !== '/login' && path !== '/account') return undefined
     api.refresh().then((result) => {
       acceptAccessToken(result.accessToken)
@@ -73,7 +93,12 @@ function AuthScreen() {
 
   useEffect(() => {
     const onPopState = () => {
-      setPath(window.location.pathname)
+      const nextPath = window.location.pathname
+      if (nextPath === '/register') {
+        setCityState('loading')
+        setCityError('')
+      }
+      setPath(nextPath)
       setNotice('')
       setError('')
     }
@@ -90,6 +115,10 @@ function AuthScreen() {
   }, [resendSeconds])
 
   function navigate(next) {
+    if (next === '/register') {
+      setCityState('loading')
+      setCityError('')
+    }
     window.history.pushState({}, '', next)
     setPath(next)
     setNotice('')
@@ -186,9 +215,13 @@ function AuthScreen() {
         }
       } else if (path === '/register') {
         const email = form.get('email')
-        await api.register(withChallengeToken({
-          name: form.get('name'), phone: form.get('phone'), email: form.get('email'), password: form.get('password'),
-        }, { enabled: turnstileEnabled, token: challengeToken }))
+        await api.register(withChallengeToken(buildRegistrationPayload({
+          name: form.get('name'),
+          phone: form.get('phone'),
+          email: form.get('email'),
+          password: form.get('password'),
+          cityId: form.get('cityId'),
+        }), { enabled: turnstileEnabled, token: challengeToken }))
         setVerificationEmail(email)
         setVerificationEmailLocked(true)
         navigate('/verify-email')
@@ -254,6 +287,20 @@ function AuthScreen() {
         <form onSubmit={submit}>
           {path === '/register' && <label>Name<input name="name" autoComplete="name" required maxLength="150" /></label>}
           {path === '/register' && <label>Phone<input name="phone" autoComplete="tel" required /></label>}
+          {path === '/register' && <label htmlFor="registration-city">City
+            <select id="registration-city" name="cityId" required disabled={cityState !== 'ready'}>
+              <option value="">{cityState === 'loading' ? 'Loading cities…' : cityState === 'ready' ? 'Select your city' : 'Cities unavailable'}</option>
+              {cities.map((city) => <option key={city.id} value={city.id}>{city.name}</option>)}
+            </select>
+          </label>}
+          {path === '/register' && cityState === 'loading' && <p role="status">Loading available cities…</p>}
+          {path === '/register' && (cityState === 'error' || cityState === 'empty') && <>
+            <p className="auth-error" role="alert">{cityState === 'empty' ? 'No cities are available right now.' : `We could not load cities. ${cityError}`}</p>
+            <button className="button button-secondary" type="button" onClick={() => {
+              setCityState('loading')
+              setCityRetry((value) => value + 1)
+            }}>Retry loading cities</button>
+          </>}
           {path === '/verify-email' ? (
             <label>Email<input name="email" type="email" autoComplete="email" required maxLength="255" readOnly={verificationEmailLocked} value={verificationEmail} onChange={(event) => setVerificationEmail(event.target.value)} /></label>
           ) : path !== '/reset-password' ? (
@@ -266,7 +313,7 @@ function AuthScreen() {
           {path === '/reset-password' && <><label>Reset token<input name="token" required defaultValue={new URLSearchParams(window.location.search).get('token') || ''} /></label><label>New password<input name="password" type="password" autoComplete="new-password" required minLength="12" maxLength="128" /></label></>}
           {path === '/register' && <label>Password<input name="password" type="password" autoComplete="new-password" required minLength="12" maxLength="128" /></label>}
           {turnstileEnabled && ['/login', '/register', '/forgot-password', '/verify-email'].includes(path) && <div id="turnstile-widget" ref={containerRef} />}
-          <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : labels[path]}</button>
+          <button className="button button-primary" type="submit" disabled={busy || (path === '/register' && cityState !== 'ready')}>{busy ? 'Please wait…' : labels[path]}</button>
         </form>
         {path === '/verify-email' && <>
           <button className="button button-secondary" type="button" disabled={busy || resendSeconds > 0 || !verificationEmail || (turnstileEnabled && !challengeToken)} onClick={resendVerificationCode}>

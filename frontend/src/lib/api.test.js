@@ -68,6 +68,45 @@ test('public search client encodes the query in the existing discovery endpoint'
   assert.deepEqual(result, { items: [], nextCursor: null, hasNextPage: false })
 })
 
+test('FR-03: city and current-user helpers use the authenticated API contract', async () => {
+  const calls = []
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test/api',
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options })
+      return { ok: true, status: 200, json: async () => ({ cityId: 'city-2', cityName: 'Lahore' }) }
+    },
+  })
+  client.setAccessToken('short-lived-memory-token')
+  await client.getMe()
+  await client.setCity('city-2')
+
+  assert.equal(calls[0].url, 'https://api.example.test/api/users/me')
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer short-lived-memory-token')
+  assert.equal(calls[1].url, 'https://api.example.test/api/users/me/city')
+  assert.equal(calls[1].options.method, 'PATCH')
+  assert.deepEqual(JSON.parse(calls[1].options.body), { cityId: 'city-2' })
+  assert.equal(calls[1].options.headers.Authorization, 'Bearer short-lived-memory-token')
+})
+
+test('FR-03: city changes preserve the backend 409 message', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test/api',
+    fetchImpl: async () => ({
+      ok: false,
+      status: 409,
+      json: async () => ({ error: 'City can only be changed once every 30 days.' }),
+    }),
+  })
+  client.setAccessToken('short-lived-memory-token')
+
+  await assert.rejects(client.setCity('city-2'), (cause) => {
+    assert.equal(cause.status, 409)
+    assert.equal(cause.payload.error, 'City can only be changed once every 30 days.')
+    return true
+  })
+})
+
 test('Stage 6.4 admin operations use exact encoded URLs, methods, bodies, and authentication', async () => {
   const calls = []
   const client = createApiClient({
