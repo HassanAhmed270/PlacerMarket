@@ -44,6 +44,7 @@ const EDITABLE_LISTING_FIELDS = new Map([
   ['title', 'title'],
   ['mainCategoryId', 'main_category_id'],
   ['subCategoryId', 'sub_category_id'],
+  ['sizeOptionId', 'size_option_id'],
   ['condition', 'condition'],
   ['replicaDisclosure', 'replica_disclosure'],
   ['askingPrice', 'asking_price'],
@@ -60,6 +61,7 @@ const MANAGED_ATTRIBUTE_INPUTS = Object.freeze({
 });
 const CREATE_LISTING_FIELDS = new Set([
   'title', 'mainCategoryId', 'subCategoryId', 'condition', 'replicaDisclosure',
+  'sizeOptionId',
   'askingPrice', 'description', 'fabricMaterial', 'brand', 'color',
   'seoChoice', 'seoTitle', 'seoDescription',
   'fabricId', 'brandId', 'colorId',
@@ -84,6 +86,9 @@ async function transitionListingToReview(listingId, sellerId, expectedStatus) {
     if (listing.status !== expectedStatus) {
       throw new ValidationError(`Only ${expectedStatus} listings may use this review transition`);
     }
+    await catalog.validateSizeOption(
+      client, listing.sub_category_id, listing.condition, listing.size_option_id
+    );
 
     const { rows: imageRows } = await client.query(
       `SELECT count(*)::int AS count,
@@ -231,6 +236,9 @@ async function createListing(sellerId, data) {
 
   const listing = await db.withTransaction(async (client) => {
     await catalog.lockSubCategoryForListing(client, input.subCategoryId);
+    const sizeOption = await catalog.validateSizeOption(
+      client, input.subCategoryId, input.condition, input.sizeOptionId
+    );
     const attributes = {};
     for (const [key, attribute] of Object.entries(MANAGED_ATTRIBUTE_INPUTS)) {
       attributes[key] = await catalog.resolveListingAttribute(
@@ -241,14 +249,14 @@ async function createListing(sellerId, data) {
       `INSERT INTO listings
          (seller_id, main_category_id, sub_category_id, condition, title, replica_disclosure,
           asking_price, description, fabric_material, brand, color, fabric_id, brand_id, color_id,
-          embellishment_detail, status, seo_choice, seo_title, seo_description)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'draft',$16,$17,$18) RETURNING *`,
+          embellishment_detail, status, seo_choice, seo_title, seo_description, size_option_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'draft',$16,$17,$18,$19) RETURNING *`,
       [
         sellerId, input.mainCategoryId, input.subCategoryId, input.condition, input.title,
         input.replicaDisclosure, input.askingPrice, input.description, attributes.fabric?.value ?? null,
         attributes.brand?.value ?? null, attributes.color?.value ?? null,
         attributes.fabric?.id ?? null, attributes.brand?.id ?? null, attributes.color?.id ?? null,
-        input.embellishmentDetail, seo.seoChoice, seo.seoTitle, seo.seoDescription,
+        input.embellishmentDetail, seo.seoChoice, seo.seoTitle, seo.seoDescription, sizeOption?.id ?? null,
       ]
     );
     const listing = rows[0];
@@ -689,6 +697,12 @@ async function updateOwnListing(listingId, sellerId, patch) {
         }
       }
     }
+    const sizeOption = await catalog.validateSizeOption(
+      client,
+      nextSubCategoryId,
+      merged.condition,
+      Object.hasOwn(patch, 'sizeOptionId') ? patch.sizeOptionId : listing.size_option_id
+    );
 
     const assignments = [];
     const values = [];
@@ -698,7 +712,7 @@ async function updateOwnListing(listingId, sellerId, patch) {
       )) continue;
       if (key === 'seoChoice' || key === 'seoTitle' || key === 'seoDescription') continue;
       const column = EDITABLE_LISTING_FIELDS.get(key);
-      values.push(patch[key]);
+      values.push(key === 'sizeOptionId' ? sizeOption?.id ?? null : patch[key]);
       assignments.push(`${column} = $${values.length}`);
     }
     if (keys.some((key) => ['seoChoice', 'seoTitle', 'seoDescription'].includes(key))) {

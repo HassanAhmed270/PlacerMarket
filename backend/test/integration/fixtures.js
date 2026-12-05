@@ -78,7 +78,8 @@ async function createFixture({ askingPrice = 10, listingStatus = 'draft' } = {})
     'INSERT INTO main_categories (name) VALUES ($1) RETURNING id', [`Fixture main ${suffix}`]
   );
   const { rows: subCategoryRows } = await db.query(
-    'INSERT INTO sub_categories (main_category_id, name) VALUES ($1, $2) RETURNING id',
+    `INSERT INTO sub_categories (main_category_id, name, size_system)
+     VALUES ($1, $2, 'none') RETURNING id`,
     [categoryRows[0].id, `Fixture sub ${suffix}`]
   );
   const { rows: listingRows } = await db.query(
@@ -121,7 +122,22 @@ async function createFixture({ askingPrice = 10, listingStatus = 'draft' } = {})
       await db.query('DELETE FROM seller_applications WHERE user_id = $1', [userId]);
       await db.query('DELETE FROM seller_profiles WHERE user_id = $1', [userId]);
       await db.query('DELETE FROM seller_profiles WHERE user_id = $1', [otherUserId]);
-      await db.query('DELETE FROM users WHERE id = $1', [userId]);
+      await db.query(
+        `UPDATE users SET city_id = NULL
+         WHERE id = $1 AND EXISTS (
+           SELECT 1 FROM money_audit_events
+           WHERE actor_id = $1 OR requested_by = $1 OR approved_by = $1
+         )`,
+        [userId]
+      );
+      await db.query(
+        `DELETE FROM users
+         WHERE id = $1 AND NOT EXISTS (
+           SELECT 1 FROM money_audit_events
+           WHERE actor_id = $1 OR requested_by = $1 OR approved_by = $1
+         )`,
+        [userId]
+      );
       await db.query('DELETE FROM users WHERE id = $1', [otherUserId]);
       await db.query('DELETE FROM sub_categories WHERE id = $1', [subCategoryRows[0].id]);
       await db.query('DELETE FROM main_categories WHERE id = $1', [categoryRows[0].id]);

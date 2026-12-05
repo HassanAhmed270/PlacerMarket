@@ -24,6 +24,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO web, work
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO web, worker;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO readonly;
 
+-- Catalog size options are read-only to the web role.
+REVOKE ALL PRIVILEGES ON size_options FROM web;
+GRANT SELECT ON size_options TO web;
+
 -- Web publishes jobs and worker publishes/fetches through pg-boss.
 GRANT USAGE ON SCHEMA pgboss TO web, worker;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA pgboss TO web, worker;

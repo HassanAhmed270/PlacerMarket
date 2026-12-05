@@ -16,6 +16,10 @@ router.get('/main-categories/:id/sub-categories', async (req, res) => {
   res.json(await catalog.listSubCategories(req.params.id)); // FR-11
 });
 
+router.get('/size-options', async (req, res) => {
+  res.json(await catalog.getSizeOptions(req.query.subCategoryId)); // FR-11
+});
+
 router.get('/condition-types', (req, res) => {
   res.json(catalog.listConditionTypes()); // FR-13
 });

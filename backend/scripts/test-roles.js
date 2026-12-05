@@ -117,6 +117,8 @@ async function main() {
       );
       await migratorPool.query(`GRANT USAGE ON SCHEMA pgboss TO ${quoteIdentifier(roleName)}`);
     }
+    await migratorPool.query(`REVOKE ALL PRIVILEGES ON size_options FROM ${quoteIdentifier(roles.web)}`);
+    await migratorPool.query(`GRANT SELECT ON size_options TO ${quoteIdentifier(roles.web)}`);
     await migratorPool.query(
       `GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${quoteIdentifier(roles.readonly)}`
     );
@@ -174,6 +176,17 @@ async function main() {
     );
     if (webRows.length !== 1 || webRows[0].label !== 'web') throw new Error('Web read/write probe did not round-trip.');
     console.log('PASS test:roles: web inserted and read a row');
+
+    stage = 'proving web has SELECT-only access to size options';
+    const { rows: sizeOptions } = await webPool.query('SELECT id FROM size_options LIMIT 1');
+    if (!sizeOptions.length) throw new Error('Web could not read seeded size options.');
+    await expectPermissionDenied(() => webPool.query(
+      "INSERT INTO size_options (size_system, label, display_order) VALUES ('alpha', 'role-test', 99)"
+    ));
+    await expectPermissionDenied(() => webPool.query('UPDATE size_options SET is_active = is_active WHERE false'));
+    await expectPermissionDenied(() => webPool.query('DELETE FROM size_options WHERE false'));
+    await expectPermissionDenied(() => webPool.query('TRUNCATE size_options'));
+    console.log('PASS test:roles: web can SELECT size_options and cannot INSERT, UPDATE, DELETE, or TRUNCATE');
 
     stage = 'proving web cannot update ledger entries';
     await expectPermissionDenied(() => webPool.query('UPDATE ledger_entries SET amount = amount WHERE false'));

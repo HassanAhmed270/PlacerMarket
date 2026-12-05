@@ -7,6 +7,8 @@ jest.mock('../../src/modules/catalog.service', () => ({
   assertReplicaDisclosureIfNeeded: jest.fn(),
   getMeasurementFieldDefs: jest.fn(),
   lockSubCategoryForListing: jest.fn(),
+  validateSizeOption: jest.fn(async (_client, _subCategoryId, _condition, sizeOptionId) =>
+    sizeOptionId ? { id: sizeOptionId } : null),
   getSubCategoryName: jest.fn(async () => 'Sub-category'),
   resolveListingAttribute: jest.fn(async (_client, _type, id, value) => {
     if (!id && !value) return null;
@@ -133,8 +135,9 @@ describe('listings.service submission flow', () => {
     });
 
     expect(client.query.mock.calls[0][0]).toContain('seo_choice, seo_title, seo_description');
-    expect(client.query.mock.calls[0][1].slice(-3)).toEqual([
+    expect(client.query.mock.calls[0][1].slice(-4)).toEqual([
       'custom', 'Navy festive suit', 'A navy silk outfit for celebrations.',
+      null,
     ]);
     expect(result.seo).toMatchObject({
       recommendation: { title: expect.any(String), description: expect.any(String) },

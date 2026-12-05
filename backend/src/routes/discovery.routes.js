@@ -23,6 +23,7 @@ router.get('/search', limiters.search, async (req, res) => {
     brandId: req.query.brandId ?? req.query.brand,
     colorId: req.query.colorId ?? req.query.color,
     fabricId: req.query.fabricId ?? req.query.fabric,
+    size: req.query.size,
   });
   res.json(result);
 });

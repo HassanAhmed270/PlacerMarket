@@ -8,7 +8,7 @@ const SEARCH_QUEUE = queue.QUEUES.LISTING_SEARCH;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SEARCH_COLUMNS = [
   'listing_id', 'search_version', 'title', 'description', 'main_category_id', 'main_category',
-  'sub_category_id', 'sub_category', 'condition', 'asking_price', 'seller_city_id', 'seller_city',
+  'sub_category_id', 'sub_category', 'size_option_id', 'condition', 'asking_price', 'seller_city_id', 'seller_city',
   'color_id', 'color', 'fabric_id', 'fabric', 'brand_id', 'brand', 'embellishment_detail',
   'published_at', 'is_reserved', 'reserved_until', 'is_sold', 'search_text',
 ];
@@ -21,7 +21,8 @@ const SEARCH_UPSERT_CLAUSE = `
 const LISTING_SEARCH_SELECT = `
   SELECT l.id AS listing_id, l.search_version, l.title, l.description,
          l.main_category_id, main.name AS main_category,
-         l.sub_category_id, sub.name AS sub_category, l.condition::text AS condition,
+         l.sub_category_id, sub.name AS sub_category, l.size_option_id,
+         l.condition::text AS condition,
          l.asking_price, seller.city_id AS seller_city_id, city.name AS seller_city,
          l.color_id, l.color, l.fabric_id, l.fabric_material AS fabric,
          l.brand_id, l.brand, l.embellishment_detail,
@@ -31,13 +32,14 @@ const LISTING_SEARCH_SELECT = `
          ${availability.soldPredicateSql('l')} AS is_sold,
          concat_ws(' ', l.title, l.description, main.name, sub.name, l.condition::text,
                    l.color, l.fabric_material, l.brand, l.embellishment_detail, city.name,
-                   measurements.search_terms) AS search_text,
+                   size_option.label, measurements.search_terms) AS search_text,
          l.status::text AS listing_status
   FROM listings l
   JOIN main_categories main ON main.id = l.main_category_id
   JOIN sub_categories sub ON sub.id = l.sub_category_id
   JOIN users seller ON seller.id = l.seller_id
   LEFT JOIN cities city ON city.id = seller.city_id
+  LEFT JOIN size_options size_option ON size_option.id = l.size_option_id
   LEFT JOIN LATERAL (
     SELECT string_agg(concat_ws(' ', definition.field_name, measurement.value::text), ' ') AS search_terms
     FROM listing_measurements measurement

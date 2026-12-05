@@ -13,6 +13,7 @@ const { ValidationError, ForbiddenError, NotFoundError, ConflictError } = requir
 const FIELDS = Object.freeze({
   title: 'proposed_title', condition: 'proposed_condition', replicaDisclosure: 'proposed_replica_disclosure',
   description: 'proposed_description', askingPrice: 'proposed_asking_price',
+  sizeOptionId: 'proposed_size_option_id',
   fabricMaterial: 'proposed_fabric_material', brand: 'proposed_brand', color: 'proposed_color',
   fabricId: 'proposed_fabric_id', brandId: 'proposed_brand_id', colorId: 'proposed_color_id',
   embellishmentDetail: 'proposed_embellishment_detail',
@@ -68,6 +69,7 @@ function proposedFromListing(listing) {
     replicaDisclosure: listing.replica_disclosure,
     description: listing.description,
     askingPrice: listing.asking_price,
+    sizeOptionId: listing.size_option_id,
     fabricMaterial: listing.fabric_material,
     fabricId: listing.fabric_id,
     brand: listing.brand,
@@ -174,6 +176,10 @@ async function submitListingRevision(listingId, sellerId, patch) {
       if (!catalog.listConditionTypes().includes(proposed.condition)) throw new ValidationError('Revision condition is invalid');
       validateProposedFields(proposed);
       catalog.assertReplicaDisclosureIfNeeded({ condition: proposed.condition, replicaDisclosure: proposed.replicaDisclosure });
+      const sizeOption = await catalog.validateSizeOption(
+        client, listing.sub_category_id, proposed.condition, proposed.sizeOptionId
+      );
+      proposed.sizeOptionId = sizeOption?.id ?? null;
 
       const definitions = await catalog.getMeasurementFieldDefs(listing.sub_category_id, { includeInactive: true });
       const current = await client.query('SELECT field_def_id, value FROM listing_measurements WHERE listing_id = $1', [listingId]);
@@ -323,6 +329,9 @@ async function approveListingRevision(revisionId, reviewerId) {
     }
     if (Number(revision.base_content_version) !== Number(listing.content_version)) throw conflict('The listing changed after this revision was submitted; ask the seller to correct and resubmit');
     if (!listing.published_at || !['published', 'paused'].includes(listing.status)) throw conflict('This listing is no longer eligible for revision approval');
+    await catalog.validateSizeOption(
+      client, listing.sub_category_id, revision.proposed_condition, revision.proposed_size_option_id
+    );
     const definitions = await catalog.getMeasurementFieldDefs(listing.sub_category_id, { includeInactive: true });
     const saved = await client.query('SELECT field_def_id, value FROM listing_revision_measurements WHERE revision_id = $1', [revisionId]);
     const measurements = validateMeasurements(definitions, saved.rows.map((item) => ({ fieldDefId: item.field_def_id, value: item.value })));
@@ -333,17 +342,17 @@ async function approveListingRevision(revisionId, reviewerId) {
     const { rows: updatedListings } = await client.query(
       `UPDATE listings SET condition = $1, replica_disclosure = $2, title = $3, description = $4,
        asking_price = $5, fabric_material = $6, brand = $7, color = $8, embellishment_detail = $9,
-       fabric_id = $10, brand_id = $11, color_id = $12,
-       seo_choice = $13, seo_title = $14, seo_description = $15,
-       requires_id_verification = $16, content_version = content_version + 1,
-       search_version = search_version + 1, updated_at = now() WHERE id = $17
+       fabric_id = $10, brand_id = $11, color_id = $12, size_option_id = $13,
+       seo_choice = $14, seo_title = $15, seo_description = $16,
+       requires_id_verification = $17, content_version = content_version + 1,
+       search_version = search_version + 1, updated_at = now() WHERE id = $18
        RETURNING search_version`,
       [revision.proposed_condition, revision.proposed_replica_disclosure, revision.proposed_title,
         revision.proposed_description, revision.proposed_asking_price, revision.proposed_fabric_material,
         revision.proposed_brand, revision.proposed_color, revision.proposed_embellishment_detail,
         revision.proposed_fabric_id, revision.proposed_brand_id, revision.proposed_color_id,
-        revision.proposed_seo_choice, revision.proposed_seo_title, revision.proposed_seo_description,
-        requiresEmail, listing.id]
+        revision.proposed_size_option_id, revision.proposed_seo_choice, revision.proposed_seo_title,
+        revision.proposed_seo_description, requiresEmail, listing.id]
     );
     await client.query('DELETE FROM listing_measurements WHERE listing_id = $1', [listing.id]);
     for (const item of measurements) {

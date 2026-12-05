@@ -30,10 +30,68 @@ async function listMainCategories() {
 /** FR-11: sub-categories are defined PER main category, not shared across them. */
 async function listSubCategories(mainCategoryId) {
   const { rows } = await db.query(
-    'SELECT * FROM sub_categories WHERE main_category_id = $1 ORDER BY name',
+    `SELECT sub_categories.*, sub_categories.size_system AS "sizeSystem"
+     FROM sub_categories WHERE main_category_id = $1 ORDER BY name`,
     [mainCategoryId]
   );
   return rows;
+}
+
+/** FR-11: return the active size options supported by one sub-category. */
+async function getSizeOptions(subCategoryId) {
+  if (typeof subCategoryId !== 'string' || !UUID.test(subCategoryId)) {
+    throw new ValidationError('subCategoryId must be a valid UUID');
+  }
+  const { rows: subCategories } = await db.query(
+    'SELECT size_system FROM sub_categories WHERE id = $1',
+    [subCategoryId]
+  );
+  if (!subCategories[0]) throw new NotFoundError('sub_category', subCategoryId);
+  const sizeSystem = subCategories[0].size_system;
+  if (sizeSystem === 'none') return { sizeSystem, options: [] };
+  const { rows: options } = await db.query(
+    `SELECT id, size_system AS "sizeSystem", label, display_order AS "displayOrder"
+     FROM size_options
+     WHERE size_system = $1 AND is_active = TRUE
+     ORDER BY display_order, id`,
+    [sizeSystem]
+  );
+  return { sizeSystem, options };
+}
+
+/** FR-15: enforce the selected size against its sub-category and listing condition. */
+async function validateSizeOption(client, subCategoryId, condition, sizeOptionId) {
+  const { rows: subCategories } = await client.query(
+    'SELECT size_system FROM sub_categories WHERE id = $1 FOR SHARE',
+    [subCategoryId]
+  );
+  if (!subCategories[0]) throw new NotFoundError('sub_category', subCategoryId);
+  const { size_system: sizeSystem } = subCategories[0];
+  if (sizeSystem === 'none') {
+    if (sizeOptionId != null) {
+      throw new ValidationError('This sub-category uses custom measurements only; sizeOptionId must be omitted.');
+    }
+    return null;
+  }
+  if (sizeOptionId == null) {
+    if (condition !== 'custom_made') {
+      throw new ValidationError('sizeOptionId is required for this sub-category unless condition is custom_made.');
+    }
+    return null;
+  }
+  if (typeof sizeOptionId !== 'string' || !UUID.test(sizeOptionId)) {
+    throw new ValidationError('sizeOptionId must be a valid UUID');
+  }
+  const { rows: options } = await client.query(
+    `SELECT id, label, size_system
+    FROM size_options
+    WHERE id = $1 AND is_active = TRUE AND size_system = $2`,
+    [sizeOptionId, sizeSystem]
+  );
+  if (!options[0]) {
+    throw new ValidationError('Select an active size option for this sub-category.');
+  }
+  return options[0];
 }
 
 /** FR-82: return a sub-category name for structured listing metadata. */
@@ -305,6 +363,8 @@ module.exports = {
   MANAGED_ATTRIBUTE_TYPES,
   listMainCategories,
   listSubCategories,
+  getSizeOptions,
+  validateSizeOption,
   getSubCategoryName,
   createMainCategory,
   createSubCategory,

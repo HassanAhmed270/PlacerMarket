@@ -16,19 +16,42 @@ const availability = require('./availability.service');
 const PUBLIC_LISTING_COLUMNS = `l.id, l.main_category_id, l.sub_category_id, l.condition,
   l.replica_disclosure, l.title, l.description, l.asking_price, l.fabric_material, l.brand, l.color,
   l.fabric_id, l.brand_id, l.color_id, l.slug, l.short_id,
-  l.embellishment_detail, l.created_at, l.updated_at`;
+  l.embellishment_detail, l.created_at, l.updated_at,
+  l.size_option_id AS "sizeOptionId",
+  (SELECT size_option.label FROM size_options size_option WHERE size_option.id = l.size_option_id) AS size`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SEARCH_DEFAULT_LIMIT = 20;
 const SEARCH_MAX_LIMIT = 50;
 const SEARCH_MAX_QUERY_LENGTH = 120;
 const SEARCH_MAX_TERMS = 5;
 const SEARCH_MAX_FILTERS = 8;
+const SEARCH_MAX_SIZE_OPTIONS = 10;
 const SEARCH_SINGLE_FLIGHT = new Map();
 
 function pageValue(value, fallback, maximum) {
   const parsed = Number(value ?? fallback);
   if (!Number.isInteger(parsed) || parsed < 0) throw new ValidationError('Pagination values must be non-negative integers');
   return Math.min(parsed, maximum);
+}
+
+function normalizeSizeFilter(value) {
+  if (value === undefined || value === null || value === '') return undefined;
+  const values = Array.isArray(value) ? value : [value];
+  if (!values.length || values.length > SEARCH_MAX_SIZE_OPTIONS) {
+    throw new ValidationError(`size must contain between 1 and ${SEARCH_MAX_SIZE_OPTIONS} values`);
+  }
+  const ids = new Set();
+  const labels = new Set();
+  for (const rawValue of values) {
+    if (typeof rawValue !== 'string' || !rawValue.trim()) {
+      throw new ValidationError('Each size filter must be a non-empty size option id or label of at most 30 characters');
+    }
+    const item = rawValue.trim();
+    if (UUID.test(item)) ids.add(item.toLowerCase());
+    else if (item.length <= 30) labels.add(item.toLowerCase());
+    else throw new ValidationError('Each size filter must be a non-empty size option id or label of at most 30 characters');
+  }
+  return { ids: [...ids], labels: [...labels] };
 }
 
 function getLiveStatus(row) {
@@ -135,7 +158,10 @@ async function withSingleFlight(key, work) {
   if (existing) return existing;
   const promise = Promise.resolve().then(work);
   SEARCH_SINGLE_FLIGHT.set(key, promise);
-  promise.finally(() => SEARCH_SINGLE_FLIGHT.delete(key));
+  promise.then(
+    () => SEARCH_SINGLE_FLIGHT.delete(key),
+    () => SEARCH_SINGLE_FLIGHT.delete(key)
+  );
   return promise;
 }
 
@@ -182,7 +208,10 @@ function decodeSearchCursor(cursor) {
   }
 }
 
-function buildSearchClauses({ mainCategoryId, subCategoryId, condition, minPrice, maxPrice, cityId, colorId, brandId, fabricId, queryTerms, queryText }) {
+function buildSearchClauses({
+  mainCategoryId, subCategoryId, condition, minPrice, maxPrice, cityId, colorId, brandId,
+  fabricId, sizeIds, sizeLabels, queryTerms, queryText,
+}) {
   const clauses = ['l.status = $1'];
   const params = ['published'];
   const push = (value, sql) => {
@@ -209,6 +238,16 @@ function buildSearchClauses({ mainCategoryId, subCategoryId, condition, minPrice
   if (colorId) push(colorId, 'l.color_id = $VALUE');
   if (brandId) push(brandId, 'l.brand_id = $VALUE');
   if (fabricId) push(fabricId, 'l.fabric_id = $VALUE');
+  const sizeClauses = [];
+  if (sizeIds.length) {
+    params.push(sizeIds);
+    sizeClauses.push(`s.size_option_id = ANY($${params.length}::uuid[])`);
+  }
+  if (sizeLabels.length) {
+    params.push(sizeLabels);
+    sizeClauses.push(`lower(size_option.label) = ANY($${params.length}::text[])`);
+  }
+  if (sizeClauses.length) clauses.push(`(${sizeClauses.join(' OR ')})`);
 
   if (minPrice != null && maxPrice != null && minPrice !== '' && maxPrice !== '' && Number(minPrice) > Number(maxPrice)) {
     throw new ValidationError('minPrice cannot exceed maxPrice');
@@ -248,6 +287,7 @@ async function executeSearchQuery({ query, filters, sort, limit, cursor }) {
     colorId: normalizeFilterValue(filters.colorId ?? filters.color),
     brandId: normalizeFilterValue(filters.brandId ?? filters.brand),
     fabricId: normalizeFilterValue(filters.fabricId ?? filters.fabric),
+    size: normalizeSizeFilter(filters.size),
   };
   validateCatalogFilter('mainCategoryId', filterSet.mainCategoryId);
   validateCatalogFilter('subCategoryId', filterSet.subCategoryId);
@@ -261,7 +301,13 @@ async function executeSearchQuery({ query, filters, sort, limit, cursor }) {
   const decodedCursor = decodeSearchCursor(cursor);
   const termSet = queryTerms.length ? await expandSearchTerms(queryTerms) : [];
   const baseTerms = termSet.length ? termSet : queryTerms;
-  const filterClause = buildSearchClauses({ ...filterSet, queryTerms: baseTerms, sort: normalizedSort });
+  const filterClause = buildSearchClauses({
+    ...filterSet,
+    sizeIds: filterSet.size?.ids || [],
+    sizeLabels: filterSet.size?.labels || [],
+    queryTerms: baseTerms,
+    sort: normalizedSort,
+  });
   const where = [`${filterClause.clauses}`, 's.is_sold = FALSE'];
   const params = [...filterClause.params];
 
@@ -305,6 +351,8 @@ async function executeSearchQuery({ query, filters, sort, limit, cursor }) {
             s.color,
             s.fabric,
             s.brand,
+            s.size_option_id AS "sizeOptionId",
+            size_option.label AS size,
             (s.reserved_until > now() OR s.is_reserved) AS reserved,
             s.published_at,
             s.search_text,
@@ -314,6 +362,7 @@ async function executeSearchQuery({ query, filters, sort, limit, cursor }) {
      JOIN listings l ON l.id = s.listing_id
      LEFT JOIN users seller ON seller.id = l.seller_id
      LEFT JOIN cities city ON city.id = seller.city_id
+     LEFT JOIN size_options size_option ON size_option.id = s.size_option_id
      WHERE ${where.join(' AND ')}
      ${orderBy}
      LIMIT $${params.length + 1}`,
@@ -350,6 +399,7 @@ async function searchListings(keywordOrFilters, options = {}) {
     colorId: normalizeFilterValue(input.colorId ?? input.color),
     brandId: normalizeFilterValue(input.brandId ?? input.brand),
     fabricId: normalizeFilterValue(input.fabricId ?? input.fabric),
+    size: input.size,
   };
   const filterCount = Object.values(filters).filter((value) => value !== undefined && value !== null && value !== '').length;
   if (!q && filterCount === 0) throw new ValidationError('A search keyword is required');
@@ -396,7 +446,7 @@ async function getSearchVocabulary() {
 
 /** FR-24: filter published listings; cityId follows the seller's registered city. */
 async function filterListings({
-  mainCategoryId, subCategoryId, condition, minPrice, maxPrice, cityId, colorId, fabricId, brandId,
+  mainCategoryId, subCategoryId, condition, minPrice, maxPrice, cityId, colorId, fabricId, brandId, size,
 }) {
   if (cityId !== undefined && cityId !== null && (typeof cityId !== 'string' || !UUID.test(cityId))) {
     throw new ValidationError('cityId must be a valid city UUID');
@@ -406,6 +456,7 @@ async function filterListings({
       throw new ValidationError(`${name} must be a valid catalog UUID`);
     }
   }
+  const sizeFilter = normalizeSizeFilter(size);
   // cross-module read: users (owned by users.service.js), permitted for this multi-table public listing filter.
   const clauses = ["l.status = 'published'", `NOT ${availability.soldPredicateSql('l')}`];
   const params = [];
@@ -423,6 +474,21 @@ async function filterListings({
     params.push(value); clauses.push(`l.asking_price <= $${params.length}`);
   }
   if (cityId) { params.push(cityId); clauses.push(`u.city_id = $${params.length}`); }
+  const sizeClauses = [];
+  if (sizeFilter?.ids.length) {
+    params.push(sizeFilter.ids);
+    sizeClauses.push(`size_filter.id = ANY($${params.length}::uuid[])`);
+  }
+  if (sizeFilter?.labels.length) {
+    params.push(sizeFilter.labels);
+    sizeClauses.push(`lower(size_filter.label) = ANY($${params.length}::text[])`);
+  }
+  if (sizeClauses.length) {
+    clauses.push(`EXISTS (
+      SELECT 1 FROM size_options size_filter
+      WHERE size_filter.id = l.size_option_id AND (${sizeClauses.join(' OR ')})
+    )`);
+  }
   for (const [type, value] of [
     ['color', colorId], ['fabric', fabricId], ['brand', brandId],
   ]) {
