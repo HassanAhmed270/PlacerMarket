@@ -198,6 +198,27 @@ test('FR-84, SEC-04/05: login uses a bearer challenge flow and refresh sends onl
   assert.equal(Object.hasOwn(globalThis, 'localStorage'), false)
 })
 
+test('FR-83d: email verification methods use the exact request routes and payloads', async () => {
+  const calls = []
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test/api',
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options })
+      return { ok: true, status: 202, json: async () => ({ message: 'accepted' }) }
+    },
+  })
+
+  await client.confirmEmailVerification({ email: 'buyer@example.test', code: '246810' })
+  await client.requestEmailVerification({ email: 'buyer@example.test' })
+  await client.requestEmailVerification({ email: 'buyer@example.test', challengeToken: 'turnstile-token' })
+
+  assert.deepEqual(calls.map(({ url, options }) => [url, options.method, JSON.parse(options.body)]), [
+    ['https://api.example.test/api/users/email/verification/confirm', 'POST', { email: 'buyer@example.test', code: '246810' }],
+    ['https://api.example.test/api/users/email/verification/request', 'POST', { email: 'buyer@example.test' }],
+    ['https://api.example.test/api/users/email/verification/request', 'POST', { email: 'buyer@example.test', challengeToken: 'turnstile-token' }],
+  ])
+})
+
 test('FR-84: concurrent refresh calls share one in-flight refresh request', async () => {
   let calls = 0
   let release

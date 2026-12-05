@@ -348,6 +348,8 @@ export function createApiClient({
     login: (input) => post('users/login', input),
     staffLogin: (input) => post('users/login/totp', input),
     verifyEmailCode: (input) => post('users/login/verify-email-code', input),
+    confirmEmailVerification: (input) => post('users/email/verification/confirm', input),
+    requestEmailVerification: (input) => post('users/email/verification/request', input),
     register: (input) => post('users/register', input),
     requestPasswordReset: (email, challengeToken) => post('users/password/forgot', { email, challengeToken }),
     resetPassword: (input) => post('users/password/reset', input),

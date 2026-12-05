@@ -21,7 +21,7 @@ const SellerOrderPage = lazy(() => import('./SellerOrderPage.jsx'))
 const PaymentReturnPage = lazy(() => import('./PaymentReturnPage.jsx'))
 const AdminApp = lazy(() => import('./AdminApp.jsx'))
 
-const authRoutes = new Set(['/login', '/register', '/forgot-password', '/reset-password', '/account'])
+const authRoutes = new Set(['/login', '/register', '/forgot-password', '/reset-password', '/verify-email', '/account'])
 const staticPageRoutes = new Set(['/about', '/how-it-works', '/terms', '/privacy', '/help', '/contact'])
 
 function CheckoutSoonPage() {

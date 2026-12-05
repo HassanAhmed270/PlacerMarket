@@ -7,6 +7,9 @@ const AccountWorkspace = lazy(() => import('./AccountWorkspace.jsx'))
 
 function AuthScreen() {
   const [path, setPath] = useState(window.location.pathname)
+  const [verificationEmail, setVerificationEmail] = useState(() => new URLSearchParams(window.location.search).get('email') || '')
+  const [verificationEmailLocked, setVerificationEmailLocked] = useState(() => Boolean(new URLSearchParams(window.location.search).get('email')))
+  const [resendSeconds, setResendSeconds] = useState(0)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [challenge, setChallenge] = useState(null)
@@ -23,7 +26,7 @@ function AuthScreen() {
   const turnstileEnabled = isTurnstileEnabled(turnstileSiteKey)
 
   useEffect(() => {
-    if (!['/login', '/register', '/forgot-password'].includes(path)) return undefined
+    if (!['/login', '/register', '/forgot-password', '/verify-email'].includes(path)) return undefined
     if (!turnstileEnabled) return undefined
     let active = true
     const existing = document.querySelector('script[data-turnstile]')
@@ -78,6 +81,14 @@ function AuthScreen() {
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
+  useEffect(() => {
+    if (resendSeconds <= 0) return undefined
+    const timer = window.setInterval(() => {
+      setResendSeconds((remaining) => Math.max(0, remaining - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [resendSeconds])
+
   function navigate(next) {
     window.history.pushState({}, '', next)
     setPath(next)
@@ -120,12 +131,13 @@ function AuthScreen() {
 
   async function submit(event) {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
     setBusy(true)
     setError('')
     setNotice('')
     await submitWithTurnstile({
-      enabled: turnstileEnabled,
+      enabled: turnstileEnabled && path !== '/verify-email',
       widgetId: turnstileWidgetId.current,
       turnstile: window.turnstile,
       clearToken: () => setChallengeToken(''),
@@ -173,10 +185,18 @@ function AuthScreen() {
           setNotice('Enter the current code from your authenticator app.')
         }
       } else if (path === '/register') {
+        const email = form.get('email')
         await api.register(withChallengeToken({
           name: form.get('name'), phone: form.get('phone'), email: form.get('email'), password: form.get('password'),
         }, { enabled: turnstileEnabled, token: challengeToken }))
-        setNotice('Registration received. Check your email for verification instructions.')
+        setVerificationEmail(email)
+        setVerificationEmailLocked(true)
+        navigate('/verify-email')
+        setNotice('Registration received. Enter the code sent to your email.')
+      } else if (path === '/verify-email') {
+        await api.confirmEmailVerification({ email: form.get('email'), code: form.get('code') })
+        formElement.elements.code.value = ''
+        setNotice('Email verified. You can now sign in.')
       } else if (path === '/forgot-password') {
         await api.requestPasswordReset(form.get('email'), turnstileEnabled ? challengeToken : undefined)
         setNotice('If the address can be verified, password reset instructions will be sent.')
@@ -193,11 +213,38 @@ function AuthScreen() {
     })
   }
 
+  async function resendVerificationCode() {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    await submitWithTurnstile({
+      enabled: turnstileEnabled,
+      widgetId: turnstileWidgetId.current,
+      turnstile: window.turnstile,
+      clearToken: () => setChallengeToken(''),
+      submit: async () => {
+        try {
+          await api.requestEmailVerification(withChallengeToken(
+            { email: verificationEmail },
+            { enabled: turnstileEnabled, token: challengeToken },
+          ))
+          setResendSeconds(60)
+          setNotice('If the address can be verified, a new code will be sent.')
+        } catch (cause) {
+          setError(cause.payload?.error || 'The request could not be completed. Please try again.')
+        } finally {
+          setBusy(false)
+        }
+      },
+    })
+  }
+
   const labels = {
     '/login': 'Sign in',
     '/register': 'Create account',
     '/forgot-password': 'Reset your password',
     '/reset-password': 'Choose a new password',
+    '/verify-email': 'Verify email',
   }
   return (
     <main className="auth-shell">
@@ -207,20 +254,33 @@ function AuthScreen() {
         <form onSubmit={submit}>
           {path === '/register' && <label>Name<input name="name" autoComplete="name" required maxLength="150" /></label>}
           {path === '/register' && <label>Phone<input name="phone" autoComplete="tel" required /></label>}
-          {path !== '/reset-password' && <label>Email<input name="email" type="email" autoComplete="email" required maxLength="255" /></label>}
+          {path === '/verify-email' ? (
+            <label>Email<input name="email" type="email" autoComplete="email" required maxLength="255" readOnly={verificationEmailLocked} value={verificationEmail} onChange={(event) => setVerificationEmail(event.target.value)} /></label>
+          ) : path !== '/reset-password' ? (
+            <label>Email<input name="email" type="email" autoComplete="email" required maxLength="255" /></label>
+          ) : null}
           {path === '/login' && !challenge && <label>Password<input name="password" type="password" autoComplete="current-password" required minLength="12" maxLength="128" /></label>}
           {path === '/login' && challengeRequired && !turnstileEnabled && <label>Verification response<input name="challengeToken" required maxLength="4096" /></label>}
           {path === '/login' && (challenge || staffFactor) && <label>{staffFactor ? 'Authenticator code' : 'Email code'}<input name="code" inputMode="numeric" autoComplete="one-time-code" required pattern="\d{6}" /></label>}
+          {path === '/verify-email' && <label>Email verification code<input name="code" inputMode="numeric" autoComplete="one-time-code" required maxLength="12" pattern="[0-9]{1,12}" /></label>}
           {path === '/reset-password' && <><label>Reset token<input name="token" required defaultValue={new URLSearchParams(window.location.search).get('token') || ''} /></label><label>New password<input name="password" type="password" autoComplete="new-password" required minLength="12" maxLength="128" /></label></>}
           {path === '/register' && <label>Password<input name="password" type="password" autoComplete="new-password" required minLength="12" maxLength="128" /></label>}
-          {turnstileEnabled && ['/login', '/register', '/forgot-password'].includes(path) && <div id="turnstile-widget" ref={containerRef} />}
+          {turnstileEnabled && ['/login', '/register', '/forgot-password', '/verify-email'].includes(path) && <div id="turnstile-widget" ref={containerRef} />}
           <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : labels[path]}</button>
         </form>
+        {path === '/verify-email' && <>
+          <button className="button button-secondary" type="button" disabled={busy || resendSeconds > 0 || !verificationEmail || (turnstileEnabled && !challengeToken)} onClick={resendVerificationCode}>
+            {resendSeconds > 0 ? `Send a new code (${resendSeconds}s)` : 'Send a new code'}
+          </button>
+          {resendSeconds > 0 && <p role="status">You can request another code in {resendSeconds} seconds.</p>}
+        </>}
         {notice && <p role="status" className="auth-notice">{notice}</p>}
         {error && <p role="alert" className="auth-error">{error}</p>}
         {path === '/login' && !challenge && <p><a href="/forgot-password" onClick={(event) => { event.preventDefault(); navigate('/forgot-password') }}>Forgot password?</a></p>}
+        {path === '/login' && <p><a href="/verify-email" onClick={(event) => { event.preventDefault(); navigate('/verify-email') }}>Verify email</a></p>}
         {path === '/login' && <p>New to Poshaak? <a href="/register" onClick={(event) => { event.preventDefault(); navigate('/register') }}>Create an account</a></p>}
         {path === '/register' && <p>Already registered? <a href="/login" onClick={(event) => { event.preventDefault(); navigate('/login') }}>Sign in</a></p>}
+        {path === '/verify-email' && <p><a href="/login" onClick={(event) => { event.preventDefault(); navigate('/login') }}>Sign in</a></p>}
       </section>
       <p className="auth-footnote">Staff accounts use an authenticator app. Protected API access is available to the current page session only.</p>
     </main>
