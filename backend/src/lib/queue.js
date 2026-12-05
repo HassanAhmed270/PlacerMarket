@@ -5,6 +5,7 @@ const requestContext = require('./requestContext');
 const { sslOptionFor } = require('./databaseConnection');
 const { recordQueueFailure } = require('./metrics');
 const { logger: defaultLogger } = require('./logger');
+const { sanitizeStartupDetail } = require('./safeError');
 let defaultPgBossPromise;
 
 async function loadPgBoss() {
@@ -182,7 +183,11 @@ function createQueueClient({
   function attachLogging() {
     boss.on('error', (error) => {
       recordQueueFailure();
-      logger.error('Queue database error', { code: error?.code || 'unknown' });
+      logger.error('Queue database error', {
+        errorName: error?.name || 'Error',
+        code: error?.code || 'unknown',
+        detail: sanitizeStartupDetail(error),
+      });
     });
     boss.on('warning', (warning) => {
       logger.warn('Queue warning', { type: warning?.type || 'unknown' });

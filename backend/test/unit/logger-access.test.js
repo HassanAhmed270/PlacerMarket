@@ -147,7 +147,10 @@ describe('FR-79g, SEC-27: logging redaction and access metadata', () => {
         PgBossClass: FakeBoss,
       });
       queueClient.boss.emit('warning', { type: 'test-warning' });
-      queueClient.boss.emit('error', { code: 'TEST_QUEUE_ERROR' });
+      queueClient.boss.emit('error', Object.assign(
+        new Error('permission denied for table pgboss.job; connection postgres://queue:secret-password@database.example.invalid/production'),
+        { code: '42501', name: 'DatabaseError' }
+      ));
 
       const redisEvents = new EventEmitter();
       const redis = createRedisClient({
@@ -169,6 +172,11 @@ describe('FR-79g, SEC-27: logging redaction and access metadata', () => {
         'Queue database error',
         'Redis connection error',
       ]));
+      const queueError = entries.find(({ msg }) => msg === 'Queue database error');
+      expect(queueError).toMatchObject({ errorName: 'DatabaseError', code: '42501' });
+      expect(queueError.detail).toContain('pgboss.job');
+      expect(queueError.detail).not.toContain('secret-password');
+      expect(queueError.detail).not.toContain('database.example.invalid');
       expect(entries.every(({ time }) => /T.*Z$/.test(time))).toBe(true);
       expect(databaseEntries).toHaveLength(2);
       expect(databaseEntries.every(({ time }) => /T.*Z$/.test(time))).toBe(true);
