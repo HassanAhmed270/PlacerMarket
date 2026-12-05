@@ -187,6 +187,19 @@ router.get('/cities', async (req, res) => {
   res.json(await users.listCities()); // FR-04
 });
 
+router.get('/me', requireAuth, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store').json(await users.getCurrentUser(req.user.id)); // FR-03
+});
+
+router.patch('/me/city', requireAuth, limiters.security, async (req, res) => {
+  if (!req.body || Object.keys(req.body).some((key) => key !== 'cityId') ||
+      typeof req.body.cityId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.body.cityId)) {
+    throw new ValidationError('cityId must be a valid UUID.');
+  }
+  res.set('Cache-Control', 'private, no-store')
+    .json(await users.updateCity(req.user.id, req.body.cityId)); // FR-03
+});
+
 router.post('/seller-applications', requireAuth, async (req, res) => {
   res.status(201).json(await users.submitSellerApplication(req.user.id, req.body)); // FR-06
 });

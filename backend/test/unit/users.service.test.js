@@ -168,29 +168,35 @@ describe('FR-66 / FR-83l: seller payout disbursement eligibility', () => {
 });
 
 describe('FR-01, SEC-01: server-side password hashing at registration', () => {
+  const testPassword = 'long-enough-test-password';
+
   beforeEach(() => {
     jest.clearAllMocks();
     hashPassword.mockResolvedValue('$argon2id$server-generated-hash');
   });
 
   test('hashes the password before insertion and never returns password_hash', async () => {
-    db.query.mockResolvedValue({ rows: [{ id: 'user-1', full_name: 'Test', role: 'buyer' }] });
+    const client = {
+      query: jest.fn().mockResolvedValue({ rows: [{ id: 'user-1', full_name: 'Test', role: 'buyer' }] }),
+    };
+    db.withTransaction.mockImplementation((work) => work(client));
     const user = await users.registerUser({
       name: 'Test', phone: '+14155550123', email: 'test@example.test',
-      password: 'long-enough-test-password', cityId: null,
+      password: testPassword, cityId: null,
     });
-    expect(hashPassword).toHaveBeenCalledWith('long-enough-test-password');
-    expect(db.query).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT DO NOTHING'), [
+    expect(hashPassword).toHaveBeenCalledWith(testPassword);
+    expect(client.query).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT DO NOTHING'), [
       'Test', '+14155550123', 'test@example.test', '$argon2id$server-generated-hash', null,
     ]);
     expect(user).not.toHaveProperty('password_hash');
   });
 
   test('duplicate registration follows the uniform empty-insert path', async () => {
-    db.query.mockResolvedValue({ rows: [] });
+    const client = { query: jest.fn().mockResolvedValue({ rows: [] }) };
+    db.withTransaction.mockImplementation((work) => work(client));
     await expect(users.registerUser({
       name: 'Test', phone: '+14155550123', email: 'test@example.test',
-      password: 'long-enough-test-password', cityId: null,
+      password: testPassword, cityId: null,
     })).resolves.toBeNull();
     expect(hashPassword).toHaveBeenCalledTimes(1);
   });

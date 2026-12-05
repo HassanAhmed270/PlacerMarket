@@ -131,14 +131,23 @@ async function registerUser({ name, phone, email, password, cityId }) {
     throw new ValidationError('Password must be 12 to 128 characters');
   }
   const passwordHash = await hashPassword(password);
-  const { rows } = await db.query(
-    `INSERT INTO users (full_name, phone, email, password_hash, city_id, role)
-     VALUES ($1, $2, $3, $4, $5, 'buyer')
-     ON CONFLICT DO NOTHING
-     RETURNING id, full_name, phone, email, city_id, role, created_at`,
-    [name, phone, email, passwordHash, cityId]
-  );
-  return rows[0] || null;
+  return db.withTransaction(async (client) => {
+    if (cityId) {
+      const { rows: cities } = await client.query(
+        'SELECT id FROM cities WHERE id = $1 AND is_active = TRUE FOR SHARE',
+        [cityId]
+      );
+      if (!cities[0]) throw new ValidationError('cityId must reference an active city.');
+    }
+    const { rows } = await client.query(
+      `INSERT INTO users (full_name, phone, email, password_hash, city_id, role)
+       VALUES ($1, $2, $3, $4, $5, 'buyer')
+       ON CONFLICT DO NOTHING
+       RETURNING id, full_name, phone, email, city_id, role, created_at`,
+      [name, phone, email, passwordHash, cityId]
+    );
+    return rows[0] || null;
+  });
 }
 
 /** FR-02, SEC-07: load current authorization fields for a verified access-token subject. */
@@ -818,10 +827,68 @@ async function assertCityVerified(userId) {
   }
 }
 
+/** FR-03: return the authenticated user's profile and registered city. */
+async function getCurrentUser(userId) {
+  const { rows } = await db.query(
+    `SELECT u.id, u.full_name AS "fullName", u.phone, u.email,
+            u.city_id AS "cityId", city.name AS "cityName", u.role
+     FROM users u
+     LEFT JOIN cities city ON city.id = u.city_id
+     WHERE u.id = $1`,
+    [userId]
+  );
+  if (!rows[0]) throw new NotFoundError('user', userId);
+  return rows[0];
+}
+
 /** FR-04: admin-configured list of supported marketplace cities. */
 async function listCities() {
-  const { rows } = await db.query('SELECT * FROM cities ORDER BY name');
+  const { rows } = await db.query(
+    'SELECT id, name, is_active FROM cities WHERE is_active = TRUE ORDER BY name'
+  );
   return rows;
+}
+
+/** FR-03: change the authenticated user's city at most once per 30 days. */
+async function updateCity(userId, cityId) {
+  if (typeof cityId !== 'string' || !UUID.test(cityId)) {
+    throw new ValidationError('cityId must be a valid UUID');
+  }
+  const normalizedCityId = cityId.toLowerCase();
+  return db.withTransaction(async (client) => {
+    const { rows: usersFound } = await client.query(
+      'SELECT city_id, city_changed_at FROM users WHERE id = $1 FOR UPDATE',
+      [userId]
+    );
+    if (!usersFound[0]) throw new NotFoundError('user', userId);
+    const { rows: cities } = await client.query(
+      'SELECT id, name FROM cities WHERE id = $1 AND is_active = TRUE FOR SHARE',
+      [normalizedCityId]
+    );
+    if (!cities[0]) throw new ValidationError('cityId must reference an active city.');
+    if (usersFound[0].city_id === normalizedCityId) {
+      return { cityId: cities[0].id, cityName: cities[0].name };
+    }
+    if (usersFound[0].city_id && usersFound[0].city_changed_at) {
+      const { rows: limits } = await client.query(
+        `SELECT $1::timestamptz > now() - interval '30 days' AS blocked`,
+        [usersFound[0].city_changed_at]
+      );
+      if (limits[0].blocked) {
+        throw new ConflictError('City can only be changed once every 30 days.');
+      }
+    }
+    await client.query(
+      'UPDATE users SET city_id = $1, city_changed_at = now(), updated_at = now() WHERE id = $2',
+      [normalizedCityId, userId]
+    );
+    await moneyAudit.recordMoneyAuditEvent(client, {
+      actorId: userId,
+      action: 'user_city_changed',
+      metadata: { previousCityId: usersFound[0].city_id, cityId: normalizedCityId },
+    });
+    return { cityId: cities[0].id, cityName: cities[0].name };
+  });
 }
 
 /** FR-04: look up a city, optionally using the caller's transaction client. */
@@ -1263,12 +1330,14 @@ module.exports = {
   revokeAllSessions,
   revokeSessionFamily,
   getAuthenticationPrincipal,
+  getCurrentUser,
   requestEmailVerification,
   confirmEmailVerification,
   requestLoginEmailCode,
   confirmLoginEmailCode,
   assertCityVerified,
   listCities,
+  updateCity,
   getCityById,
   lockBuyerForMoneyAction,
   createCity,
