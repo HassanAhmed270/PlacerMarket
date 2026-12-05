@@ -569,6 +569,7 @@ a:focus-visible {
 .listing-card-copy { display: grid; gap: 8px; padding: 15px; }
 .listing-card-title { overflow: hidden; font-family: var(--font-display); font-size: 17px; text-overflow: ellipsis; white-space: nowrap; }
 .listing-card-price { color: var(--green-900); font-size: 14px; font-weight: 700; }
+.listing-card-size { color: var(--green-900); font-size: 12px; }
 .listing-card-city { color: var(--muted); font-size: 12px; }
 .search-form { display: grid; gap: 22px; padding: 22px; border: 1px solid var(--cream-200); background: var(--color-cream-card); }
 .search-query-wrap { position: relative; display: grid; gap: 8px; }
@@ -580,6 +581,12 @@ a:focus-visible {
 .search-filter-grid select,
 .message-panel textarea { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--color-control-border); border-radius: 2px; background: #fffefa; color: var(--ink); font: inherit; }
 .search-filter-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.size-filter { display: grid; gap: 10px; margin: 0; border: 1px solid var(--cream-200); padding: 14px; }
+.size-filter legend { padding: 0 6px; color: var(--color-label); font-size: 12px; font-weight: 700; }
+.size-filter-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.size-filter-chip { min-height: 38px; padding: 7px 12px; border: 1px solid var(--cream-200); border-radius: 999px; background: var(--color-cream-card); color: var(--green-950); font: inherit; cursor: pointer; }
+.size-filter-chip[aria-pressed="true"] { border-color: var(--green-900); background: var(--green-900); color: var(--cream-50); }
+.size-filter-chip:disabled { opacity: .5; cursor: not-allowed; }
 .search-suggestions { position: absolute; z-index: 3; top: 100%; left: 0; right: 0; margin: 0; padding: 4px; border: 1px solid var(--cream-200); background: white; box-shadow: 0 8px 20px rgb(23 61 53 / 12%); list-style: none; }
 .search-suggestions button { width: 100%; padding: 10px; border: 0; background: white; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
 .search-suggestions button:hover { background: var(--cream-100); }

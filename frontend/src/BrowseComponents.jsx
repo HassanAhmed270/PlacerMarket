@@ -10,6 +10,7 @@ export function ListingGrid({ listings = [] }) {
             <div className="listing-card-copy">
               <span className="listing-card-title">{listing.title}</span>
               <span className="listing-card-price">PKR {listing.asking_price}</span>
+              {listing.size && <span className="listing-card-size">Size: {listing.size}</span>}
               {listing.reserved && <span className="reserved-badge">Reserved</span>}
               {listing.seller_city && <span className="listing-card-city">{listing.seller_city}</span>}
             </div>

@@ -3,6 +3,7 @@ import { api } from './lib/api.js'
 import WorkspaceFrame, { ErrorMessage } from './WorkspaceFrame.jsx'
 import { getSeoValidation } from './lib/seoValidation.js'
 import { canAccessSellerStudio, getSellerChecklist } from './lib/sellerAccess.js'
+import { isSizeRequired, withSizeOption } from './lib/sizeFilters.js'
 
 const ModerationWorkspace = lazy(() => import('./ModerationWorkspace.jsx'))
 
@@ -111,7 +112,19 @@ function SellerOnboardingPanel({ me, application, onSignOut }) {
 function SellerListings({ onSignOut }) {
   const [listings, setListings] = useState([])
   const [categories, setCategories] = useState([])
+  const [categoriesState, setCategoriesState] = useState('loading')
+  const [categoryError, setCategoryError] = useState('')
+  const [categoryRetry, setCategoryRetry] = useState(0)
+  const [selectedMainCategoryId, setSelectedMainCategoryId] = useState('')
   const [subCategories, setSubCategories] = useState([])
+  const [subCategoriesState, setSubCategoriesState] = useState('idle')
+  const [subCategoryError, setSubCategoryError] = useState('')
+  const [selectedSubCategoryId, setSelectedSubCategoryId] = useState('')
+  const [sizeSystem, setSizeSystem] = useState('')
+  const [sizeOptions, setSizeOptions] = useState([])
+  const [sizeOptionsState, setSizeOptionsState] = useState('idle')
+  const [sizeOptionsError, setSizeOptionsError] = useState('')
+  const [selectedCondition, setSelectedCondition] = useState('')
   const [conditions, setConditions] = useState([])
   const [managedAttributes, setManagedAttributes] = useState({ color: [], fabric: [], brand: [] })
   const [fields, setFields] = useState([])
@@ -133,6 +146,8 @@ function SellerListings({ onSignOut }) {
   const [revisionSeoIssues, setRevisionSeoIssues] = useState([])
   const [attributeChoices, setAttributeChoices] = useState({})
   const seoPreviewRequest = useRef(0)
+  const mainCategoryRequest = useRef(0)
+  const subCategoryRequest = useRef(0)
 
   async function refresh() {
     const result = await api.getMyListings()
@@ -143,13 +158,26 @@ function SellerListings({ onSignOut }) {
 
   useEffect(() => {
     let active = true
+    api.getMainCategories().then((items) => {
+      if (!active) return
+      setCategories(items)
+      setCategoriesState(items.length ? 'ready' : 'empty')
+    }).catch((cause) => {
+      if (!active) return
+      setCategoryError(cause.payload?.error || cause.message || 'We could not load categories.')
+      setCategoriesState('error')
+    })
+    return () => { active = false }
+  }, [categoryRetry])
+
+  useEffect(() => {
+    let active = true
     Promise.all([
-      api.getMainCategories(), api.getConditionTypes(), api.getMyListings(),
+      api.getConditionTypes(), api.getMyListings(),
       api.getManagedAttributes('color'), api.getManagedAttributes('fabric'), api.getManagedAttributes('brand'),
     ])
-      .then(async ([main, conditionList, own, colors, fabrics, brands]) => {
+      .then(async ([conditionList, own, colors, fabrics, brands]) => {
         if (!active) return
-        setCategories(main)
         setConditions(conditionList)
         setManagedAttributes({ color: colors, fabric: fabrics, brand: brands })
         setListings(own)
@@ -159,17 +187,63 @@ function SellerListings({ onSignOut }) {
     return () => { active = false }
   }, [])
 
+  function retryCategories() {
+    setCategoriesState('loading')
+    setCategoryError('')
+    setCategoryRetry((value) => value + 1)
+  }
+
   async function chooseMainCategory(id) {
+    const requestId = ++mainCategoryRequest.current
+    setSelectedMainCategoryId(id)
+    setSelectedSubCategoryId('')
     setSubCategories([])
+    setSubCategoriesState(id ? 'loading' : 'idle')
+    setSubCategoryError('')
     setFields([])
+    setSizeSystem('')
+    setSizeOptions([])
+    setSizeOptionsState('idle')
+    setSizeOptionsError('')
     if (!id) return
-    try { setSubCategories(await api.getSubCategories(id)) } catch (cause) { setError(cause.payload?.error || cause.message) }
+    try {
+      const items = await api.getSubCategories(id)
+      if (requestId !== mainCategoryRequest.current) return
+      setSubCategories(items)
+      setSubCategoriesState(items.length ? 'ready' : 'empty')
+    } catch (cause) {
+      if (requestId !== mainCategoryRequest.current) return
+      setSubCategoryError(cause.payload?.error || cause.message || 'We could not load sub-categories.')
+      setSubCategoriesState('error')
+    }
   }
 
   async function chooseSubCategory(id) {
+    const requestId = ++subCategoryRequest.current
+    setSelectedSubCategoryId(id)
     setFields([])
+    setSizeSystem('')
+    setSizeOptions([])
+    setSizeOptionsState('idle')
+    setSizeOptionsError('')
     if (!id) return
-    try { setFields(await api.getMeasurementFields(id)) } catch (cause) { setError(cause.payload?.error || cause.message) }
+    setSizeOptionsState('loading')
+    setError('')
+    const [fieldsResult, sizesResult] = await Promise.allSettled([
+      api.getMeasurementFields(id),
+      api.getSizeOptions(id),
+    ])
+    if (requestId !== subCategoryRequest.current) return
+    if (fieldsResult.status === 'fulfilled') setFields(fieldsResult.value)
+    else setError(fieldsResult.reason.payload?.error || fieldsResult.reason.message)
+    if (sizesResult.status === 'fulfilled') {
+      setSizeSystem(sizesResult.value.sizeSystem)
+      setSizeOptions(sizesResult.value.options)
+      setSizeOptionsState('ready')
+    } else {
+      setSizeOptionsError(sizesResult.reason.payload?.error || sizesResult.reason.message || 'We could not load size options.')
+      setSizeOptionsState('error')
+    }
   }
 
   async function createAndSubmit(event) {
@@ -198,7 +272,7 @@ function SellerListings({ onSignOut }) {
       }
       return selected ? { [idField]: selected } : {}
     }
-    const input = {
+    const input = withSizeOption({
       title: form.get('title'), mainCategoryId: form.get('mainCategoryId'), subCategoryId: form.get('subCategoryId'),
       condition: form.get('condition'), askingPrice: Number(form.get('askingPrice')),
       description: form.get('description') || undefined,
@@ -213,7 +287,7 @@ function SellerListings({ onSignOut }) {
         seoDescription: form.get('seoDescription'),
       } : {}),
       measurements,
-    }
+    }, String(form.get('sizeOptionId') || ''))
     try {
       const listing = await api.createListing(input)
       setSeoPreview(listing.seo)
@@ -233,6 +307,15 @@ function SellerListings({ onSignOut }) {
       }
       await api.submitListing(listing.id)
       formElement.reset()
+      setSelectedMainCategoryId('')
+      setSelectedSubCategoryId('')
+      setSelectedCondition('')
+      setSubCategories([])
+      setSubCategoriesState('idle')
+      setFields([])
+      setSizeSystem('')
+      setSizeOptions([])
+      setSizeOptionsState('idle')
       setAttributeChoices({})
       setSeoChoice('recommended')
       setSeoValidation([])
@@ -364,11 +447,60 @@ function SellerListings({ onSignOut }) {
         <ErrorMessage>{error}</ErrorMessage>{message && <p role="status">{message}</p>}{uploadState && <p role="status">{uploadState}</p>}
         <form className="listing-form" onSubmit={createAndSubmit} onChange={updateSeoValidation}>
           <label>Title<input name="title" required maxLength="150" /></label>
-          <label>Main category<select name="mainCategoryId" required onChange={(event) => chooseMainCategory(event.target.value)}><option value="">Choose a category</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <label>Sub-category<select name="subCategoryId" required onChange={(event) => chooseSubCategory(event.target.value)}><option value="">Choose a sub-category</option>{subCategories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <label>Condition<select name="condition" required><option value="">Choose condition</option>{conditions.map((item) => <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>)}</select></label>
+          <label>Main category
+            <select name="mainCategoryId" value={selectedMainCategoryId} required disabled={categoriesState !== 'ready'} onChange={(event) => chooseMainCategory(event.target.value)}>
+              <option value="">{categoriesState === 'loading' ? 'Loading categories…' : categoriesState === 'ready' ? 'Choose a category' : categoriesState === 'empty' ? 'No categories yet' : 'Categories unavailable'}</option>
+              {categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          {categoriesState === 'loading' && <p role="status">Loading categories…</p>}
+          {(categoriesState === 'empty' || categoriesState === 'error') && <>
+            <p className="workspace-error" role="alert">{categoriesState === 'empty' ? 'No categories yet.' : `We could not load categories. ${categoryError}`}</p>
+            <button className="text-button" type="button" onClick={retryCategories}>Retry categories</button>
+          </>}
+          <label>Sub-category
+            <select name="subCategoryId" value={selectedSubCategoryId} required disabled={subCategoriesState !== 'ready'} onChange={(event) => chooseSubCategory(event.target.value)}>
+              <option value="">{!selectedMainCategoryId ? 'Choose a main category first' : subCategoriesState === 'loading' ? 'Loading sub-categories…' : subCategoriesState === 'ready' ? 'Choose a sub-category' : subCategoriesState === 'empty' ? 'No sub-categories yet' : 'Sub-categories unavailable'}</option>
+              {subCategories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          {selectedMainCategoryId && subCategoriesState === 'loading' && <p role="status">Loading sub-categories…</p>}
+          {selectedMainCategoryId && (subCategoriesState === 'empty' || subCategoriesState === 'error') && <>
+            <p className="workspace-error" role="alert">{subCategoriesState === 'empty' ? 'No sub-categories yet.' : `We could not load sub-categories. ${subCategoryError}`}</p>
+            <button className="text-button" type="button" onClick={() => chooseMainCategory(selectedMainCategoryId)}>Retry sub-categories</button>
+          </>}
+          <label>Condition
+            <select name="condition" value={selectedCondition} required onChange={(event) => setSelectedCondition(event.target.value)}>
+              <option value="">Choose condition</option>{conditions.map((item) => <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>)}
+            </select>
+          </label>
           <label>Price (PKR)<input type="number" name="askingPrice" min="0.01" step="0.01" required /></label>
           <label>Description<textarea name="description" rows="3" /></label>
+          {selectedSubCategoryId && sizeOptionsState === 'loading' && <p role="status">Loading size options…</p>}
+          {selectedSubCategoryId && sizeOptionsState === 'error' && <>
+            <p className="workspace-error" role="alert">We could not load size options. {sizeOptionsError}</p>
+            <button className="text-button" type="button" onClick={() => chooseSubCategory(selectedSubCategoryId)}>Retry size options</button>
+          </>}
+          {sizeOptionsState === 'ready' && sizeSystem !== 'none' && sizeOptions.length > 0 && <>
+            <label>Size
+              <select name="sizeOptionId" required={isSizeRequired(sizeSystem, selectedCondition)}>
+                <option value="">Choose a size</option>
+                {sizeSystem === 'kids' ? <>
+                  {sizeOptions.some((option) => /months?|years?/i.test(option.label)) && <optgroup label="Age">
+                    {sizeOptions.filter((option) => /months?|years?/i.test(option.label)).map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                  </optgroup>}
+                  {sizeOptions.some((option) => !/months?|years?/i.test(option.label)) && <optgroup label="Numeric">
+                    {sizeOptions.filter((option) => !/months?|years?/i.test(option.label)).map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                  </optgroup>}
+                </> : sizeOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+              </select>
+            </label>
+            {sizeSystem === 'kids' && <p className="form-hint">Use your child's age or chest size.</p>}
+          </>}
+          {sizeOptionsState === 'ready' && sizeSystem !== 'none' && sizeOptions.length === 0 && <>
+            <p className="workspace-error" role="alert">No size options are available for this sub-category.</p>
+            <button className="text-button" type="button" onClick={() => chooseSubCategory(selectedSubCategoryId)}>Retry size options</button>
+          </>}
           {[
             ['color', 'Color'],
             ['brand', 'Brand'],
@@ -398,7 +530,7 @@ function SellerListings({ onSignOut }) {
           </fieldset>
           {fields.length > 0 && <fieldset><legend>Measurements</legend>{fields.map((field) => <label key={field.id}>{field.field_name}{field.required ? ' *' : ''}{field.unit ? ` (${field.unit})` : ''}<input name={`measurement:${field.id}`} type="number" min="0" step="0.01" required={field.required} /></label>)}</fieldset>}
           <fieldset><legend>Photos</legend>{SLOT_LABELS.map(([slot, label]) => <label key={slot}>{label}<input name={`photo:${slot}`} type="file" accept="image/jpeg,image/png" required={!slot.startsWith('optional')} /></label>)}</fieldset>
-          <button className="button button-primary" disabled={busy}>{busy ? 'Working…' : 'Create and submit'}</button>
+          <button className="button button-primary" disabled={busy || categoriesState !== 'ready' || subCategoriesState !== 'ready' || !selectedSubCategoryId || sizeOptionsState !== 'ready' || (sizeSystem !== 'none' && sizeOptions.length === 0)}>{busy ? 'Working…' : 'Create and submit'}</button>
         </form>
       </section>
 

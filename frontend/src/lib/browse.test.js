@@ -24,6 +24,14 @@ test('filter values map to the discovery search URL parameter names', () => {
   )
 })
 
+test('FR-15: size filters are repeated in the search URL and limited to ten', () => {
+  const sizes = Array.from({ length: 11 }, (_, index) => `size-${index}`)
+  const url = buildSearchUrl({ filters: { size: sizes } })
+  const params = new URLSearchParams(url.split('?')[1])
+  assert.equal(params.getAll('size').length, 10)
+  assert.deepEqual(params.getAll('size'), sizes.slice(0, 10))
+})
+
 test('Buy redirects guests to login and returns them to the listing', () => {
   const destination = getBuyDestination({ authenticated: false, listingPath: '/listing/kurta-ab12' })
   assert.equal(destination.type, 'login')

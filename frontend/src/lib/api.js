@@ -154,7 +154,13 @@ export function createApiClient({
   function queryString(values) {
     const params = new URLSearchParams()
     for (const [key, value] of Object.entries(values || {})) {
-      if (value !== undefined && value !== null && value !== '') params.set(key, String(value))
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          if (item !== undefined && item !== null && item !== '') params.append(key, String(item))
+        }
+      } else if (value !== undefined && value !== null && value !== '') {
+        params.set(key, String(value))
+      }
     }
     const encoded = params.toString()
     return encoded ? `?${encoded.replace(/\+/g, '%20')}` : ''

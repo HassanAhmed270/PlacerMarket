@@ -1,3 +1,5 @@
+import { normalizeSizeFilters } from './sizeFilters.js'
+
 export function buildSearchUrl({ query = '', filters = {}, sort = '', cursor = '' } = {}) {
   const params = new URLSearchParams()
   if (query.trim()) params.set('q', query.trim())
@@ -8,6 +10,7 @@ export function buildSearchUrl({ query = '', filters = {}, sort = '', cursor = '
     const value = filters[key]
     if (value !== undefined && value !== null && value !== '') params.set(key, String(value))
   }
+  for (const value of normalizeSizeFilters(filters.size)) params.append('size', value)
   if (sort) params.set('sort', sort)
   if (cursor) params.set('cursor', cursor)
   const queryString = params.toString()

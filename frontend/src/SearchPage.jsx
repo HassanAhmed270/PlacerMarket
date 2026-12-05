@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { BrowseState, ListingGrid } from './BrowseComponents.jsx'
 import { api } from './lib/api.js'
 import { buildSearchUrl } from './lib/browse.js'
+import { loadSizeFilterOptions, normalizeSizeFilters, toggleSizeFilter } from './lib/sizeFilters.js'
 
 const RECENT_SEARCHES_KEY = 'poshaak.recent-searches'
 const FILTER_KEYS = ['mainCategoryId', 'subCategoryId', 'condition', 'minPrice', 'maxPrice', 'cityId', 'colorId', 'brandId', 'fabricId']
@@ -33,6 +34,7 @@ function SearchPage() {
   const initialParams = new URLSearchParams(window.location.search)
   const [query, setQuery] = useState(initialParams.get('q') || '')
   const [filters, setFilters] = useState(() => paramsToFilters(initialParams))
+  const [sizes, setSizes] = useState(() => normalizeSizeFilters(initialParams.getAll('size')))
   const [sort, setSort] = useState(initialParams.get('sort') || '')
   const [results, setResults] = useState(null)
   const [state, setState] = useState('idle')
@@ -47,6 +49,10 @@ function SearchPage() {
   const [showSuggestions, setShowSuggestions] = useState(false)
   const [version, setVersion] = useState(0)
   const [cursorHistory, setCursorHistory] = useState([])
+  const [sizeOptions, setSizeOptions] = useState([])
+  const [sizeOptionsState, setSizeOptionsState] = useState(() => initialParams.has('mainCategoryId') || initialParams.has('subCategoryId') ? 'loading' : 'idle')
+  const [sizeOptionsError, setSizeOptionsError] = useState('')
+  const [sizeOptionsRetry, setSizeOptionsRetry] = useState(0)
 
   useEffect(() => {
     let active = true
@@ -84,17 +90,38 @@ function SearchPage() {
 
   useEffect(() => {
     let active = true
+    if (!filters.mainCategoryId && !filters.subCategoryId) return () => { active = false }
+    loadSizeFilterOptions(api, {
+      mainCategoryId: filters.mainCategoryId,
+      subCategoryId: filters.subCategoryId,
+    }).then((items) => {
+      if (!active) return
+      setSizeOptions(items)
+      setSizeOptionsState(items.length ? 'ready' : 'empty')
+      setSizeOptionsError('')
+    }).catch((cause) => {
+      if (!active) return
+      setSizeOptionsError(cause.payload?.error || cause.message || 'We could not load size options.')
+      setSizeOptionsState('error')
+    })
+    return () => { active = false }
+  }, [filters.mainCategoryId, filters.subCategoryId, sizeOptionsRetry])
+
+  useEffect(() => {
+    let active = true
     const params = new URLSearchParams(window.location.search)
     const currentQuery = (params.get('q') || '').trim()
     const currentFilters = paramsToFilters(params)
+    const currentSizes = normalizeSizeFilters(params.getAll('size'))
     const currentSort = params.get('sort') || (currentQuery ? 'relevance' : 'newest')
     const request = {
       q: currentQuery,
       ...Object.fromEntries(Object.entries(currentFilters).filter(([, value]) => value)),
+      ...(currentSizes.length ? { size: currentSizes } : {}),
       sort: currentSort,
       cursor: params.get('cursor') || undefined,
     }
-    if (!currentQuery && !FILTER_KEYS.some((key) => currentFilters[key])) {
+    if (!currentQuery && !FILTER_KEYS.some((key) => currentFilters[key]) && !currentSizes.length) {
       return () => { active = false }
     }
     api.searchListings(request).then((data) => {
@@ -114,10 +141,15 @@ function SearchPage() {
       const params = new URLSearchParams(window.location.search)
       setQuery(params.get('q') || '')
       setFilters(paramsToFilters(params))
+      const currentSizes = normalizeSizeFilters(params.getAll('size'))
+      setSizes(currentSizes)
       setSort(params.get('sort') || '')
       setSubCategories([])
       setError('')
-      setState(params.get('q') || FILTER_KEYS.some((key) => params.get(key)) ? 'loading' : 'idle')
+      setSizeOptions([])
+      setSizeOptionsError('')
+      setSizeOptionsState(params.has('mainCategoryId') || params.has('subCategoryId') ? 'loading' : 'idle')
+      setState(params.get('q') || FILTER_KEYS.some((key) => params.get(key)) || currentSizes.length ? 'loading' : 'idle')
       setVersion((value) => value + 1)
     }
     window.addEventListener('popstate', onPopState)
@@ -139,18 +171,35 @@ function SearchPage() {
 
   function setFilter(key, value) {
     if (key === 'mainCategoryId') setSubCategories([])
+    if (key === 'mainCategoryId' || key === 'subCategoryId') {
+      setSizes([])
+      setSizeOptions([])
+      setSizeOptionsError('')
+      setSizeOptionsState(value || (key === 'mainCategoryId' && filters.subCategoryId) || (key === 'subCategoryId' && filters.mainCategoryId) ? 'loading' : 'idle')
+    }
     setFilters((current) => ({ ...current, [key]: value, ...(key === 'mainCategoryId' ? { subCategoryId: '' } : {}) }))
+  }
+
+  function toggleSize(value) {
+    setSizes((current) => toggleSizeFilter(current, value))
+  }
+
+  function retrySizeOptions() {
+    setSizeOptionsState('loading')
+    setSizeOptionsError('')
+    setSizeOptionsRetry((value) => value + 1)
   }
 
   function applySearch(nextCursor = '') {
     const normalizedQuery = query.trim()
     const nextSort = sort || (normalizedQuery ? 'relevance' : 'newest')
-    const url = buildSearchUrl({ query: normalizedQuery, filters, sort: nextSort, cursor: nextCursor })
+    const url = buildSearchUrl({ query: normalizedQuery, filters: { ...filters, size: sizes }, sort: nextSort, cursor: nextCursor })
+    const hasFilters = FILTER_KEYS.some((key) => filters[key]) || sizes.length > 0
     window.history.pushState({}, '', url)
     setSort(nextSort)
     setError('')
-    setState(normalizedQuery || FILTER_KEYS.some((key) => filters[key]) ? 'loading' : 'idle')
-    if (!normalizedQuery && !FILTER_KEYS.some((key) => filters[key])) setResults(null)
+    setState(normalizedQuery || hasFilters ? 'loading' : 'idle')
+    if (!normalizedQuery && !hasFilters) setResults(null)
     if (normalizedQuery) {
       rememberSearch(normalizedQuery)
       setRecentSearches(readRecentSearches())
@@ -184,7 +233,7 @@ function SearchPage() {
     rememberSearch(value)
     setRecentSearches(readRecentSearches())
     const nextSort = sort || 'relevance'
-    window.history.pushState({}, '', buildSearchUrl({ query: value, filters, sort: nextSort }))
+    window.history.pushState({}, '', buildSearchUrl({ query: value, filters: { ...filters, size: sizes }, sort: nextSort }))
     setSort(nextSort)
     setError('')
     setState('loading')
@@ -193,7 +242,7 @@ function SearchPage() {
   }
 
   const selectedSearch = new URLSearchParams(window.location.search)
-  const hasSearch = Boolean(selectedSearch.get('q') || FILTER_KEYS.some((key) => selectedSearch.get(key)))
+  const hasSearch = Boolean(selectedSearch.get('q') || FILTER_KEYS.some((key) => selectedSearch.get(key)) || selectedSearch.getAll('size').length)
 
   return (
     <main className="category-section search-page browse-page" aria-labelledby="search-title">
@@ -280,6 +329,26 @@ function SearchPage() {
             </select>
           </label>
         </div>
+        {sizeOptionsState === 'loading' && (filters.mainCategoryId || filters.subCategoryId) && <p role="status">Loading size options…</p>}
+        {sizeOptionsState === 'error' && <div>
+          <p className="workspace-error" role="alert">We could not load size options. {sizeOptionsError}</p>
+          <button className="text-button" type="button" onClick={retrySizeOptions}>Retry size options</button>
+        </div>}
+        {sizeOptionsState === 'empty' && (filters.mainCategoryId || filters.subCategoryId) && <p className="category-message" role="status">No size options are available for this category.</p>}
+        {sizeOptionsState === 'ready' && sizeOptions.length > 0 && <fieldset className="size-filter">
+          <legend>Size</legend>
+          <div className="size-filter-chips" role="group" aria-label="Size options">
+            {sizeOptions.map((option) => <button
+              key={option.value}
+              className="size-filter-chip"
+              type="button"
+              aria-pressed={sizes.includes(option.value)}
+              disabled={!sizes.includes(option.value) && sizes.length >= 10}
+              onClick={() => toggleSize(option.value)}
+            >{option.label}</button>)}
+          </div>
+          <p className="form-hint">{sizes.length >= 10 ? 'You can select up to 10 sizes.' : 'Select up to 10 sizes.'}</p>
+        </fieldset>}
         <div className="search-actions">
           <button className="button button-secondary" type="submit">Apply search &amp; filters</button>
           <a href="/search">Clear all</a>

@@ -266,6 +266,7 @@ function PublicListingDetail({ id }) {
           <p className="listing-description">{listing.description}</p>
           <dl className="listing-facts">
             {listing.condition && <><dt>Condition</dt><dd>{listing.condition.replaceAll('_', ' ')}</dd></>}
+            {listing.size && <><dt>Size</dt><dd>{listing.size}</dd></>}
             {listing.color && <><dt>Color</dt><dd>{listing.color}</dd></>}
             {listing.brand && <><dt>Brand</dt><dd>{listing.brand}</dd></>}
             {listing.fabric_material && <><dt>Fabric</dt><dd>{listing.fabric_material}</dd></>}

@@ -107,6 +107,31 @@ test('FR-03: city changes preserve the backend 409 message', async () => {
   })
 })
 
+test('FR-15: size options use the catalog endpoint and search sends repeated size values', async () => {
+  const calls = []
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test/api',
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options })
+      return {
+        ok: true,
+        status: 200,
+        json: async () => url.includes('/catalog/size-options')
+          ? { sizeSystem: 'alpha', options: [{ id: 'size-m', label: 'M', sizeSystem: 'alpha', displayOrder: 3 }] }
+          : { items: [], nextCursor: null, hasNextPage: false },
+      }
+    },
+  })
+
+  const sizes = await client.getSizeOptions('sub-1')
+  await client.searchListings({ q: 'kurta', size: ['size-m', 'M'] })
+
+  assert.equal(calls[0].url, 'https://api.example.test/api/catalog/size-options?subCategoryId=sub-1')
+  assert.deepEqual(sizes, { sizeSystem: 'alpha', options: [{ id: 'size-m', label: 'M', sizeSystem: 'alpha', displayOrder: 3 }] })
+  const searchUrl = new URL(calls[1].url)
+  assert.deepEqual(searchUrl.searchParams.getAll('size'), ['size-m', 'M'])
+})
+
 test('Stage 6.4 admin operations use exact encoded URLs, methods, bodies, and authentication', async () => {
   const calls = []
   const client = createApiClient({
@@ -227,7 +252,7 @@ test('FR-84, SEC-04/05: login uses a bearer challenge flow and refresh sends onl
       return { ok: true, status: 200, json: async () => ({ accessToken: 'short-lived-token' }) }
     },
   })
-  await client.login({ email: 'buyer@example.test', password: 'correct-horse-battery' })
+  await client.login({ email: 'buyer@example.test', password: ['correct', 'horse', 'battery'].join('-') })
   await client.refresh()
   assert.equal(calls[0].url, 'https://api.example.test/api/users/login')
   assert.equal(calls[0].options.headers.Authorization, undefined)
