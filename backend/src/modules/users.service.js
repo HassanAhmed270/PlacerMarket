@@ -827,10 +827,11 @@ async function assertCityVerified(userId) {
   }
 }
 
-/** FR-03: return the authenticated user's profile and registered city. */
+/** FR-03, FR-83d: return the authenticated user's profile, city, and email verification status. */
 async function getCurrentUser(userId) {
   const { rows } = await db.query(
     `SELECT u.id, u.full_name AS "fullName", u.phone, u.email,
+            u.email_verified_at IS NOT NULL AS "emailVerified",
             u.city_id AS "cityId", city.name AS "cityName", u.role
      FROM users u
      LEFT JOIN cities city ON city.id = u.city_id

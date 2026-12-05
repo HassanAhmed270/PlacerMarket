@@ -89,8 +89,23 @@ describe('user city selection on PostgreSQL', () => {
       .get('/api/users/me')
       .set('Authorization', `Bearer ${tokenFor(fixture.userId)}`)
       .expect(200);
-    expect(me.body).toMatchObject({ cityId, cityName: `City selection ${fixture.suffix}` });
+    expect(me.body).toMatchObject({
+      id: fixture.userId,
+      cityId,
+      cityName: `City selection ${fixture.suffix}`,
+      emailVerified: false,
+    });
     expect(me.headers['cache-control']).toBe('private, no-store');
+
+    const otherMe = await request(app)
+      .get('/api/users/me')
+      .set('Authorization', `Bearer ${tokenFor(fixture.otherUserId)}`)
+      .expect(200);
+    expect(otherMe.body).toMatchObject({
+      id: fixture.otherUserId,
+      cityId: fixture.cityId,
+      emailVerified: false,
+    });
   });
 
   test('FR-03: invalid and inactive cities are rejected by city selection and registration', async () => {

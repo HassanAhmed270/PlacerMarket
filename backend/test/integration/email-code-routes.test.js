@@ -4,12 +4,15 @@ const app = require('../../src/app');
 const db = require('../../src/db.service');
 const { getSecurityLimits } = require('../../src/config');
 const { addressDigest, hashCode } = require('../../src/lib/emailCodeDelivery');
+const { signAccessToken } = require('../../src/lib/jwt');
 const { getSharedRedisClient, setSharedRedisClient } = require('../../src/lib/redis');
 const nextTestPhone = require('../helpers/testPhone');
 
 describe('FR-83d: email code routes update attempt limits with PostgreSQL', () => {
   const userId = randomUUID();
+  const otherUserId = randomUUID();
   const email = `email-code-${randomUUID()}@example.test`;
+  const otherEmail = `email-code-other-${randomUUID()}@example.test`;
   const deviceId = `integration-${randomUUID()}`;
   const validCode = '246810';
   const envKeys = ['JWT_ACCESS_SECRET'];
@@ -65,6 +68,11 @@ describe('FR-83d: email code routes update attempt limits with PostgreSQL', () =
        VALUES ($1, 'FR-83d email-code integration user', $2, $3, 'integration-hash', 'buyer', now())`,
       [userId, nextTestPhone(), email]
     );
+    await db.query(
+      `INSERT INTO users (id, full_name, phone, email, password_hash, role)
+       VALUES ($1, 'FR-83d unrelated integration user', $2, $3, 'integration-hash', 'buyer')`,
+      [otherUserId, nextTestPhone(), otherEmail]
+    );
     const deviceHash = createHmac('sha256', process.env.JWT_ACCESS_SECRET)
       .update('poshaak-auth-device-v1\0').update(`id:${deviceId}`).digest('hex');
     await db.query('INSERT INTO known_auth_devices (user_id, device_hash) VALUES ($1, $2)', [userId, deviceHash]);
@@ -80,6 +88,7 @@ describe('FR-83d: email code routes update attempt limits with PostgreSQL', () =
     await db.query('DELETE FROM known_auth_devices WHERE user_id = $1', [userId]);
     await db.query('DELETE FROM auth_sessions WHERE user_id = $1', [userId]);
     await db.query('DELETE FROM users WHERE id = $1', [userId]);
+    await db.query('DELETE FROM users WHERE id = $1', [otherUserId]);
   });
 
   beforeEach(async () => {
@@ -162,5 +171,24 @@ describe('FR-83d: email code routes update attempt limits with PostgreSQL', () =
     await expectAttemptState(code.id, 0, true);
     const { rows } = await db.query('SELECT email_verified_at FROM users WHERE id = $1', [userId]);
     expect(rows[0].email_verified_at).toBeTruthy();
+
+    const profile = await request(app)
+      .get('/api/users/me')
+      .set('Authorization', `Bearer ${signAccessToken(userId, { secret: process.env.JWT_ACCESS_SECRET })}`)
+      .expect(200);
+    expect(profile.body).toMatchObject({ id: userId, emailVerified: true });
+    expect(profile.body).not.toHaveProperty('email_verified_at');
+    expect(profile.body).not.toHaveProperty('emailVerifiedAt');
+
+    const otherProfile = await request(app)
+      .get('/api/users/me')
+      .set('Authorization', `Bearer ${signAccessToken(otherUserId, { secret: process.env.JWT_ACCESS_SECRET })}`)
+      .expect(200);
+    expect(otherProfile.body).toMatchObject({ id: otherUserId, emailVerified: false });
+    const { rows: otherRows } = await db.query(
+      'SELECT email_verified_at FROM users WHERE id = $1',
+      [otherUserId]
+    );
+    expect(otherRows[0].email_verified_at).toBeNull();
   });
 });

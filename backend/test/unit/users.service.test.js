@@ -267,3 +267,28 @@ describe('FR-83d: email verification is anti-enumerating and queue-backed', () =
     ]);
   });
 });
+
+describe('FR-83d current-user email verification status', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('FR-83d: current-user query returns only a boolean email verification status', async () => {
+    const profile = {
+      id: 'user-1',
+      fullName: 'Test User',
+      phone: '+923001234567',
+      email: 'user@example.test',
+      emailVerified: false,
+      cityId: 'city-1',
+      cityName: 'Test City',
+      role: 'buyer',
+    };
+    db.query.mockResolvedValue({ rows: [profile] });
+
+    await expect(users.getCurrentUser('user-1')).resolves.toEqual(profile);
+
+    const [query, parameters] = db.query.mock.calls[0];
+    expect(query).toContain('u.email_verified_at IS NOT NULL AS "emailVerified"');
+    expect(query).not.toMatch(/email_verified_at\s+AS/i);
+    expect(parameters).toEqual(['user-1']);
+  });
+});
