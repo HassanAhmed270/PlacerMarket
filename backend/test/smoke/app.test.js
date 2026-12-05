@@ -130,3 +130,160 @@ describe('smoke: app boots and routes respond', () => {
     }
   });
 });
+
+describe('registration and reset challenge tokens', () => {
+  const { createChallengeVerifier } = require('../../src/lib/adapters/challengeVerifier');
+  const envKeys = ['NODE_ENV', 'CHALLENGE_VERIFIER_ADAPTER', 'ALLOW_FAKE_ADAPTERS', 'DEV_FAKES'];
+  const registrationPassword = ['long-enough-test', 'password'].join('-');
+
+  function saveChallengeConfiguration() {
+    const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+    const previousVerifier = app.locals.challengeVerifier;
+    return () => {
+      if (previousVerifier === undefined) delete app.locals.challengeVerifier;
+      else app.locals.challengeVerifier = previousVerifier;
+      for (const [key, value] of Object.entries(previousEnv)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    };
+  }
+
+  function registrationBody() {
+    return {
+      name: 'Test Buyer',
+      phone: '+14155550123',
+      email: 'buyer@example.test',
+      password: registrationPassword,
+    };
+  }
+
+  test('FR-01, SEC-16: registration verifies an optional challenge before creating a user', async () => {
+    const restore = saveChallengeConfiguration();
+    const register = jest.spyOn(users, 'registerUser').mockResolvedValue({ id: 'new-user' });
+    const verification = jest.spyOn(users, 'requestEmailVerification').mockResolvedValue({ accepted: true });
+    const token = 't'.repeat(4096);
+    const verify = jest.fn().mockResolvedValue({ verified: true });
+    try {
+      process.env.NODE_ENV = 'test';
+      process.env.CHALLENGE_VERIFIER_ADAPTER = 'fake';
+      process.env.ALLOW_FAKE_ADAPTERS = 'true';
+      app.locals.challengeVerifier = createChallengeVerifier({
+        adapter: { kind: 'fake', verify },
+        allowFake: true,
+      });
+
+      smokeCounters.clear();
+      const response = await request(app).post('/api/users/register')
+        .set('X-Forwarded-For', '198.51.100.9')
+        .send({ ...registrationBody(), challengeToken: token });
+
+      expect(response.status).toBe(202);
+      expect(verify).toHaveBeenCalledWith({ token, ip: '198.51.100.9' });
+      expect(register).toHaveBeenCalledWith({
+        ...registrationBody(),
+        cityId: null,
+      });
+      expect(verification).toHaveBeenCalledWith('buyer@example.test');
+    } finally {
+      register.mockRestore();
+      verification.mockRestore();
+      restore();
+    }
+  });
+
+  test('FR-01, SEC-16: provider challenge failures block registration and email jobs', async () => {
+    const restore = saveChallengeConfiguration();
+    const register = jest.spyOn(users, 'registerUser').mockResolvedValue({ id: 'new-user' });
+    const verification = jest.spyOn(users, 'requestEmailVerification').mockResolvedValue({ accepted: true });
+    const verify = jest.fn().mockResolvedValue({ verified: false });
+    const failedToken = ['invalid', 'token'].join('-');
+    const postRegistration = (body, ip) => {
+      smokeCounters.clear();
+      return request(app).post('/api/users/register')
+        .set('X-Forwarded-For', ip)
+        .send(body);
+    };
+    try {
+      process.env.NODE_ENV = 'test';
+      process.env.CHALLENGE_VERIFIER_ADAPTER = 'provider';
+      app.locals.challengeVerifier = createChallengeVerifier({
+        adapter: { kind: 'live', verify },
+        production: true,
+      });
+
+      const rejected = await postRegistration(
+        { ...registrationBody(), challengeToken: failedToken },
+        '198.51.100.10',
+      );
+      expect(rejected.status).toBe(400);
+      expect(rejected.body).toEqual({ error: 'Verification failed. Please try again.' });
+      expect(register).not.toHaveBeenCalled();
+      expect(verification).not.toHaveBeenCalled();
+      expect(verify).toHaveBeenCalledWith({ token: failedToken, ip: '198.51.100.10' });
+
+      verify.mockClear();
+      const missing = await postRegistration(registrationBody(), '198.51.100.11');
+      expect(missing.status).toBe(400);
+      expect(missing.body).toEqual({ error: 'Verification failed. Please try again.' });
+      expect(verify).not.toHaveBeenCalled();
+      expect(register).not.toHaveBeenCalled();
+      expect(verification).not.toHaveBeenCalled();
+
+      const unsupported = await postRegistration(
+        { ...registrationBody(), extra: true },
+        '198.51.100.12',
+      );
+      expect(unsupported.status).toBe(400);
+      expect(unsupported.body).toEqual({ error: 'Request contains unsupported fields' });
+      expect(verify).not.toHaveBeenCalled();
+
+      const invalidTokens = [
+        { challengeToken: 't'.repeat(4097) },
+        { challengeToken: 123 },
+      ];
+      for (const [index, invalidToken] of invalidTokens.entries()) {
+        const invalid = await postRegistration(
+          { ...registrationBody(), ...invalidToken },
+          `198.51.100.${13 + index}`,
+        );
+        expect(invalid.status).toBe(400);
+        expect(invalid.body.error).toBe('A valid challenge response is required');
+      }
+      expect(verify).not.toHaveBeenCalled();
+      expect(register).not.toHaveBeenCalled();
+      expect(verification).not.toHaveBeenCalled();
+    } finally {
+      register.mockRestore();
+      verification.mockRestore();
+      restore();
+    }
+  });
+
+  test('FR-83g, SEC-16: forgot-password accepts and ignores a bounded challenge token', async () => {
+    const reset = jest.spyOn(users, 'requestPasswordReset').mockResolvedValue({ accepted: true });
+    const ignoredToken = ['ignored', 'token'].join('-');
+    const postReset = (body) => {
+      smokeCounters.clear();
+      return request(app).post('/api/users/password/forgot').send(body);
+    };
+    try {
+      const withToken = await postReset({ email: 'buyer@example.test', challengeToken: ignoredToken });
+      const withoutToken = await postReset({ email: 'buyer@example.test' });
+      expect(withToken.status).toBe(202);
+      expect(withToken.body).toEqual(withoutToken.body);
+      expect(withoutToken.status).toBe(202);
+      expect(reset).toHaveBeenCalledTimes(2);
+      expect(reset).toHaveBeenNthCalledWith(1, 'buyer@example.test');
+
+      for (const challengeToken of ['t'.repeat(4097), 123]) {
+        const invalid = await postReset({ email: 'buyer@example.test', challengeToken });
+        expect(invalid.status).toBe(400);
+        expect(invalid.body.error).toBe('A valid challenge response is required');
+      }
+      expect(reset).toHaveBeenCalledTimes(2);
+    } finally {
+      reset.mockRestore();
+    }
+  });
+});

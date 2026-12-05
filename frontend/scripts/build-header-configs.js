@@ -48,6 +48,10 @@ function serialized(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+function comparableText(value) {
+  return value.replace(/\r\n/g, '\n').trim();
+}
+
 function generatedFor(apiOrigin, storageOrigin) {
   const vercel = JSON.parse(JSON.stringify(vercelTemplate)
     .replaceAll(apiPlaceholder, apiOrigin)
@@ -88,7 +92,7 @@ function extractOrigins(vercel) {
 function checkFiles() {
   const errors = [];
   const templateExpected = createTemplate(sourcePolicy);
-  if (fs.readFileSync(templatePath, 'utf8').trim() !== serialized(templateExpected).trim()) {
+  if (comparableText(fs.readFileSync(templatePath, 'utf8')) !== comparableText(serialized(templateExpected))) {
     errors.push('vercel.template.json does not match the placeholder template generated from security-headers.json.');
   }
 
@@ -98,10 +102,10 @@ function checkFiles() {
     const vercel = JSON.parse(fs.readFileSync(vercelPath, 'utf8'));
     const origins = extractOrigins(vercel);
     const expected = generatedFor(origins.apiOrigin, origins.storageOrigin);
-    if (fs.readFileSync(vercelPath, 'utf8').trim() !== serialized(expected.vercel).trim()) {
+    if (comparableText(fs.readFileSync(vercelPath, 'utf8')) !== comparableText(serialized(expected.vercel))) {
       errors.push('vercel.json does not match its template-generated configuration.');
     }
-    if (fs.readFileSync(nginxPath, 'utf8').trim() !== expected.nginx.trim()) {
+    if (comparableText(fs.readFileSync(nginxPath, 'utf8')) !== comparableText(expected.nginx)) {
       errors.push('nginx security headers example does not match generation for vercel.json origins.');
     }
   } catch (error) {

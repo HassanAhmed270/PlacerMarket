@@ -44,3 +44,22 @@ test('FR-79h: every completed or failed form submission resets the widget and cl
   assert.deepEqual(reset, ['widget-1', 'widget-1'])
   assert.equal(challengeValue, '')
 })
+
+test('FR-01: registration request includes challengeToken only when Turnstile is enabled', () => {
+  const challengeValue = ['single-use', 'token'].join('-')
+  const passwordValue = ['long-enough-test', 'password'].join('-')
+  const registration = {
+    name: 'Test Buyer',
+    phone: '+14155550123',
+    email: 'buyer@example.test',
+    password: passwordValue,
+  }
+  assert.deepEqual(withChallengeToken(registration, {
+    enabled: true,
+    token: challengeValue,
+  }), { ...registration, challengeToken: challengeValue })
+  assert.deepEqual(withChallengeToken(registration, {
+    enabled: false,
+    token: challengeValue,
+  }), registration)
+})

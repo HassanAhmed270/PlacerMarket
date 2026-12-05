@@ -4,11 +4,11 @@ const { getSecurityLimits } = require('../config');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^\+?[1-9]\d{7,19}$/;
-const REGISTER_FIELDS = new Set(['name', 'phone', 'email', 'password', 'cityId']);
+const REGISTER_FIELDS = new Set(['name', 'phone', 'email', 'password', 'cityId', 'challengeToken']);
 const LOGIN_FIELDS = new Set(['email', 'password', 'challengeToken']);
 const LOGIN_CODE_FIELDS = new Set(['email', 'loginAttemptId', 'code']);
 const STAFF_LOGIN_FIELDS = new Set(['email', 'password', 'code']);
-const RESET_REQUEST_FIELDS = new Set(['email']);
+const RESET_REQUEST_FIELDS = new Set(['email', 'challengeToken']);
 const RESET_FIELDS = new Set(['token', 'password']);
 
 function assertOnlyFields(body, fields) {
@@ -43,8 +43,16 @@ function validatePassword(value) {
   return value;
 }
 
+function validateChallengeToken(body) {
+  if (body.challengeToken !== undefined && (typeof body.challengeToken !== 'string' || body.challengeToken.length > 4096)) {
+    throw new ValidationError('A valid challenge response is required');
+  }
+  return body.challengeToken;
+}
+
 function validateRegistration(body) {
   assertOnlyFields(body, REGISTER_FIELDS);
+  const challengeToken = validateChallengeToken(body);
   if (typeof body.name !== 'string' || body.name.trim().length < 1 || body.name.trim().length > 150) {
     throw new ValidationError('Name must be 1 to 150 characters');
   }
@@ -57,15 +65,24 @@ function validateRegistration(body) {
     }
     cityId = body.cityId;
   }
-  return { name: body.name.trim(), phone: validatePhone(body.phone), email, password, cityId };
+  return {
+    name: body.name.trim(),
+    phone: validatePhone(body.phone),
+    email,
+    password,
+    cityId,
+    ...(challengeToken ? { challengeToken } : {}),
+  };
 }
 
 function validateLogin(body) {
   assertOnlyFields(body, LOGIN_FIELDS);
-  if (body.challengeToken !== undefined && (typeof body.challengeToken !== 'string' || body.challengeToken.length > 4096)) {
-    throw new ValidationError('A valid challenge response is required');
-  }
-  return { email: normalizeEmail(body.email), password: validatePassword(body.password), ...(body.challengeToken ? { challengeToken: body.challengeToken } : {}) };
+  const challengeToken = validateChallengeToken(body);
+  return {
+    email: normalizeEmail(body.email),
+    password: validatePassword(body.password),
+    ...(challengeToken ? { challengeToken } : {}),
+  };
 }
 
 function validateLoginCode(body) {
@@ -93,6 +110,7 @@ function validateStaffLogin(body) {
 
 function validateResetRequest(body) {
   assertOnlyFields(body, RESET_REQUEST_FIELDS);
+  validateChallengeToken(body);
   return { email: normalizeEmail(body.email) };
 }
 

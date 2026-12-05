@@ -59,7 +59,23 @@ function sendSession(res, session) {
 }
 
 router.post('/register', limiters.signup, async (req, res) => {
-  const input = validateRegistration(req.body); // FR-01 / SEC-16
+  const { challengeToken, ...input } = validateRegistration(req.body); // FR-01 / SEC-16
+  const challengeRequired = process.env.NODE_ENV === 'production' ||
+    process.env.CHALLENGE_VERIFIER_ADAPTER === 'provider';
+  if (challengeRequired || challengeToken) {
+    if (!challengeToken) {
+      return res.status(400).json({ error: 'Verification failed. Please try again.' });
+    }
+    const verifier = req.app.locals.challengeVerifier || createChallengeVerifier({
+      adapter: process.env.CHALLENGE_VERIFIER_ADAPTER,
+      allowFake: process.env.ALLOW_FAKE_ADAPTERS === 'true' || process.env.DEV_FAKES === '1',
+      production: process.env.NODE_ENV === 'production',
+    });
+    const verification = await verifier.verify({ token: challengeToken, ip: req.ip });
+    if (!verification?.verified) {
+      return res.status(400).json({ error: 'Verification failed. Please try again.' });
+    }
+  }
   await users.registerUser(input); // SEC-01: only the server hashes passwords.
   try { await users.requestEmailVerification(input.email); }
   catch (error) {
