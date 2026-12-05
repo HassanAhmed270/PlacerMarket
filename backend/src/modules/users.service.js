@@ -203,8 +203,8 @@ async function confirmEmailVerification(email, code) {
     if (!equalHash(record.code_hash, hashCode(code))) {
       const nextAttempts = record.attempts_used + 1;
       await client.query(
-        `UPDATE email_login_codes SET attempts_used = $1,
-          consumed_at = CASE WHEN $1 >= $2 THEN now() ELSE consumed_at END WHERE id = $3`,
+        `UPDATE email_login_codes SET attempts_used = $1::int,
+          consumed_at = CASE WHEN $1::int >= $2::int THEN now() ELSE consumed_at END WHERE id = $3`,
         [nextAttempts, getSecurityLimits().EMAIL_CODE_MAX_ATTEMPTS, record.id]
       );
       return false;
@@ -275,8 +275,8 @@ async function confirmLoginEmailCode(loginAttemptId, code) {
     if (!equalHash(record.code_hash, hashCode(code))) {
       const nextAttempts = record.attempts_used + 1;
       await client.query(
-        `UPDATE email_login_codes SET attempts_used = $1,
-          consumed_at = CASE WHEN $1 >= $2 THEN now() ELSE consumed_at END WHERE id = $3`,
+        `UPDATE email_login_codes SET attempts_used = $1::int,
+          consumed_at = CASE WHEN $1::int >= $2::int THEN now() ELSE consumed_at END WHERE id = $3`,
         [nextAttempts, getSecurityLimits().EMAIL_CODE_MAX_ATTEMPTS, record.id]
       );
       return { userId: null, failed: true, emailDigest: record.email_digest };
