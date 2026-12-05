@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api } from './lib/api.js'
 import WorkspaceFrame, { ErrorMessage } from './WorkspaceFrame.jsx'
 import { getSeoValidation } from './lib/seoValidation.js'
+import { canAccessSellerStudio, getSellerChecklist } from './lib/sellerAccess.js'
 
 const ModerationWorkspace = lazy(() => import('./ModerationWorkspace.jsx'))
 
@@ -28,8 +29,10 @@ function ProtectedWorkspace({ path, onSignOut }) {
   }, [])
 
   if (state === 'checking') return <WorkspaceFrame><p role="status">Restoring your secure session…</p></WorkspaceFrame>
-  if (state === 'signed-out') return <WorkspaceFrame><h1>Sign in to continue</h1><p>Your secure session has expired.</p><a className="button button-primary" href="/login">Sign in</a></WorkspaceFrame>
-  if (path === '/seller/listings') return <SellerListings key={token} onSignOut={onSignOut} />
+  if (state === 'signed-out') return path === '/seller/listings'
+    ? <WorkspaceFrame><h1>Sign in to sell</h1><p>Sign in to check your seller application or open your seller workspace.</p><a className="button button-primary" href="/login">Sign in</a><a href="/register">Create an account</a></WorkspaceFrame>
+    : <WorkspaceFrame><h1>Sign in to continue</h1><p>Your secure session has expired.</p><a className="button button-primary" href="/login">Sign in</a></WorkspaceFrame>
+  if (path === '/seller/listings') return <SellerAccess key={token} onSignOut={onSignOut} />
   if (path === '/moderation') {
     return (
       <Suspense fallback={<WorkspaceFrame onSignOut={onSignOut}><p role="status">Loading moderation tools…</p></WorkspaceFrame>}>
@@ -38,6 +41,71 @@ function ProtectedWorkspace({ path, onSignOut }) {
     )
   }
   return <WorkspaceFrame><h1>Workspace not found</h1><a href="/">Return to Poshaak</a></WorkspaceFrame>
+}
+
+function SellerAccess({ onSignOut }) {
+  const [me, setMe] = useState(null)
+  const [application, setApplication] = useState(null)
+  const [state, setState] = useState('loading')
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    api.getMe().then(async (currentUser) => {
+      if (!active) return
+      setMe(currentUser)
+      if (!canAccessSellerStudio(currentUser.role)) {
+        const currentApplication = await api.getSellerApplication()
+        if (!active) return
+        setApplication(currentApplication)
+      }
+      if (active) setState('ready')
+    }).catch((cause) => {
+      if (!active) return
+      setError(cause.payload?.error || cause.message || 'We could not check your seller access.')
+      setState('error')
+    })
+    return () => { active = false }
+  }, [retry])
+
+  if (state === 'loading') return <WorkspaceFrame onSignOut={onSignOut}><p role="status">Checking your seller access…</p></WorkspaceFrame>
+  if (state === 'error') return <WorkspaceFrame onSignOut={onSignOut}>
+    <section className="workspace-card" aria-labelledby="seller-access-title">
+      <h1 id="seller-access-title">Become a seller</h1>
+      <p className="workspace-error" role="alert">{error}</p>
+      <button className="button button-secondary" type="button" onClick={() => {
+        setError('')
+        setState('loading')
+        setRetry((value) => value + 1)
+      }}>Retry</button>
+    </section>
+  </WorkspaceFrame>
+  if (canAccessSellerStudio(me?.role)) return <SellerListings key={me.id} onSignOut={onSignOut} />
+  return <SellerOnboardingPanel me={me} application={application} onSignOut={onSignOut} />
+}
+
+function SellerOnboardingPanel({ me, application, onSignOut }) {
+  const [email, city, sellerApplication] = getSellerChecklist(me, application)
+  const applicationStatus = {
+    none: 'No seller application yet.',
+    pending: 'Your seller application is pending review.',
+    rejected: `Your seller application was rejected.${sellerApplication.reason ? ` ${sellerApplication.reason}` : ''}`,
+    approved: 'Your seller application is approved.',
+  }[sellerApplication.status]
+
+  return <WorkspaceFrame onSignOut={onSignOut}>
+    <section className="workspace-card" aria-labelledby="seller-onboarding-title">
+      <p className="eyebrow">Sell with us</p><h1 id="seller-onboarding-title">Become a seller</h1>
+      <p>Complete these steps to get started:</p>
+      <ol className="seller-onboarding-list">
+        <li><strong>Email verified</strong>{email.complete ? <span>Complete</span> : <p>Your email is not verified. <a href={email.href}>Verify email</a></p>}</li>
+        <li><strong>City selected</strong>{city.complete ? <span>{city.cityName || 'Complete'}</span> : <p><a href={city.href}>Select your city</a></p>}</li>
+        <li><strong>Seller application</strong><p>{applicationStatus}</p></li>
+      </ol>
+      <a className="button button-secondary" href={sellerApplication.href}>Open seller application</a>
+    </section>
+  </WorkspaceFrame>
 }
 
 function SellerListings({ onSignOut }) {

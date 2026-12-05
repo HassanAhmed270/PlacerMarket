@@ -35,6 +35,13 @@ function AccountWorkspace({ onSignOut }) {
   }, [refreshSeller])
 
   useEffect(() => {
+    const targetId = window.location.hash.slice(1)
+    if (targetId === 'your-city' || targetId === 'seller-application') {
+      document.getElementById(targetId)?.scrollIntoView()
+    }
+  }, [])
+
+  useEffect(() => {
     let active = true
     Promise.allSettled([api.getMe(), api.getCities()]).then(([meResult, citiesResult]) => {
       if (!active) return
@@ -162,7 +169,7 @@ function AccountWorkspace({ onSignOut }) {
         {cityError && meState === 'ready' && citiesState === 'ready' && <p className="auth-error" role="alert">{cityError}</p>}
       </section>
 
-      <section className="workspace-card" aria-labelledby="application-title">
+      <section id="seller-application" className="workspace-card" aria-labelledby="application-title">
         <p className="eyebrow">Seller onboarding</p><h2 id="application-title">Seller application</h2>
         {application ? <p>Current status: <strong>{application.status}</strong>{application.rejection_reason ? ` — ${application.rejection_reason}` : ''}</p> : <p>Submit your reason for selling and what you plan to offer. Your name, phone, and city come from your profile.</p>}
         {(!application || application.status === 'rejected') && <form onSubmit={(event) => {
