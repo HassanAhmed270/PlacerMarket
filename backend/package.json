@@ -25,6 +25,7 @@
     "search:rebuild": "node --env-file-if-exists=.env scripts/rebuild-listing-search.js",
     "search:reconcile": "node --env-file-if-exists=.env scripts/reconcile-listing-search.js",
     "db:seed": "node --env-file-if-exists=.env db/seed.js",
+    "db:seed:catalog": "node scripts/seed-catalog.js",
     "keys:rotate": "node --env-file-if-exists=.env scripts/rotate-payout-keys.js",
     "demo:seed": "node --env-file-if-exists=.env scripts/demo-seed.js",
     "demo:smoke": "node --env-file-if-exists=.demo.env scripts/demo-smoke.js",

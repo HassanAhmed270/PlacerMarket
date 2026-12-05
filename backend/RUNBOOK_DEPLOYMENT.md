@@ -70,3 +70,22 @@ For Neon: web and worker/embedded processes use `DATABASE_URL` with the pooled e
 For nginx, include `frontend/deploy/nginx-security-headers.conf.example` in the HTTPS server block. The example is generated with the committed Vercel origins; regenerate and commit it alongside `frontend/vercel.json` when either origin changes.
 
 Before deployment, run `node frontend/scripts/build-header-configs.js --check` to verify the committed Vercel config, its placeholder template, and the nginx example.
+
+## Seed production catalog data
+
+Run the catalog seed from a new PowerShell window on the owner's PC, with the current checkout's working directory set to `backend`. Use the direct Neon **migrator** connection URL. This command does not load `.env`; keep the URL only in this PowerShell session and close the window when finished:
+
+```powershell
+Set-Location 'C:\path\to\PlacerMarket\backend'
+$secureUrl = Read-Host -Prompt 'Paste the Neon migrator connection URL' -AsSecureString
+$urlPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureUrl)
+try {
+  $env:DATABASE_URL = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($urlPointer)
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($urlPointer)
+}
+$env:DATABASE_SSL = 'verify-full'
+npm run db:seed:catalog
+```
+
+Confirm the output reports created/already-present row counts without displaying a connection URL. Close the PowerShell window after the command completes; do not save these values in `.env`.

@@ -48,8 +48,12 @@ async function seed() {
   }
 }
 
-seed().catch((err) => {
-  // eslint-disable-next-line no-console
-  console.error('Seed failed:', err.message);
-  process.exit(1);
-});
+if (require.main === module) {
+  seed().catch((err) => {
+    // eslint-disable-next-line no-console
+    console.error('Seed failed:', err.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { SEED_SETTINGS, seed };
