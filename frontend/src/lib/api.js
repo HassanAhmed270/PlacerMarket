@@ -372,7 +372,8 @@ export function createApiClient({
     createStepUpGrant: (action, code) => post('users/auth/step-up', { action, code }, { authenticated: true }),
     getPayout: () => get('users/me/payout', { authenticated: true }),
     updatePayout: (input) => send('PATCH', 'users/me/payout-method', input, { authenticated: true }),
-    getAdminApplications: () => get('admin/seller-applications', { authenticated: true }),
+    updatePassword: (input) => post('users/auth/password/change', input, { authenticated: true }),
+    getAdminApplications: (status = 'pending') => get(`admin/seller-applications${queryString({ status })}`, { authenticated: true }),
     getAdminDeliveryCities: () => get('admin/delivery-cities', { authenticated: true }),
     setAdminDeliveryCityActive: (cityId, active) => send(
       'PUT',

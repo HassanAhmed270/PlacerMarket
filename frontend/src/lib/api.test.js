@@ -123,6 +123,29 @@ test('FR-15: size options use the catalog endpoint and search sends repeated siz
     },
   })
 
+  test('FR-53 / FR-83f: admin application filters and password change use existing API routes', async () => {
+    const calls = []
+    const client = createApiClient({
+      baseUrl: 'https://api.example.test/api',
+      fetchImpl: async (url, options) => {
+        calls.push({ url, options })
+        return { ok: true, status: 200, json: async () => [] }
+      },
+    })
+    client.setAccessToken('short-lived-memory-token')
+    await client.getAdminApplications('rejected')
+    await client.updatePassword({ currentPassword: 'a'.repeat(12), newPassword: 'b'.repeat(12), stepUpGrant: 'one-use-grant' })
+
+    assert.equal(calls[0].url, 'https://api.example.test/api/admin/seller-applications?status=rejected')
+    assert.equal(calls[1].url, 'https://api.example.test/api/users/auth/password/change')
+    assert.deepEqual(JSON.parse(calls[1].options.body), {
+      currentPassword: 'a'.repeat(12),
+      newPassword: 'b'.repeat(12),
+      stepUpGrant: 'one-use-grant',
+    })
+    assert.equal(calls[1].options.headers.Authorization, 'Bearer short-lived-memory-token')
+  })
+
   const sizes = await client.getSizeOptions('sub-1')
   await client.searchListings({ q: 'kurta', size: ['size-m', 'M'] })
 

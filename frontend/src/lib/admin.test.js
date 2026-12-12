@@ -31,7 +31,16 @@ import {
   returnStatusLabel,
   chargebackStatusLabel,
   canResolveDispute,
+  validateSellerApplicationDecision,
 } from './admin.js'
+
+test('FR-53: seller application decisions require confirmation and rejection reason', () => {
+  assert.match(validateSellerApplicationDecision({ decision: 'approved' }), /Confirm/)
+  assert.equal(validateSellerApplicationDecision({ decision: 'approved', confirmed: true }), '')
+  assert.match(validateSellerApplicationDecision({ decision: 'rejected', confirmed: true }), /reason is required/)
+  assert.equal(validateSellerApplicationDecision({ decision: 'rejected', reason: 'Missing details', confirmed: true }), '')
+  assert.match(validateSellerApplicationDecision({ decision: 'rejected', reason: 'x'.repeat(501), confirmed: true }), /500 characters/)
+})
 
 test('Stage 6.4: return and chargeback operations validate the backend forms', () => {
   assert.equal(validateReturnDecisionForm({ decision: 'approve_refund', decisionNote: 'Approved after evidence review', sellerAtFault: true }), '')

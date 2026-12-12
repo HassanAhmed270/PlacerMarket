@@ -18,6 +18,10 @@ import AdminReviews from './AdminReviews.jsx'
 import AdminReturns from './AdminReturns.jsx'
 import AdminChargebacks from './AdminChargebacks.jsx'
 import AdminConsistency from './AdminConsistency.jsx'
+import AdminSellerApplications from './AdminSellerApplications.jsx'
+import AdminCatalogView from './AdminCatalogView.jsx'
+import ModerationWorkspace from './ModerationWorkspace.jsx'
+import { canAccess, navigationFor } from './lib/navigation.js'
 import './AdminWorkspace.css'
 
 function isAdminOrderAccessError(error) {
@@ -77,7 +81,8 @@ export default function AdminApp({ path }) {
         api.setAccessToken(session.accessToken)
         setCurrentAdminId(adminIdFromAccessToken(session.accessToken))
         setCurrentRole(session.role || null)
-        await api.getAdminOrders({ limit: 1 })
+        if (session.role === 'moderator') await api.getListingModerationQueue()
+        else await api.getAdminOrders({ limit: 1 })
         if (active) setSessionState('ready')
       } catch (error) {
         if (!active) return
@@ -117,7 +122,8 @@ export default function AdminApp({ path }) {
     setCurrentAdminId(adminIdFromAccessToken(token))
     setCurrentRole(role || null)
     try {
-      await api.getAdminOrders({ limit: 1 })
+      if (role === 'moderator') await api.getListingModerationQueue()
+      else await api.getAdminOrders({ limit: 1 })
       setSessionState('ready')
       setSessionMessage('')
       return { allowed: true }
@@ -179,8 +185,25 @@ export default function AdminApp({ path }) {
   const sellerPayoutId = sellerPayoutIdFromPath(path)
   const returnId = returnIdFromPath(path)
   const chargebackId = chargebackIdFromPath(path)
+  if (!canAccess(path, { role: currentRole })) {
+    const firstAllowedLink = navigationFor({ authenticated: true, role: currentRole }).adminGroups
+      .flatMap((group) => group.links)
+      .find((link) => canAccess(link.href, { role: currentRole }))
+    return <AdminLayout onLogout={signOut} role={currentRole} path={path}>
+      <section className="admin-access-denied">
+        <p className="admin-eyebrow">Admin area</p>
+        <h1>You don't have access to this page</h1>
+        <p>This page isn't available for your account role.</p>
+        {firstAllowedLink && <a className="admin-button" href={firstAllowedLink.href}>Open {firstAllowedLink.label}</a>}
+      </section>
+    </AdminLayout>
+  }
+
   let page
-  if (orderId) page = <AdminOrders orderId={orderId} />
+  if (path === '/admin/seller-applications') page = <AdminSellerApplications />
+  else if (path === '/admin/listing-review') page = <ModerationWorkspace embedded role={currentRole} />
+  else if (path === '/admin/catalog') page = <AdminCatalogView />
+  else if (orderId) page = <AdminOrders orderId={orderId} />
   else if (path === '/admin/refunds/request') page = <AdminRefundRequest />
   else if (refundId) page = <AdminRefundDecision refundId={refundId} />
   else if (path === '/admin/refunds') page = <AdminRefunds />
@@ -199,5 +222,5 @@ export default function AdminApp({ path }) {
   else if (path === '/admin/consistency') page = <AdminConsistency />
   else page = <AdminOrders />
 
-  return <AdminLayout onLogout={signOut} role={currentRole}>{page}</AdminLayout>
+  return <AdminLayout onLogout={signOut} role={currentRole} path={path}>{page}</AdminLayout>
 }

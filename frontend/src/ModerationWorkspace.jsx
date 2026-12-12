@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from './lib/api.js'
 import WorkspaceFrame, { ErrorMessage } from './WorkspaceFrame.jsx'
 import ReviewModerationQueue from './ReviewModerationQueue.jsx'
@@ -22,7 +22,7 @@ function ModeratorImage({ src }) {
   return objectUrl ? <img className="moderation-photo" src={objectUrl} alt="Processed seller photo" /> : <span>Photo processing or unavailable</span>
 }
 
-function ModerationWorkspace({ onSignOut }) {
+function ModerationWorkspace({ onSignOut, embedded = false, role }) {
   const [listings, setListings] = useState([])
   const [revisions, setRevisions] = useState([])
   const [attributeQueue, setAttributeQueue] = useState([])
@@ -31,21 +31,28 @@ function ModerationWorkspace({ onSignOut }) {
   const [attributeQueueError, setAttributeQueueError] = useState('')
   const [message, setMessage] = useState('')
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
     const [listingResult, revisionResult, attributeResult] = await Promise.allSettled([
-      api.getListingModerationQueue(), api.getListingRevisionQueue(), api.getManagedAttributeApprovalQueue(),
+      api.getListingModerationQueue(),
+      api.getListingRevisionQueue(),
+      ...(role === 'moderator' ? [] : [api.getManagedAttributeApprovalQueue()]),
     ])
     if (listingResult.status === 'rejected') throw listingResult.reason
     if (revisionResult.status === 'rejected') throw revisionResult.reason
     setListings(listingResult.value)
     setRevisions(revisionResult.value)
+    if (role === 'moderator') {
+      setAttributeQueue([])
+      setAttributeQueueError('')
+      return
+    }
     if (attributeResult.status === 'fulfilled') {
       setAttributeQueue(attributeResult.value)
       setAttributeQueueError('')
     } else {
       setAttributeQueueError(attributeResult.reason.payload?.error || attributeResult.reason.message)
     }
-  }
+  }, [role])
 
   useEffect(() => {
     let active = true
@@ -56,7 +63,7 @@ function ModerationWorkspace({ onSignOut }) {
       active = false
       window.clearTimeout(timer)
     }
-  }, [])
+  }, [refresh])
 
   async function run(action, done) {
     setError('')
@@ -71,7 +78,7 @@ function ModerationWorkspace({ onSignOut }) {
   }
 
   return (
-    <WorkspaceFrame onSignOut={onSignOut}>
+    <WorkspaceFrame onSignOut={onSignOut} as={embedded ? 'div' : 'main'}>
       <p className="eyebrow">Review desk</p>
       <h1>Moderation queue</h1>
       <ErrorMessage>{error}</ErrorMessage>
@@ -129,7 +136,7 @@ function ModerationWorkspace({ onSignOut }) {
         ))}
         {revisions.length === 0 && <p>No pending revisions.</p>}
       </section>
-      <section className="listing-panel">
+      {role !== 'moderator' && <section className="listing-panel">
         <h2>Custom attribute approval queue</h2>
         <p>Approved values become available in seller choices and catalog filters.</p>
         <ErrorMessage>{attributeQueueError}</ErrorMessage>
@@ -143,12 +150,12 @@ function ModerationWorkspace({ onSignOut }) {
           </article>
         ))}
         {attributeQueue.length === 0 && !attributeQueueError && <p>No custom values awaiting approval.</p>}
-      </section>
+      </section>}
       <ReviewModerationQueue canRestore={false} />
-      <section className="listing-panel">
+      {role !== 'moderator' && <section className="listing-panel">
         <h2>Disputes</h2>
         <AdminDisputes canResolve={false} />
-      </section>
+      </section>}
     </WorkspaceFrame>
   )
 }

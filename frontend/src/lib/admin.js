@@ -74,6 +74,14 @@ export function validateExceptionResolutionNote(note) {
     : 'Resolution note must be 3 to 500 characters.'
 }
 
+export function validateSellerApplicationDecision({ decision, reason = '', confirmed = false }) {
+  if (!['approved', 'rejected'].includes(decision)) return 'Choose whether to approve or reject this application.'
+  if (decision === 'rejected' && !reason.trim()) return 'A rejection reason is required.'
+  if (decision === 'rejected' && reason.trim().length > 500) return 'The rejection reason must be 500 characters or fewer.'
+  if (!confirmed) return 'Confirm this seller application decision before submitting.'
+  return ''
+}
+
 export function validateDisputeResolution({ amount, note }) {
   if (typeof amount !== 'string' || !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(amount.trim())) {
     return 'Enter 0 for full release or the full item price for a refund.'
