@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+
+const [accountSource, adminAppSource, listingSource] = await Promise.all([
+  readFile(new URL('../AccountWorkspace.jsx', import.meta.url), 'utf8'),
+  readFile(new URL('../AdminApp.jsx', import.meta.url), 'utf8'),
+  readFile(new URL('../ListingWorkspace.jsx', import.meta.url), 'utf8'),
+])
+
+test('FR-53: seller application review is routed to Admin, not the buyer account page', () => {
+  assert.match(adminAppSource, /path === '\/admin\/seller-applications'/)
+  assert.doesNotMatch(accountSource, /AdminSellerApplications|api\.getAdminApplications|api\.reviewSellerApplication|Seller applications queue/i)
+})
+
+test('FR-08: listing form submits pass through the single-flight guard', () => {
+  const submitHandler = listingSource.match(/function createAndSubmit\(event\) \{[\s\S]*?\n  \}/)?.[0]
+  assert.ok(submitHandler)
+  assert.match(listingSource, /<form id="create-listing"[^>]*onSubmit=\{createAndSubmit\}/)
+  assert.match(submitHandler, /return submitListingOnce\(\(\) => createListingOnce\(formElement\)\)/)
+})
+
+test('FR-74: front, back, and detail photo inputs are required', () => {
+  assert.match(listingSource, /\['front', 'Front \(required\)'\][\s\S]*\['back', 'Back \(required\)'\][\s\S]*\['other', 'Other \/ detail \(required\)'\]/)
+  assert.match(listingSource, /required={!slot\.startsWith\('optional'\)}/)
+})
