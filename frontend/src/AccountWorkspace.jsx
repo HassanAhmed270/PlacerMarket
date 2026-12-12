@@ -10,8 +10,7 @@ function AccountWorkspace({ onSignOut }) {
   const [setup, setSetup] = useState(null)
   const [backupCodes, setBackupCodes] = useState([])
   const [grant, setGrant] = useState('')
-  const [applications, setApplications] = useState([])
-  const [payouts, setPayouts] = useState([])
+  const [passwordGrant, setPasswordGrant] = useState('')
   const [busy, setBusy] = useState(false)
   const [me, setMe] = useState(null)
   const [cities, setCities] = useState([])
@@ -36,7 +35,7 @@ function AccountWorkspace({ onSignOut }) {
 
   useEffect(() => {
     const targetId = window.location.hash.slice(1)
-    if (targetId === 'your-city' || targetId === 'seller-application') {
+    if (['your-city', 'seller-application', 'password', 'authenticator-title', 'payout-title'].includes(targetId)) {
       document.getElementById(targetId)?.scrollIntoView()
     }
   }, [])
@@ -87,6 +86,7 @@ function AccountWorkspace({ onSignOut }) {
       setMe((current) => ({ ...current, ...result }))
       setCityChoice(result.cityId)
       setMessage('Your city has been updated.')
+      window.dispatchEvent(new Event('poshaak:auth-changed'))
     } catch (cause) {
       setCityError(cause.payload?.error || cause.message || 'We could not update your city.')
     } finally {
@@ -99,15 +99,6 @@ function AccountWorkspace({ onSignOut }) {
     setMeState('loading')
     setCitiesState('loading')
     setCityRetry((value) => value + 1)
-  }
-
-  async function loadAdminData() {
-    await perform(async () => {
-      const [nextApplications, nextPayouts] = await Promise.all([api.getAdminApplications(), api.getAdminPayouts()])
-      setApplications(nextApplications)
-      setPayouts(nextPayouts)
-      setMessage('Admin queues refreshed.')
-    })
   }
 
   async function requestGrant(event) {
@@ -136,10 +127,40 @@ function AccountWorkspace({ onSignOut }) {
     })
   }
 
+  async function authorizePasswordChange(event) {
+    event.preventDefault()
+    const code = new FormData(event.currentTarget).get('passwordStepUpCode')
+    await perform(async () => {
+      const result = await api.createStepUpGrant('password.change', code)
+      setPasswordGrant(result.grant)
+      setMessage('Password change authorized. Submit the new password before the grant expires.')
+    })
+  }
+
+  async function changePassword(event) {
+    event.preventDefault()
+    const formElement = event.currentTarget
+    const form = new FormData(event.currentTarget)
+    if (form.get('newPassword') !== form.get('confirmPassword')) {
+      setError('The new passwords do not match.')
+      return
+    }
+    await perform(async () => {
+      await api.updatePassword({
+        currentPassword: form.get('currentPassword'),
+        newPassword: form.get('newPassword'),
+        stepUpGrant: passwordGrant,
+      })
+      setPasswordGrant('')
+      formElement.reset()
+      setMessage('Password updated.')
+    })
+  }
+
   return (
     <main className="account-shell">
       <div className="account-title">
-        <div><p className="eyebrow">Secure account workspace</p><h1>Seller &amp; admin tools</h1></div>
+        <div><p className="eyebrow">Secure account workspace</p><h1>Your account</h1></div>
         <button className="text-button" type="button" onClick={onSignOut}>Close workspace</button>
       </div>
       {DEV_FAKES_BANNER && <p className="auth-mock-banner" role="status">Development only: DEV_FAKES is enabled. Provider actions may be simulated.</p>}
@@ -215,37 +236,22 @@ function AccountWorkspace({ onSignOut }) {
         </form>
       </section>
 
-      <section className="workspace-card admin-workspace" aria-labelledby="admin-title">
-        <p className="eyebrow">Admin console</p><h2 id="admin-title">Seller review &amp; payout controls</h2>
-        <button className="button button-secondary" disabled={busy} onClick={loadAdminData}>Load admin queues</button>
-        {applications.map((item) => <AdminApplication key={item.id} item={item} busy={busy} act={perform} onDone={loadAdminData} />)}
-        {payouts.map((item) => <AdminPayout key={item.sellerId} item={item} busy={busy} act={perform} onDone={loadAdminData} />)}
+      <section id="password" className="workspace-card" aria-labelledby="password-title">
+        <p className="eyebrow">Account security</p><h2 id="password-title">Change password</h2>
+        <p>Confirm with your authenticator before changing your password.</p>
+        {!passwordGrant && <form className="compact-form" onSubmit={authorizePasswordChange}>
+          <label>Authenticator code<input name="passwordStepUpCode" autoComplete="one-time-code" inputMode="numeric" pattern="\d{6}" required /></label>
+          <button className="button button-secondary" disabled={busy}>Authorize password change</button>
+        </form>}
+        <form className="compact-form" onSubmit={changePassword}>
+          <label>Current password<input name="currentPassword" type="password" autoComplete="current-password" minLength="12" maxLength="128" required /></label>
+          <label>New password<input name="newPassword" type="password" autoComplete="new-password" minLength="12" maxLength="128" required /></label>
+          <label>Confirm new password<input name="confirmPassword" type="password" autoComplete="new-password" minLength="12" maxLength="128" required /></label>
+          <button className="button button-primary" disabled={busy || !passwordGrant}>Change password</button>
+        </form>
       </section>
     </main>
   )
-}
-
-function AdminApplication({ item, busy, act, onDone }) {
-  const [note, setNote] = useState('')
-  return <article className="admin-row"><h3>Application {item.id}</h3><p>{item.full_name} · {item.city_name || 'No verified city'} · {item.phone}</p><p>{item.reason_for_selling}</p><p>{item.what_will_sell}</p><form onSubmit={(event) => { event.preventDefault(); const decision = event.nativeEvent.submitter?.value; act(async () => { await api.reviewSellerApplication(item.id, decision, decision === 'rejected' ? note : undefined); setNote(''); await onDone() }) }}>
-    <label>Review note<input value={note} onChange={(event) => setNote(event.target.value)} maxLength="500" /></label>
-    <div className="button-row"><button name="decision" value="approved" className="button button-primary" disabled={busy}>Approve</button><button name="decision" value="rejected" className="button button-secondary" disabled={busy}>Reject</button></div>
-  </form></article>
-}
-
-function AdminPayout({ item, busy, act, onDone }) {
-  const [note, setNote] = useState('')
-  return <article className="admin-row"><h3>{item.displayAlias || item.sellerId}</h3>
-    <p>{item.method || 'No method'} · ending {item.last4 || '—'} · changed recently: {item.changedRecently ? 'Yes' : 'No'} · ID verified: {item.idVerified ? 'Yes' : 'No'} · hold: {item.payoutHoldActive ? item.payoutHoldReason : 'none'}</p>
-    <form onSubmit={(event) => { event.preventDefault(); act(async () => { await api.verifySellerIdentity(item.sellerId, note); setNote(''); await onDone() }) }}>
-      <label>Manual identity check note<input value={note} onChange={(event) => setNote(event.target.value)} required maxLength="500" /></label>
-      <button className="button button-secondary" disabled={busy}>Mark identity verified</button>
-    </form>
-    <form onSubmit={(event) => { event.preventDefault(); act(async () => { if (item.payoutHoldActive) await api.clearPayoutHold(item.sellerId, note); else await api.setPayoutHold(item.sellerId, note); setNote(''); await onDone() }) }}>
-      <label>Hold reason / resolution note<input value={note} onChange={(event) => setNote(event.target.value)} required maxLength="500" /></label>
-      <button className="button button-secondary" disabled={busy}>{item.payoutHoldActive ? 'Clear payout hold' : 'Place payout hold'}</button>
-    </form>
-  </article>
 }
 
 export default AccountWorkspace
