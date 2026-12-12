@@ -2,22 +2,25 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api } from './lib/api.js'
 import WorkspaceFrame, { ErrorMessage } from './WorkspaceFrame.jsx'
 import { getSeoValidation } from './lib/seoValidation.js'
-import { canAccessSellerStudio, getSellerChecklist } from './lib/sellerAccess.js'
+import { canAccessSellerStudio } from './lib/sellerAccess.js'
 import { isSizeRequired, withSizeOption } from './lib/sizeFilters.js'
+import { createSingleFlight, formatSellerPrice, sellerStatusLabel } from './lib/sellerDashboard.js'
 
 const ModerationWorkspace = lazy(() => import('./ModerationWorkspace.jsx'))
+const BecomeSellerPage = lazy(() => import('./SellerDashboard.jsx').then((module) => ({ default: module.BecomeSellerPage })))
 
 const SLOT_LABELS = [
   ['front', 'Front (required)'], ['back', 'Back (required)'], ['other', 'Other / detail (required)'],
   ['optional_1', 'Optional photo 1'], ['optional_2', 'Optional photo 2'], ['optional_3', 'Optional photo 3'],
 ]
 
-function ProtectedWorkspace({ path, onSignOut }) {
-  const [state, setState] = useState('checking')
-  const [token, setToken] = useState('')
+function ProtectedWorkspace({ path, onSignOut, role }) {
+  const [state, setState] = useState(() => api.isAuthenticated() ? 'ready' : 'checking')
+  const [token, setToken] = useState(() => api.isAuthenticated() ? 'restored' : '')
 
   useEffect(() => {
     let active = true
+    if (api.isAuthenticated()) return () => { active = false }
     api.refresh().then((result) => {
       if (!active) return
       api.setAccessToken(result.accessToken)
@@ -37,7 +40,7 @@ function ProtectedWorkspace({ path, onSignOut }) {
   if (path === '/moderation') {
     return (
       <Suspense fallback={<WorkspaceFrame onSignOut={onSignOut}><p role="status">Loading moderation tools…</p></WorkspaceFrame>}>
-        <ModerationWorkspace onSignOut={onSignOut} />
+        <ModerationWorkspace onSignOut={onSignOut} role={role} />
       </Suspense>
     )
   }
@@ -46,21 +49,15 @@ function ProtectedWorkspace({ path, onSignOut }) {
 
 function SellerAccess({ onSignOut }) {
   const [me, setMe] = useState(null)
-  const [application, setApplication] = useState(null)
   const [state, setState] = useState('loading')
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
 
   useEffect(() => {
     let active = true
-    api.getMe().then(async (currentUser) => {
+    api.getMe().then((currentUser) => {
       if (!active) return
       setMe(currentUser)
-      if (!canAccessSellerStudio(currentUser.role)) {
-        const currentApplication = await api.getSellerApplication()
-        if (!active) return
-        setApplication(currentApplication)
-      }
       if (active) setState('ready')
     }).catch((cause) => {
       if (!active) return
@@ -83,30 +80,8 @@ function SellerAccess({ onSignOut }) {
     </section>
   </WorkspaceFrame>
   if (canAccessSellerStudio(me?.role)) return <SellerListings key={me.id} onSignOut={onSignOut} />
-  return <SellerOnboardingPanel me={me} application={application} onSignOut={onSignOut} />
-}
-
-function SellerOnboardingPanel({ me, application, onSignOut }) {
-  const [email, city, sellerApplication] = getSellerChecklist(me, application)
-  const applicationStatus = {
-    none: 'No seller application yet.',
-    pending: 'Your seller application is pending review.',
-    rejected: `Your seller application was rejected.${sellerApplication.reason ? ` ${sellerApplication.reason}` : ''}`,
-    approved: 'Your seller application is approved.',
-  }[sellerApplication.status]
-
-  return <WorkspaceFrame onSignOut={onSignOut}>
-    <section className="workspace-card" aria-labelledby="seller-onboarding-title">
-      <p className="eyebrow">Sell with us</p><h1 id="seller-onboarding-title">Become a seller</h1>
-      <p>Complete these steps to get started:</p>
-      <ol className="seller-onboarding-list">
-        <li><strong>Email verified</strong>{email.complete ? <span>Complete</span> : <p>Your email is not verified. <a href={email.href}>Verify email</a></p>}</li>
-        <li><strong>City selected</strong>{city.complete ? <span>{city.cityName || 'Complete'}</span> : <p><a href={city.href}>Select your city</a></p>}</li>
-        <li><strong>Seller application</strong><p>{applicationStatus}</p></li>
-      </ol>
-      <a className="button button-secondary" href={sellerApplication.href}>Open seller application</a>
-    </section>
-  </WorkspaceFrame>
+  if (me?.role === 'buyer') return <BecomeSellerPage user={me} />
+  return <WorkspaceFrame><h1>You don't have access to the seller studio</h1><a href="/sell">Sell with us</a></WorkspaceFrame>
 }
 
 function SellerListings({ onSignOut }) {
@@ -132,7 +107,9 @@ function SellerListings({ onSignOut }) {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [draftId, setDraftId] = useState('')
   const [uploadState, setUploadState] = useState('')
+  const [photoFiles, setPhotoFiles] = useState({})
   const [selectedListing, setSelectedListing] = useState('')
   const [seoPreview, setSeoPreview] = useState(null)
   const [seoChoice, setSeoChoice] = useState('recommended')
@@ -148,12 +125,62 @@ function SellerListings({ onSignOut }) {
   const seoPreviewRequest = useRef(0)
   const mainCategoryRequest = useRef(0)
   const subCategoryRequest = useRef(0)
+  const submitListingOnce = useRef(createSingleFlight()).current
+  const pendingDraft = useRef({ id: '' })
+  const photoInputs = useRef({})
+  const photoUrls = useRef(new Set())
+
+  useEffect(() => () => {
+    photoUrls.current.forEach((url) => URL.revokeObjectURL(url))
+    photoUrls.current.clear()
+  }, [])
+
+  function choosePhoto(slot, event) {
+    const previousUrl = photoFiles[slot]?.previewUrl
+    if (previousUrl) {
+      URL.revokeObjectURL(previousUrl)
+      photoUrls.current.delete(previousUrl)
+    }
+    const file = event.currentTarget.files?.[0]
+    if (!file) {
+      setPhotoFiles((current) => ({ ...current, [slot]: null }))
+      return
+    }
+    const previewUrl = URL.createObjectURL(file)
+    photoUrls.current.add(previewUrl)
+    setPhotoFiles((current) => ({ ...current, [slot]: { file, previewUrl } }))
+  }
+
+  function removePhoto(slot) {
+    const previewUrl = photoFiles[slot]?.previewUrl
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl)
+      photoUrls.current.delete(previewUrl)
+    }
+    if (photoInputs.current[slot]) photoInputs.current[slot].value = ''
+    setPhotoFiles((current) => ({ ...current, [slot]: null }))
+  }
 
   async function refresh() {
     const result = await api.getMyListings()
     setListings(result)
     const history = await Promise.all(result.filter((item) => item.published_at).map(async (item) => [item.id, await api.getListingRevisions(item.id)]))
     setRevisions(Object.fromEntries(history))
+  }
+
+  async function submitDraft(listingId) {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      await api.submitListing(listingId)
+      setMessage('Draft submitted to the moderation queue.')
+      await refresh()
+    } catch (cause) {
+      setError(cause.payload?.error || cause.message || 'The draft could not be submitted.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   useEffect(() => {
@@ -246,9 +273,13 @@ function SellerListings({ onSignOut }) {
     }
   }
 
-  async function createAndSubmit(event) {
+  function createAndSubmit(event) {
     event.preventDefault()
     const formElement = event.currentTarget
+    return submitListingOnce(() => createListingOnce(formElement))
+  }
+
+  async function createListingOnce(formElement) {
     const form = new FormData(formElement)
     const selectedSeoChoice = form.get('seoChoice') || 'recommended'
     const seoIssues = selectedSeoChoice === 'custom' ? getSeoValidation({
@@ -290,9 +321,11 @@ function SellerListings({ onSignOut }) {
     }, String(form.get('sizeOptionId') || ''))
     try {
       const listing = await api.createListing(input)
+      pendingDraft.current = { id: listing.id }
+      setDraftId(listing.id)
       setSeoPreview(listing.seo)
       for (const [slot, label] of SLOT_LABELS) {
-        const file = form.get(`photo:${slot}`)
+        const file = photoFiles[slot]?.file
         if (!(file instanceof File) || !file.size) continue
         setUploadState(`Uploading ${label}…`)
         await api.uploadListingImage(listing.id, slot, file)
@@ -306,6 +339,8 @@ function SellerListings({ onSignOut }) {
         await new Promise((resolve) => window.setTimeout(resolve, 1000))
       }
       await api.submitListing(listing.id)
+      pendingDraft.current = { id: '' }
+      setDraftId('')
       formElement.reset()
       setSelectedMainCategoryId('')
       setSelectedSubCategoryId('')
@@ -323,9 +358,21 @@ function SellerListings({ onSignOut }) {
       setSeoDescriptionValue('')
       setUploadState('')
       setMessage('Listing submitted to the moderation queue.')
+      photoUrls.current.forEach((url) => URL.revokeObjectURL(url))
+      photoUrls.current.clear()
+      setPhotoFiles({})
       await refresh()
     } catch (cause) {
       setError(cause.payload?.error || cause.message || 'The listing could not be submitted.')
+      if (pendingDraft.current.id) {
+        setMessage(`Draft ${pendingDraft.current.id} was saved. Check My listings before starting another listing; this form cannot resume an incomplete upload.`)
+        try {
+          await refresh()
+        } catch (refreshError) {
+          setError((current) => `${current} Listing refresh failed: ${refreshError.payload?.error || refreshError.message}`)
+          setMessage(`Draft ${pendingDraft.current.id} was saved, but the listing list could not be refreshed. Refresh My listings before starting another listing.`)
+        }
+      }
     } finally { setBusy(false); setUploadState('') }
   }
 
@@ -445,7 +492,11 @@ function SellerListings({ onSignOut }) {
         <p className="eyebrow">Seller studio</p><h1>Create a listing</h1>
         <p>Fill the required photo slots, wait for processing, then submit the listing for review.</p>
         <ErrorMessage>{error}</ErrorMessage>{message && <p role="status">{message}</p>}{uploadState && <p role="status">{uploadState}</p>}
-        <form className="listing-form" onSubmit={createAndSubmit} onChange={updateSeoValidation}>
+        <form id="create-listing" className="listing-form" onSubmit={createAndSubmit} onChange={updateSeoValidation}>
+          <fieldset className="listing-form-fields" disabled={Boolean(draftId)}>
+          <legend>Listing details, measurements, and photos</legend>
+          <section className="listing-form-section" aria-labelledby="listing-details-heading">
+          <h2 id="listing-details-heading">1. Listing details</h2>
           <label>Title<input name="title" required maxLength="150" /></label>
           <label>Main category
             <select name="mainCategoryId" value={selectedMainCategoryId} required disabled={categoriesState !== 'ready'} onChange={(event) => chooseMainCategory(event.target.value)}>
@@ -476,6 +527,9 @@ function SellerListings({ onSignOut }) {
           </label>
           <label>Price (PKR)<input type="number" name="askingPrice" min="0.01" step="0.01" required /></label>
           <label>Description<textarea name="description" rows="3" /></label>
+          </section>
+          <section className="listing-form-section" aria-labelledby="listing-size-heading">
+          <h2 id="listing-size-heading">2. Size and attributes</h2>
           {selectedSubCategoryId && sizeOptionsState === 'loading' && <p role="status">Loading size options…</p>}
           {selectedSubCategoryId && sizeOptionsState === 'error' && <>
             <p className="workspace-error" role="alert">We could not load size options. {sizeOptionsError}</p>
@@ -497,7 +551,7 @@ function SellerListings({ onSignOut }) {
             </label>
             {sizeSystem === 'kids' && <p className="form-hint">Use your child's age or chest size.</p>}
           </>}
-          {sizeOptionsState === 'ready' && sizeSystem !== 'none' && sizeOptions.length === 0 && <>
+          {sizeOptionsState === 'ready' && isSizeRequired(sizeSystem, selectedCondition) && sizeOptions.length === 0 && <>
             <p className="workspace-error" role="alert">No size options are available for this sub-category.</p>
             <button className="text-button" type="button" onClick={() => chooseSubCategory(selectedSubCategoryId)}>Retry size options</button>
           </>}
@@ -516,6 +570,9 @@ function SellerListings({ onSignOut }) {
           ))}
           <label>Embellishment detail<input name="embellishmentDetail" /></label>
           <label>Replica disclosure<textarea name="replicaDisclosure" rows="2" /></label>
+          </section>
+          <section className="listing-form-section" aria-labelledby="listing-seo-heading">
+          <h2 id="listing-seo-heading">3. Listing text</h2>
           <fieldset><legend>Search title and description</legend>
             <p>The recommendation is built from your seller details (condition, sub-category, color, fabric, brand, and seller city). You can use it or write your own text for moderation.</p>
             <button className="text-button" type="button" onClick={(event) => previewSeo(event.currentTarget.form)}>Preview recommendation</button>
@@ -528,9 +585,32 @@ function SellerListings({ onSignOut }) {
               {seoValidation.length > 0 && <ul className="seo-validation" role="alert">{seoValidation.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
             </>}
           </fieldset>
-          {fields.length > 0 && <fieldset><legend>Measurements</legend>{fields.map((field) => <label key={field.id}>{field.field_name}{field.required ? ' *' : ''}{field.unit ? ` (${field.unit})` : ''}<input name={`measurement:${field.id}`} type="number" min="0" step="0.01" required={field.required} /></label>)}</fieldset>}
-          <fieldset><legend>Photos</legend>{SLOT_LABELS.map(([slot, label]) => <label key={slot}>{label}<input name={`photo:${slot}`} type="file" accept="image/jpeg,image/png" required={!slot.startsWith('optional')} /></label>)}</fieldset>
-          <button className="button button-primary" disabled={busy || categoriesState !== 'ready' || subCategoriesState !== 'ready' || !selectedSubCategoryId || sizeOptionsState !== 'ready' || (sizeSystem !== 'none' && sizeOptions.length === 0)}>{busy ? 'Working…' : 'Create and submit'}</button>
+          </section>
+          {fields.length > 0 && <fieldset className="listing-form-measurements"><legend>4. Measurements</legend>{fields.map((field) => <label key={field.id}>{field.field_name}{field.required ? ' *' : ''}{field.unit ? ` (${field.unit})` : ''}<input name={`measurement:${field.id}`} type="number" min="0" step="0.01" required={field.required} /></label>)}</fieldset>}
+          <fieldset className="listing-photo-fieldset"><legend>5. Photos</legend>
+            <p className="form-hint">Add clear photos. Front, back, and one detail photo are required; the remaining slots are optional.</p>
+            <div className="listing-photo-grid">{SLOT_LABELS.map(([slot, label]) => {
+              const photo = photoFiles[slot]
+              return <article className={`listing-photo-tile${photo ? ' has-preview' : ''}`} key={slot}>
+                <label htmlFor={`listing-photo-${slot}`}>
+                  <span>{label}</span>
+                  <input
+                    ref={(element) => { photoInputs.current[slot] = element }}
+                    id={`listing-photo-${slot}`}
+                    name={`photo:${slot}`}
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    required={!slot.startsWith('optional')}
+                    onChange={(event) => choosePhoto(slot, event)}
+                  />
+                </label>
+                {photo && <img src={photo.previewUrl} alt={`${label} preview`} />}
+                {photo && <button className="text-button" type="button" onClick={() => removePhoto(slot)}>Remove photo</button>}
+              </article>
+            })}</div>
+          </fieldset>
+          </fieldset>
+          <button className="button button-primary" disabled={busy || Boolean(draftId) || categoriesState !== 'ready' || subCategoriesState !== 'ready' || !selectedSubCategoryId || sizeOptionsState !== 'ready' || (isSizeRequired(sizeSystem, selectedCondition) && sizeOptions.length === 0)}>{busy ? 'Working…' : draftId ? 'Draft saved — check My listings' : 'Create and submit'}</button>
         </form>
       </section>
 
@@ -538,8 +618,16 @@ function SellerListings({ onSignOut }) {
         <button className="text-button" type="button" onClick={() => refresh().catch((cause) => setError(cause.message))}>Refresh</button>
         {listings.length === 0 ? <p>No listings yet.</p> : <ul className="workspace-list">{listings.map((item) => {
           const pending = (revisions[item.id] || []).find((revision) => revision.status === 'pending_review')
-          return <li key={item.id}><strong>{item.title}</strong><span>{item.status} · PKR {item.asking_price}</span>
-            <span>{item.photos?.map((photo) => `${photo.slot || 'photo'}: ${photo.processingState}`).join(' · ')}</span>
+          return <li key={item.id} className="seller-listing-row">
+            <strong>{item.title}</strong>
+            <span className={`seller-status seller-status-${item.status}`}>{sellerStatusLabel(item.status)}</span>
+            <span>{formatSellerPrice(item.asking_price)}</span>
+            <span className="seller-photo-checklist">{['front', 'back', 'other'].map((slot) => {
+              const photo = item.photos?.find((current) => current.slot === slot)
+              const ready = photo?.processingState === 'ready'
+              const label = slot === 'other' ? 'Detail' : slot[0].toUpperCase() + slot.slice(1)
+              return <span key={slot}>{label}: {ready ? 'Ready' : photo?.processingState || 'Missing'}</span>
+            })}</span>
             {item.published_at && <button className="text-button" type="button" onClick={() => {
               setSelectedListing(item.id)
               setRevisionSeoChoice(item.seo_choice || 'recommended')
@@ -547,6 +635,8 @@ function SellerListings({ onSignOut }) {
               setRevisionSeoDescriptionValue(item.seo_description || '')
               setRevisionSeoIssues([])
             }}>Edit published content</button>}
+            {item.status === 'draft' && <button className="text-button" type="button" disabled={busy} onClick={() => submitDraft(item.id)}>Submit for review</button>}
+            {item.published_at && <a className="text-button" href={`/listing/${encodeURIComponent(item.canonicalKey || item.id)}`}>View live</a>}
             {pending && <button className="text-button" type="button" disabled={busy} onClick={() => withdraw(pending.id)}>Withdraw pending revision</button>}
           </li>
         })}</ul>}
