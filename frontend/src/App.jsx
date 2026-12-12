@@ -4,6 +4,7 @@ import HomePage from './HomePage.jsx'
 import AuthScreen from './AuthScreen.jsx'
 import { api } from './lib/api.js'
 import { getBuyDestination } from './lib/browse.js'
+import { canAccess } from './lib/navigation.js'
 import './App.css'
 
 const SearchPage = lazy(() => import('./SearchPage.jsx'))
@@ -20,6 +21,10 @@ const SellerOrdersPage = lazy(() => import('./SellerOrdersPage.jsx'))
 const SellerOrderPage = lazy(() => import('./SellerOrderPage.jsx'))
 const PaymentReturnPage = lazy(() => import('./PaymentReturnPage.jsx'))
 const AdminApp = lazy(() => import('./AdminApp.jsx'))
+const SellerDashboard = lazy(() => import('./SellerDashboard.jsx'))
+const SellerAreaShell = lazy(() => import('./SellerDashboard.jsx').then((module) => ({ default: module.SellerAreaShell })))
+const SellEntry = lazy(() => import('./SellerDashboard.jsx').then((module) => ({ default: module.SellEntry })))
+const BecomeSellerPage = lazy(() => import('./SellerDashboard.jsx').then((module) => ({ default: module.BecomeSellerPage })))
 
 const authRoutes = new Set(['/login', '/register', '/forgot-password', '/reset-password', '/verify-email', '/account'])
 const staticPageRoutes = new Set(['/about', '/how-it-works', '/terms', '/privacy', '/help', '/contact'])
@@ -54,12 +59,86 @@ function CheckoutSoonPage() {
 
 function App() {
   const [path, setPath] = useState(window.location.pathname)
+  const [user, setUser] = useState(null)
+  const [sessionState, setSessionState] = useState('loading')
+  const [sessionError, setSessionError] = useState('')
+  const [signOutError, setSignOutError] = useState('')
+  const [sessionRetry, setSessionRetry] = useState(0)
 
   useEffect(() => {
     const onPopState = () => setPath(window.location.pathname)
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
+
+  useEffect(() => {
+    let active = true
+    async function syncUser() {
+      if (!api.isAuthenticated()) {
+        setUser(null)
+        setSessionState('ready')
+        return
+      }
+      try {
+        const currentUser = await api.getMe()
+        if (!active) return
+        setUser(currentUser)
+        setSessionError('')
+        setSessionState('ready')
+      } catch (cause) {
+        if (!active) return
+        if (cause.status === 401 || cause.status === 403) {
+          api.clearAccessToken()
+          setUser(null)
+          setSessionState('ready')
+        } else {
+          setSessionError(cause.payload?.error || cause.message || 'We could not load your account.')
+          setSessionState('error')
+        }
+      }
+    }
+    window.addEventListener('poshaak:auth-changed', syncUser)
+    return () => {
+      active = false
+      window.removeEventListener('poshaak:auth-changed', syncUser)
+    }
+  }, [])
+
+  useEffect(() => {
+    const currentPath = window.location.pathname
+    if (currentPath === '/admin' || currentPath.startsWith('/admin/')) return undefined
+    let active = true
+    api.refresh().then(async (session) => {
+      api.setAccessToken(session.accessToken)
+      const currentUser = await api.getMe()
+      if (!active) return
+      setUser(currentUser)
+      setSessionError('')
+      setSessionState('ready')
+    }).catch((cause) => {
+      if (!active) return
+      if (cause.status === 401 || cause.status === 403) {
+        api.clearAccessToken()
+        setUser(null)
+        setSessionState('ready')
+      } else {
+        setSessionError(cause.payload?.error || cause.message || 'We could not restore your session.')
+        setSessionState('error')
+      }
+    })
+    return () => { active = false }
+  }, [sessionRetry])
+
+  async function signOut() {
+    setSignOutError('')
+    try {
+      await api.logout()
+    } catch (cause) {
+      setSignOutError(cause.payload?.error || cause.message || 'Server sign-out could not be confirmed.')
+    }
+    api.clearAccessToken()
+    setUser(null)
+  }
 
   if (path === '/admin' || path.startsWith('/admin/')) {
     return (
@@ -69,8 +148,29 @@ function App() {
     )
   }
 
+  if (sessionState === 'loading') {
+    return <main className="route-loading" role="status">Restoring your account session…</main>
+  }
+  if (sessionState === 'error') {
+    return <main className="route-loading">
+      <p role="alert">{sessionError}</p>
+      <button className="text-button" type="button" onClick={() => { setSessionState('loading'); setSessionRetry((value) => value + 1) }}>Retry</button>
+    </main>
+  }
+
   let page
-  if (authRoutes.has(path)) {
+  if (!canAccess(path, user)) {
+    const signedOut = !user
+    const destination = path.startsWith('/seller') ? '/sell' : '/'
+    page = <main className="unavailable-page">
+      <p className="eyebrow">Account access</p>
+      <h1>{signedOut ? 'Sign in to continue' : "You don't have access to this page"}</h1>
+      <p>{signedOut ? 'Sign in to open this account area.' : 'This area is not available for your account role.'}</p>
+      {signedOut
+        ? <a className="button button-primary" href={`/login?${new URLSearchParams({ returnTo: path })}`}>Sign in</a>
+        : <a className="button button-secondary" href={destination}>{destination === '/sell' ? 'Sell with us' : 'Return home'}</a>}
+    </main>
+  } else if (authRoutes.has(path)) {
     page = <AuthScreen />
   } else if (path === '/') {
     const paymentReturn = new URLSearchParams(window.location.search).get('paymentReturn')
@@ -92,31 +192,39 @@ function App() {
   } else if (path === '/orders') {
     page = <MyOrdersPage />
   } else if (path === '/seller/orders') {
-    page = <SellerOrdersPage />
+    page = <SellerAreaShell user={user} path={path}><SellerOrdersPage /></SellerAreaShell>
   } else if (/^\/seller\/orders\/[^/]+$/.test(path)) {
-    page = <SellerOrderPage orderId={decodeURIComponent(path.slice('/seller/orders/'.length))} />
+    page = <SellerAreaShell user={user} path={path}><SellerOrderPage orderId={decodeURIComponent(path.slice('/seller/orders/'.length))} /></SellerAreaShell>
   } else if (/^\/orders\/[^/]+\/payment-return$/.test(path)) {
     page = <PaymentReturnPage orderId={decodeURIComponent(path.split('/')[2])} />
   } else if (/^\/orders\/[^/]+\/report-problem$/.test(path)) {
     page = <DisputePage orderId={decodeURIComponent(path.split('/')[2])} />
   } else if (/^\/orders\/[^/]+$/.test(path)) {
     page = <OrderPage orderId={decodeURIComponent(path.slice('/orders/'.length))} />
-  } else if (path === '/seller/listings' || path === '/moderation') {
+  } else if (path === '/seller/listings') {
+    const workspace = <ProtectedWorkspace path={path} onSignOut={signOut} />
+    page = user?.role === 'seller' || user?.role === 'admin'
+      ? <SellerAreaShell user={user} path={path}>{workspace}</SellerAreaShell>
+      : workspace
+  } else if (path === '/moderation') {
     page = (
       <ProtectedWorkspace
         path={path}
+        role={user?.role}
         onSignOut={async () => {
           const { api } = await import('./lib/api.js')
-          try {
-            await api.logout()
-          } catch {
-            // Expired sessions are cleared locally too.
-          }
+          await api.logout()
           api.clearAccessToken()
           window.location.assign('/login')
         }}
       />
     )
+  } else if (path === '/sell') {
+    page = <SellEntry user={user} />
+  } else if (path === '/sell/become-a-seller') {
+    page = <BecomeSellerPage user={user} />
+  } else if (path === '/seller') {
+    page = <SellerAreaShell user={user} path={path}><SellerDashboard user={user} /></SellerAreaShell>
   } else {
     const categoryCity = /^\/category\/([^/]+)\/city\/([^/]+)$/.exec(path)
     const categorySub = /^\/category\/([^/]+)\/([^/]+)$/.exec(path)
@@ -130,7 +238,7 @@ function App() {
   }
 
   return (
-    <SiteLayout>
+    <SiteLayout user={user} onSignOut={signOut} signOutError={signOutError}>
       <Suspense fallback={<main className="route-loading" role="status">Loading page…</main>}>
         {page}
       </Suspense>

@@ -128,10 +128,11 @@ function AuthScreen() {
   function acceptAccessToken(token) {
     api.setAccessToken(token)
     setAccessToken(token)
+    window.dispatchEvent(new Event('poshaak:auth-changed'))
     const destination = getLoginReturnTo(window.location.search)
     window.history.replaceState({}, '', destination)
     if (destination === '/account') setPath('/account')
-    else window.dispatchEvent(new PopStateEvent('popstate'))
+    window.dispatchEvent(new PopStateEvent('popstate'))
   }
 
   if (accessToken) {
@@ -141,6 +142,7 @@ function AuthScreen() {
         <AccountWorkspace onSignOut={() => {
           api.clearAccessToken()
           setAccessToken('')
+          window.dispatchEvent(new Event('poshaak:auth-changed'))
           navigate('/login')
         }} />
       </Suspense>

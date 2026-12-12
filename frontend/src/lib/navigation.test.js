@@ -1,0 +1,45 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { canAccess, navigationFor } from './navigation.js'
+
+test('FR-05a: navigation exposes only role-appropriate links for each account type', () => {
+  const guests = navigationFor()
+  assert.deepEqual(guests.headerLinks.map((item) => item.label), ['Explore', 'About', 'Sell with us', 'Sign in'])
+  assert.deepEqual(guests.profileMenu, [])
+
+  const buyer = navigationFor({ authenticated: true, role: 'buyer' })
+  assert.ok(buyer.headerLinks.some((item) => item.href === '/favorites'))
+  assert.ok(!buyer.profileMenu.some((item) => item.href?.startsWith('/admin')))
+
+  const seller = navigationFor({ authenticated: true, role: 'seller' })
+  assert.ok(seller.headerLinks.some((item) => item.href === '/seller'))
+  assert.ok(!seller.headerLinks.some((item) => item.href === '/sell'))
+
+  const moderator = navigationFor({ authenticated: true, role: 'moderator' })
+  assert.deepEqual(moderator.adminGroups.flatMap((group) => group.links).map((item) => item.href), ['/admin/listing-review', '/account', '/account#password', '/account#authenticator-title'])
+  assert.equal(moderator.profileMenu.find((item) => item.label === 'Moderation')?.href, '/admin/listing-review')
+
+  const admin = navigationFor({ authenticated: true, role: 'admin' })
+  assert.ok(admin.adminGroups.flatMap((group) => group.links).some((item) => item.href === '/admin/seller-applications'))
+  assert.ok(!navigationFor({ authenticated: true, role: 'unknown' }).profileMenu.some((item) => item.href?.startsWith('/admin')))
+})
+
+test('FR-05a: explicit staff permissions restrict navigation and direct routes', () => {
+  const user = { role: 'admin', permissions: ['listing.review'] }
+  const links = navigationFor({ authenticated: true, ...user }).adminGroups.flatMap((group) => group.links)
+  assert.deepEqual(links.map((item) => item.href), ['/admin/listing-review', '/account', '/account#password', '/account#authenticator-title'])
+  assert.equal(canAccess('/admin/listing-review', user), true)
+  assert.equal(canAccess('/admin/seller-applications', user), false)
+  assert.equal(canAccess('/admin/orders', user), false)
+})
+
+test('FR-05a: direct routes deny guests, buyers, and moderators from unsupported admin pages', () => {
+  assert.equal(canAccess('/account', null), false)
+  assert.equal(canAccess('/admin/orders', { role: 'buyer' }), false)
+  assert.equal(canAccess('/admin/seller-applications', { role: 'moderator' }), false)
+  assert.equal(canAccess('/admin/listing-review', { role: 'moderator' }), true)
+  assert.equal(canAccess('/orders', { role: 'moderator' }), false)
+  assert.equal(canAccess('/moderation', { role: 'admin', permissions: [] }), false)
+  assert.equal(canAccess('/seller/listings', { role: 'buyer' }), true)
+  assert.equal(canAccess('/seller', { role: 'buyer' }), false)
+})

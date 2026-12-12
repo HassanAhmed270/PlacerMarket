@@ -1,4 +1,48 @@
-function SiteHeader() {
+import { useEffect, useRef, useState } from 'react'
+import { navigationFor } from './lib/navigation.js'
+
+function SiteHeader({ user, onSignOut, signOutError }) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef(null)
+  const nav = navigationFor({ authenticated: Boolean(user), role: user?.role, permissions: user?.permissions })
+  const firstName = user?.fullName?.trim().split(/\s+/)[0] || 'Account'
+  const profileItems = nav.profileMenu
+
+  useEffect(() => {
+    if (!menuOpen) return undefined
+    function closeOutside(event) {
+      if (!menuRef.current?.contains(event.target)) setMenuOpen(false)
+    }
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') {
+        setMenuOpen(false)
+        menuRef.current?.querySelector('button')?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [menuOpen])
+
+  function handleMenuKeyDown(event) {
+    const items = [...menuRef.current.querySelectorAll('[role="menuitem"]')]
+    const index = items.indexOf(document.activeElement)
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const direction = event.key === 'ArrowDown' ? 1 : -1
+      items[(index + direction + items.length) % items.length]?.focus()
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      items[0]?.focus()
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      items[items.length - 1]?.focus()
+    }
+  }
+
   return (
     <header className="site-header">
       <a className="wordmark" href="/" aria-label="Poshaak home">
@@ -11,48 +55,53 @@ function SiteHeader() {
         <button type="submit" aria-label="Search">Search</button>
       </form>
       <nav className="main-nav" aria-label="Main navigation">
-        <a href="/#categories">Explore</a>
-        <a href="/about">About</a>
-        <a href="/favorites">Favorites</a>
-        <a href="/orders">My orders</a>
-        <a href="/seller/orders">My sales</a>
-        <a href="/inbox">Inbox</a>
-        <a href="/notifications">Notifications</a>
-        <a className="nav-sell" href="/seller/listings">Sell with us</a>
-        <a href="/login">Sign in</a>
+        {nav.headerLinks.map((item) => <a key={item.href} className={item.href === '/sell' ? 'nav-sell' : undefined} href={item.href}>{item.label}</a>)}
+        {user && <div className="profile-menu" ref={menuRef}>
+          <button
+            className="profile-menu-trigger"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                setMenuOpen(true)
+                window.setTimeout(() => menuRef.current?.querySelector('[role="menuitem"]')?.focus(), 0)
+              }
+            }}
+          >{firstName}</button>
+          {menuOpen && <div className="profile-menu-items" role="menu" onKeyDown={handleMenuKeyDown}>
+            {profileItems.map((item) => item.action === 'signout'
+              ? <button key={item.action} type="button" role="menuitem" onClick={() => { setMenuOpen(false); onSignOut() }}>{item.label}</button>
+              : <a key={item.href} href={item.href} role="menuitem" onClick={() => setMenuOpen(false)}>{item.label}</a>)}
+          </div>}
+        </div>}
       </nav>
+      {signOutError && <p className="site-auth-error" role="alert">{signOutError}</p>}
     </header>
   )
 }
 
-function SiteFooter() {
+function SiteFooter({ user }) {
+  const nav = navigationFor({ authenticated: Boolean(user), role: user?.role, permissions: user?.permissions })
   return (
     <footer className="site-footer">
       <a className="wordmark footer-wordmark" href="/" aria-label="Poshaak home">Poshaak</a>
       <nav className="footer-nav" aria-label="Footer navigation">
-        <a href="/#categories">Explore</a>
-        <a href="/about">About</a>
-        <a href="/how-it-works">How it works</a>
-        <a href="/terms">Terms</a>
-        <a href="/privacy">Privacy</a>
-        <a href="/help">Help</a>
-        <a href="/contact">Contact</a>
-        <a href="/orders">My orders</a>
-        <a href="/seller/orders">My sales</a>
-        <a href="/seller/listings">Sell with us</a>
-        <a href="/login">Sign in</a>
+        {nav.footerLinks.map((item) => <a key={item.href} href={item.href}>{item.label}</a>)}
       </nav>
       <span>Poshaak marketplace</span>
     </footer>
   )
 }
 
-export function SiteLayout({ children }) {
+export function SiteLayout({ children, user, onSignOut, signOutError }) {
   return (
     <div className="site-shell">
-      <SiteHeader />
+      <SiteHeader user={user} onSignOut={onSignOut} signOutError={signOutError} />
       {children}
-      <SiteFooter />
+      <SiteFooter user={user} />
     </div>
   )
 }

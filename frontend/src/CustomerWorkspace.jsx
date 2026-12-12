@@ -6,11 +6,12 @@ import { POLL_INTERVALS, schedulePolling } from './lib/polling.js'
 import { formatPakistanDateTime } from './lib/pakistanTime.js'
 
 function ProtectedCustomerWorkspace({ path, conversationId = '' }) {
-  const [state, setState] = useState('checking')
+  const [state, setState] = useState(() => api.isAuthenticated() ? 'ready' : 'checking')
   const [error, setError] = useState('')
 
   useEffect(() => {
     let active = true
+    if (api.isAuthenticated()) return () => { active = false }
     api.refresh().then((result) => {
       if (!active) return
       api.setAccessToken(result.accessToken)
