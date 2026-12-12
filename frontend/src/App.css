@@ -92,6 +92,17 @@
   gap: clamp(12px, 1.7vw, 24px);
 }
 
+.profile-menu { position: relative; }
+.profile-menu-trigger { min-height: 40px; padding: 8px 12px; border: 1px solid var(--cream-200); border-radius: 999px; background: var(--color-cream-card); color: var(--green-950); font: inherit; font-weight: 700; cursor: pointer; }
+.profile-menu-items { position: absolute; z-index: 20; top: calc(100% + 8px); right: 0; display: grid; min-width: 190px; padding: 6px; border: 1px solid var(--cream-200); background: var(--color-cream-card); box-shadow: 0 8px 24px rgb(23 61 53 / 16%); }
+.profile-menu-items a,
+.profile-menu-items button { display: block; width: 100%; padding: 10px 12px; border: 0; background: transparent; color: var(--green-950); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.profile-menu-items a:hover,
+.profile-menu-items button:hover { background: var(--cream-100); }
+.profile-menu-trigger:focus-visible,
+.profile-menu-items :focus-visible { outline: 3px solid rgb(181 138 72 / 55%); outline-offset: 2px; }
+.site-auth-error { width: 100%; margin: 0; color: #9d2e24; font-size: 13px; }
+
 .main-nav a {
   color: var(--green-950);
   font-size: 14px;
@@ -421,8 +432,49 @@ a:focus-visible {
 .listing-form textarea { resize: vertical; }
 .listing-form fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .8rem; border: 1px solid #bac8bf; border-radius: .65rem; padding: 1rem; }
 .listing-form fieldset legend { font-weight: 700; padding: 0 .4rem; }
+.listing-form-fields { grid-column: 1 / -1; width: 100%; margin: 0; }
+.listing-form-fields:disabled { opacity: .78; }
+.listing-form-section { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; padding: 1rem; border: 1px solid #bac8bf; border-radius: .65rem; background: rgb(255 255 255 / 55%); }
+.listing-form-section h2 { grid-column: 1 / -1; margin: 0; color: var(--green-950); font: 400 1.35rem/1.2 var(--font-display); }
+.listing-form-section > p,
+.listing-form-section > fieldset { grid-column: 1 / -1; }
+.listing-form-measurements,
+.listing-photo-fieldset { grid-column: 1 / -1; }
+.listing-photo-fieldset > .form-hint { grid-column: 1 / -1; margin: 0; }
+.listing-photo-grid { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .8rem; }
+.listing-photo-tile { min-width: 0; display: grid; align-content: start; gap: .6rem; padding: .8rem; border: 1px dashed #9aaea3; border-radius: .65rem; background: var(--color-white); }
+.listing-photo-tile label { min-width: 0; }
+.listing-photo-tile input[type="file"] { min-height: auto; padding: .45rem; font-size: .82rem; }
+.listing-photo-tile img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: .4rem; }
+.listing-photo-tile .text-button { justify-self: start; }
 .workspace-list { list-style: none; padding: 0; display: grid; gap: .8rem; }
 .workspace-list li, .moderation-card { display: grid; gap: .7rem; border: 1px solid rgba(32, 61, 52, .16); border-radius: .8rem; padding: 1rem; }
+.seller-area-shell { display: grid; grid-template-columns: minmax(190px, 230px) minmax(0, 1fr); gap: 28px; width: min(1180px, calc(100% - 48px)); margin: 24px auto 64px; }
+.seller-area-sidebar { align-self: start; padding: 18px; border: 1px solid var(--cream-200); background: var(--color-cream-card); }
+.seller-area-sidebar nav { display: grid; gap: 4px; }
+.seller-area-sidebar a { padding: 10px 12px; border-radius: 3px; color: var(--green-950); font-weight: 700; text-decoration: none; }
+.seller-area-sidebar a[aria-current="page"] { background: var(--cream-100); }
+.seller-area-content { min-width: 0; }
+.seller-dashboard { padding: clamp(18px, 3vw, 30px); border: 1px solid var(--cream-200); background: var(--color-cream-card); }
+.seller-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; margin: 20px 0; }
+.seller-summary-grid article { display: grid; gap: 4px; padding: 15px; border: 1px solid var(--cream-200); }
+.seller-summary-grid strong { color: var(--green-900); font-size: 24px; }
+.seller-dashboard-list { display: grid; gap: 12px; margin-top: 28px; }
+.seller-dashboard-listing { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 14px; border: 1px solid var(--cream-200); }
+.seller-dashboard-listing h3,
+.seller-dashboard-listing p { margin: 0; }
+.seller-status { display: inline-flex; width: fit-content; padding: 4px 8px; border-radius: 999px; background: var(--cream-100); color: var(--green-950); font-size: 12px; font-weight: 700; }
+.seller-status-pending_review { background: #fff3d4; color: #704e00; }
+.seller-status-published,
+.seller-status-live { background: #e4f2e8; color: #205a37; }
+.seller-status-sold { background: #e8edf0; color: #40515d; }
+.seller-status-rejected,
+.seller-status-unpublished { background: #fff0ec; color: #8b2f24; }
+.seller-photo-checklist { display: flex; flex-wrap: wrap; gap: 5px 12px; color: var(--muted); font-size: 12px; }
+.seller-listing-row { align-items: flex-start; }
+.sell-entry,
+.seller-onboarding-page { width: min(760px, calc(100% - 36px)); margin: 40px auto 64px; padding: clamp(20px, 4vw, 36px); border: 1px solid var(--cream-200); background: var(--color-cream-card); }
+.seller-onboarding-list { display: grid; gap: 14px; padding-left: 22px; }
 .moderation-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .8rem; }
 .moderation-photos > div { display: grid; align-content: start; gap: .5rem; }
 .moderation-photo { display: block; width: 100%; max-height: 240px; object-fit: contain; background: #f3f0e8; border-radius: .5rem; }
@@ -773,6 +825,12 @@ a:focus-visible {
   .seller-note {
     width: calc(100% - 36px);
   }
+
+  .seller-area-shell { grid-template-columns: minmax(0, 1fr); gap: 14px; width: calc(100% - 28px); margin: 18px auto 42px; }
+  .seller-area-sidebar { padding: 12px; }
+  .seller-area-sidebar nav { display: flex; flex-wrap: wrap; gap: 3px; }
+  .seller-area-sidebar a { padding: 9px; font-size: 13px; }
+  .seller-area-content .account-shell { width: 100%; }
 
   .site-header {
     min-height: 72px;
