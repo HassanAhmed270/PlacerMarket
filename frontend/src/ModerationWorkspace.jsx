@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './lib/api.js'
 import WorkspaceFrame, { ErrorMessage } from './WorkspaceFrame.jsx'
 import ReviewModerationQueue from './ReviewModerationQueue.jsx'
 import AdminDisputes from './AdminDisputes.jsx'
+import { loadModerationQueues } from './lib/moderationQueues.js'
+
+const EMPTY_QUEUE = { items: [], error: '', unavailable: false, loading: true }
 
 function ModeratorImage({ src }) {
   const [objectUrl, setObjectUrl] = useState('')
@@ -23,35 +26,37 @@ function ModeratorImage({ src }) {
 }
 
 function ModerationWorkspace({ onSignOut, embedded = false, role }) {
-  const [listings, setListings] = useState([])
-  const [revisions, setRevisions] = useState([])
-  const [attributeQueue, setAttributeQueue] = useState([])
+  const [listingQueue, setListingQueue] = useState({ ...EMPTY_QUEUE })
+  const [revisionQueue, setRevisionQueue] = useState({ ...EMPTY_QUEUE })
+  const [attributeQueue, setAttributeQueue] = useState({ ...EMPTY_QUEUE })
   const [reasons, setReasons] = useState({})
   const [error, setError] = useState('')
-  const [attributeQueueError, setAttributeQueueError] = useState('')
   const [message, setMessage] = useState('')
+  const revisionsUnavailable = useRef(false)
 
-  const refresh = useCallback(async () => {
-    const [listingResult, revisionResult, attributeResult] = await Promise.allSettled([
-      api.getListingModerationQueue(),
-      api.getListingRevisionQueue(),
-      ...(role === 'moderator' ? [] : [api.getManagedAttributeApprovalQueue()]),
-    ])
-    if (listingResult.status === 'rejected') throw listingResult.reason
-    if (revisionResult.status === 'rejected') throw revisionResult.reason
-    setListings(listingResult.value)
-    setRevisions(revisionResult.value)
-    if (role === 'moderator') {
-      setAttributeQueue([])
-      setAttributeQueueError('')
-      return
+  const refresh = useCallback(async (queues = ['listings', 'revisions', ...(role === 'moderator' ? [] : ['attributes'])]) => {
+    const requested = new Set(queues)
+    if (requested.has('listings')) setListingQueue((current) => ({ ...current, loading: true, error: '' }))
+    if (requested.has('revisions') && !revisionsUnavailable.current) {
+      setRevisionQueue((current) => ({ ...current, loading: true, error: '' }))
     }
-    if (attributeResult.status === 'fulfilled') {
-      setAttributeQueue(attributeResult.value)
-      setAttributeQueueError('')
-    } else {
-      setAttributeQueueError(attributeResult.reason.payload?.error || attributeResult.reason.message)
+    if (requested.has('attributes') && role !== 'moderator') {
+      setAttributeQueue((current) => ({ ...current, loading: true, error: '' }))
     }
+
+    const result = await loadModerationQueues({
+      getListings: api.getListingModerationQueue,
+      getRevisions: api.getListingRevisionQueue,
+      getAttributes: role === 'moderator' ? undefined : api.getManagedAttributeApprovalQueue,
+      queues,
+      revisionsUnavailable: revisionsUnavailable.current,
+    })
+    if (result.listings) setListingQueue({ ...result.listings, loading: false })
+    if (result.revisions) {
+      if (result.revisions.unavailable) revisionsUnavailable.current = true
+      setRevisionQueue({ ...result.revisions, loading: false })
+    }
+    if (result.attributes) setAttributeQueue({ ...result.attributes, loading: false })
   }, [role])
 
   useEffect(() => {
@@ -86,10 +91,21 @@ function ModerationWorkspace({ onSignOut, embedded = false, role }) {
       <button className="text-button" type="button" onClick={() => refresh().catch((cause) => setError(cause.message))}>Refresh queues</button>
       <section className="listing-panel">
         <h2>Listings, photos, and SEO text review</h2>
-        {listings.map((listing) => (
+        {listingQueue.error && <div className="workspace-error" role="alert">
+          <p>{listingQueue.error}</p>
+          <button className="text-button" type="button" onClick={() => refresh(['listings'])}>Retry listings</button>
+        </div>}
+        {listingQueue.loading && <p role="status">Loading listings awaiting review…</p>}
+        {listingQueue.items.map((listing) => (
           <article className="moderation-card" key={listing.id}>
-            <h3>{listing.title}</h3>
-            <p>PKR {listing.asking_price} · {listing.is_high_value ? 'High value' : 'Standard review'}</p>
+            <h3>{listing.title || 'Title unavailable'}</h3>
+            {listing.asking_price != null && <p>PKR {listing.asking_price} · {listing.is_high_value ? 'High value' : 'Standard review'}</p>}
+            <dl>
+              {listing.seller_id && <><dt>Seller ID</dt><dd>{listing.seller_id}</dd></>}
+              {listing.main_category_id && <><dt>Category ID</dt><dd>{listing.main_category_id}</dd></>}
+              {listing.sub_category_id && <><dt>Sub-category ID</dt><dd>{listing.sub_category_id}</dd></>}
+              {listing.size_option_id && <><dt>Size option ID</dt><dd>{listing.size_option_id}</dd></>}
+            </dl>
             <div className="seo-review">
               <strong>SEO text · {listing.seo_choice === 'custom' ? 'Seller-written — review' : 'System recommendation'}</strong>
               {listing.seo_choice === 'custom'
@@ -100,7 +116,7 @@ function ModerationWorkspace({ onSignOut, embedded = false, role }) {
               {(listing.photos || []).map((photo) => (
                 <div key={photo.id}>
                   <ModeratorImage src={photo.imageUrl} />
-                  <strong>{photo.slot || 'unlabeled'}</strong>
+                  <strong>{photo.slot === 'other' ? 'Detail' : photo.slot || 'Unlabeled'}</strong>
                   {photo.labelConfirmedAt ? <span>Confirmed</span> : (
                     <>
                       <button className="text-button" type="button" onClick={() => run(() => api.confirmListingPhoto(photo.id), 'Photo label confirmed.')}>Confirm label</button>
@@ -110,16 +126,23 @@ function ModerationWorkspace({ onSignOut, embedded = false, role }) {
                   )}
                 </div>
               ))}
+              {!(listing.photos || []).length && <p>No photos were returned.</p>}
             </div>
             <label>Listing rejection reason<input value={reasons[listing.id] || ''} onChange={(event) => setReasons({ ...reasons, [listing.id]: event.target.value })} /></label>
             <button className="button button-primary" type="button" onClick={() => run(() => api.approveListing(listing.id), 'Listing approved.')}>Approve listing</button>
             <button className="text-button" type="button" disabled={!reasons[listing.id]} onClick={() => run(() => api.rejectListing(listing.id, reasons[listing.id]), 'Listing rejected.')}>Reject listing</button>
           </article>
         ))}
+        {!listingQueue.loading && !listingQueue.error && listingQueue.items.length === 0 && <p>No listings are waiting for review.</p>}
       </section>
-      <section className="listing-panel">
+      {!revisionQueue.unavailable && <section className="listing-panel">
         <h2>Content revisions and SEO text review</h2>
-        {revisions.map((revision) => (
+        {revisionQueue.error && <div className="workspace-error" role="alert">
+          <p>{revisionQueue.error}</p>
+          <button className="text-button" type="button" onClick={() => refresh(['revisions'])}>Retry revisions</button>
+        </div>}
+        {revisionQueue.loading && <p role="status">Loading content revisions…</p>}
+        {revisionQueue.items.map((revision) => (
           <article className="moderation-card" key={revision.id}>
             <h3>{revision.proposed_title}</h3>
             <p>PKR {revision.proposed_asking_price} · {revision.current_title}</p>
@@ -134,13 +157,17 @@ function ModerationWorkspace({ onSignOut, embedded = false, role }) {
             <button className="text-button" type="button" disabled={!reasons[revision.id]} onClick={() => run(() => api.rejectListingRevision(revision.id, reasons[revision.id]), 'Revision rejected.')}>Reject revision</button>
           </article>
         ))}
-        {revisions.length === 0 && <p>No pending revisions.</p>}
-      </section>
+        {!revisionQueue.loading && !revisionQueue.error && revisionQueue.items.length === 0 && <p>No pending revisions.</p>}
+      </section>}
       {role !== 'moderator' && <section className="listing-panel">
         <h2>Custom attribute approval queue</h2>
         <p>Approved values become available in seller choices and catalog filters.</p>
-        <ErrorMessage>{attributeQueueError}</ErrorMessage>
-        {attributeQueue.map((item) => (
+        {attributeQueue.error && <div className="workspace-error" role="alert">
+          <p>{attributeQueue.error}</p>
+          <button className="text-button" type="button" onClick={() => refresh(['attributes'])}>Retry custom values</button>
+        </div>}
+        {attributeQueue.loading && <p role="status">Loading custom values awaiting approval…</p>}
+        {attributeQueue.items.map((item) => (
           <article className="moderation-card" key={item.id}>
             <h3>{item.value}</h3>
             <p>{item.attribute_type} · Pending approval</p>
@@ -149,7 +176,7 @@ function ModerationWorkspace({ onSignOut, embedded = false, role }) {
             <button className="text-button" type="button" disabled={!reasons[item.id]?.trim()} onClick={() => run(() => api.rejectManagedAttribute(item.id, reasons[item.id]), 'Custom catalog value rejected.')}>Reject value</button>
           </article>
         ))}
-        {attributeQueue.length === 0 && !attributeQueueError && <p>No custom values awaiting approval.</p>}
+        {!attributeQueue.loading && !attributeQueue.error && attributeQueue.items.length === 0 && <p>No custom values awaiting approval.</p>}
       </section>}
       <ReviewModerationQueue canRestore={false} />
       {role !== 'moderator' && <section className="listing-panel">

@@ -174,7 +174,7 @@ function App() {
     page = <AuthScreen />
   } else if (path === '/') {
     const paymentReturn = new URLSearchParams(window.location.search).get('paymentReturn')
-    page = paymentReturn ? <PaymentReturnPage orderId={paymentReturn} /> : <HomePage />
+    page = paymentReturn ? <PaymentReturnPage orderId={paymentReturn} /> : <HomePage user={user} />
   } else if (path === '/favorites' || path === '/inbox' || path === '/notifications') {
     page = <ProtectedCustomerWorkspace path={path} />
   } else if (/^\/inbox\/[^/]+$/.test(path)) {

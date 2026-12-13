@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { BrowseState, ListingGrid } from './BrowseComponents.jsx'
 import { api } from './lib/api.js'
+import { getHomeSellerPromo } from './lib/homePromo.js'
 
-function HomePage() {
+function HomePage({ user }) {
   const [categories, setCategories] = useState([])
   const [categoryState, setCategoryState] = useState('loading')
   const [listings, setListings] = useState([])
   const [listingState, setListingState] = useState('loading')
   const [listingError, setListingError] = useState('')
+  const sellerPromo = getHomeSellerPromo(user)
 
   useEffect(() => {
     let active = true
@@ -110,8 +112,8 @@ function HomePage() {
       <section className="about-section" id="about" aria-labelledby="about-title">
         <p className="eyebrow">Made for discovery</p>
         <h2 id="about-title">Style finds a second story.</h2>
-        <p>Sign in to create listings and manage your seller workspace.</p>
-        <a className="button button-secondary" href="/register">Join Poshaak</a>
+        {sellerPromo?.message && <p>{sellerPromo.message}</p>}
+        {sellerPromo && <a className="button button-secondary" href={sellerPromo.href}>{sellerPromo.label}</a>}
       </section>
     </main>
   )

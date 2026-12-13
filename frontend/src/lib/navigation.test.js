@@ -40,6 +40,8 @@ test('FR-05a: direct routes deny guests, buyers, and moderators from unsupported
   assert.equal(canAccess('/admin/listing-review', { role: 'moderator' }), true)
   assert.equal(canAccess('/orders', { role: 'moderator' }), false)
   assert.equal(canAccess('/moderation', { role: 'admin', permissions: [] }), false)
+  assert.equal(canAccess('/moderation', { role: 'moderator' }), true)
+  assert.equal(canAccess('/admin/listing-review', { role: 'moderator' }), true)
   assert.equal(canAccess('/seller/listings', { role: 'buyer' }), true)
   assert.equal(canAccess('/seller', { role: 'buyer' }), false)
 })
