@@ -534,9 +534,44 @@ async function setVerifiedBadge(listingId, { granted, reviewerId }) {
 async function getModerationQueue() {
   // cross-module read: platform_settings (owned by settlement.service.js), allowed for this queue view.
   const { rows } = await db.query(
-    `SELECT l.*,
-            (l.asking_price > (SELECT value::numeric FROM platform_settings WHERE key = 'high_value_threshold_pkr')) AS is_high_value,
-            EXISTS(SELECT 1 FROM listing_evidence e WHERE e.listing_id = l.id) AS has_evidence_submitted,
+    `WITH pending_listings AS (
+       SELECT l.*,
+              (l.asking_price > (SELECT value::numeric FROM platform_settings WHERE key = 'high_value_threshold_pkr')) AS is_high_value,
+              EXISTS(SELECT 1 FROM listing_evidence e WHERE e.listing_id = l.id) AS has_evidence_submitted
+       FROM listings l
+       WHERE l.status = 'pending_review'
+     ),
+     measurement_aggregates AS (
+       SELECT measurement.listing_id,
+              jsonb_agg(jsonb_build_object(
+                'fieldName', definition.field_name,
+                'label', definition.field_name,
+                'unit', definition.unit,
+                'value', measurement.value
+              ) ORDER BY definition.display_order, definition.id) AS measurements
+       FROM listing_measurements measurement
+       JOIN measurement_field_defs definition ON definition.id = measurement.field_def_id
+       JOIN pending_listings pending ON pending.id = measurement.listing_id
+       GROUP BY measurement.listing_id
+     )
+     SELECT pending.*,
+            jsonb_build_object(
+              'id', seller.id,
+              'name', seller.full_name,
+              'cityName', city.name,
+              'role', seller.role,
+              'memberSince', seller.created_at
+            ) AS seller,
+            jsonb_build_object('id', main_category.id, 'name', main_category.name) AS "mainCategory",
+            jsonb_build_object(
+              'id', sub_category.id,
+              'name', sub_category.name,
+              'sizeSystem', sub_category.size_system
+            ) AS "subCategory",
+            CASE WHEN size_option.id IS NULL THEN NULL
+              ELSE jsonb_build_object('id', size_option.id, 'label', size_option.label)
+            END AS size,
+            coalesce(measurement_aggregates.measurements, '[]'::jsonb) AS measurements,
             coalesce((SELECT jsonb_agg(jsonb_build_object('id', i.id, 'slot', i.slot,
               'imageUrl', CASE WHEN i.processing_state = 'ready' AND i.medium_key IS NOT NULL
                 THEN '/api/media/moderation-images/' || i.id || '/medium/' || split_part(i.medium_key, '/', 2) || '.webp'
@@ -544,10 +579,15 @@ async function getModerationQueue() {
               'processingState', i.processing_state, 'labelConfirmedAt', i.label_confirmed_at,
               'labelRejectedBy', i.label_rejected_by, 'labelRejectedAt', i.label_rejected_at,
               'labelRejectedReason', i.label_rejected_reason) ORDER BY i.display_order)
-              FROM listing_images i WHERE i.listing_id = l.id), '[]'::jsonb) AS photos
-     FROM listings l
-     WHERE l.status = 'pending_review'
-     ORDER BY l.created_at ASC`
+              FROM listing_images i WHERE i.listing_id = pending.id), '[]'::jsonb) AS photos
+     FROM pending_listings pending
+     JOIN users seller ON seller.id = pending.seller_id
+     LEFT JOIN cities city ON city.id = seller.city_id
+     JOIN main_categories main_category ON main_category.id = pending.main_category_id
+     JOIN sub_categories sub_category ON sub_category.id = pending.sub_category_id
+     LEFT JOIN size_options size_option ON size_option.id = pending.size_option_id
+     LEFT JOIN measurement_aggregates ON measurement_aggregates.listing_id = pending.id
+     ORDER BY pending.created_at ASC`
   );
   return rows;
 }

@@ -43,6 +43,23 @@ async function setMeasurementFieldDefs(subCategoryId, definitions, adminId = fix
   );
 }
 
+async function withModerationQueueRequest(callback) {
+  const previousSecret = process.env.JWT_ACCESS_SECRET;
+  const previousRedis = getSharedRedisClient();
+  const secret = ['integration-listing-moderation-jwt-secret', 'at-least-32-bytes'].join('-');
+  process.env.JWT_ACCESS_SECRET = secret;
+  setSharedRedisClient({ isOpen: true, eval: async () => [1, 1] });
+  try {
+    await callback((userId) => request(app)
+      .get('/api/listings/moderation-queue')
+      .set('Authorization', `Bearer ${signAccessToken(userId, { secret })}`));
+  } finally {
+    setSharedRedisClient(previousRedis);
+    if (previousSecret === undefined) delete process.env.JWT_ACCESS_SECRET;
+    else process.env.JWT_ACCESS_SECRET = previousSecret;
+  }
+}
+
 beforeEach(async () => {
   fixture = await createFixture();
   registrationPhone = null;
@@ -1014,6 +1031,124 @@ describe('known schema and service mismatches', () => {
         id: fixture.listingId, status: 'pending_review', is_high_value: false, has_evidence_submitted: true,
       }),
     ]));
+  });
+
+  test('FR-19: moderation queue returns reviewer-ready seller, catalog, size, and ordered measurements', async () => {
+    await db.query("UPDATE sub_categories SET size_system = 'alpha' WHERE id = $1", [fixture.subCategoryId]);
+    const { rows: sizeOptions } = await db.query(
+      "SELECT id, label FROM size_options WHERE size_system = 'alpha' AND label = 'M' AND is_active = TRUE"
+    );
+    expect(sizeOptions).toHaveLength(1);
+    await db.query(
+      `UPDATE listings SET status = 'pending_review', size_option_id = $2 WHERE id = $1`,
+      [fixture.listingId, sizeOptions[0].id]
+    );
+    const definitions = await setMeasurementFieldDefs(fixture.subCategoryId, [
+      { fieldName: 'waist', unit: 'inches' },
+      { id: fixture.fieldDefId, fieldName: 'chest', unit: 'inches' },
+    ]);
+    await db.query(
+      `INSERT INTO listing_measurements (listing_id, field_def_id, value)
+       VALUES ($1, $2, $3), ($1, $4, $5)`,
+      [fixture.listingId, definitions[0].id, 30, definitions[1].id, 40]
+    );
+    const privateEmail = `review-private-${fixture.suffix}@example.test`;
+    await db.query('UPDATE users SET email = $2 WHERE id = $1', [fixture.userId, privateEmail]);
+    await db.query("UPDATE users SET role = 'moderator' WHERE id = $1", [fixture.otherUserId]);
+    const { rows: sellerRows } = await db.query(
+      `SELECT u.full_name, u.phone, u.email, u.role, u.created_at, city.name AS city_name
+       FROM users u LEFT JOIN cities city ON city.id = u.city_id WHERE u.id = $1`,
+      [fixture.userId]
+    );
+    const { rows: categoryRows } = await db.query('SELECT name FROM main_categories WHERE id = $1', [fixture.categoryId]);
+    const { rows: subCategoryRows } = await db.query('SELECT name, size_system FROM sub_categories WHERE id = $1', [fixture.subCategoryId]);
+
+    await withModerationQueueRequest(async (getQueueAs) => {
+      const response = await getQueueAs(fixture.otherUserId).expect(200);
+      const listing = response.body.find((item) => item.id === fixture.listingId);
+
+      expect(listing).toMatchObject({
+        seller: {
+          id: fixture.userId,
+          name: sellerRows[0].full_name,
+          cityName: sellerRows[0].city_name,
+          role: sellerRows[0].role,
+          memberSince: expect.any(String),
+        },
+        mainCategory: { id: fixture.categoryId, name: categoryRows[0].name },
+        subCategory: {
+          id: fixture.subCategoryId,
+          name: subCategoryRows[0].name,
+          sizeSystem: subCategoryRows[0].size_system,
+        },
+        size: { id: sizeOptions[0].id, label: sizeOptions[0].label },
+        measurements: [
+          { fieldName: 'waist', label: 'waist', unit: 'inches', value: 30 },
+          { fieldName: 'chest', label: 'chest', unit: 'inches', value: 40 },
+        ],
+      });
+      expect(new Date(listing.seller.memberSince).getTime()).toBe(sellerRows[0].created_at.getTime());
+      expect(Object.keys(listing.seller).sort()).toEqual(['cityName', 'id', 'memberSince', 'name', 'role']);
+      expect(listing.seller).not.toHaveProperty('email');
+      expect(listing.seller).not.toHaveProperty('phone');
+      expect(JSON.stringify(listing)).not.toContain(privateEmail);
+      expect(JSON.stringify(listing)).not.toContain(sellerRows[0].phone);
+    });
+  });
+
+  test('FR-19: moderation queue uses null size and empty measurements when absent', async () => {
+    await db.query("UPDATE listings SET status = 'pending_review' WHERE id = $1", [fixture.listingId]);
+    await db.query("UPDATE users SET role = 'moderator' WHERE id = $1", [fixture.otherUserId]);
+    await withModerationQueueRequest(async (getQueueAs) => {
+      const response = await getQueueAs(fixture.otherUserId).expect(200);
+      const listing = response.body.find((item) => item.id === fixture.listingId);
+      expect(listing.size).toBeNull();
+      expect(listing.measurements).toEqual([]);
+    });
+  });
+
+  test('FR-19: moderation queue does not expose seller email or phone', async () => {
+    await db.query("UPDATE listings SET status = 'pending_review' WHERE id = $1", [fixture.listingId]);
+    await db.query("UPDATE users SET role = 'moderator' WHERE id = $1", [fixture.otherUserId]);
+    await db.query(
+      'UPDATE users SET email = $2 WHERE id = $1',
+      [fixture.userId, `private-contact-${fixture.suffix}@example.test`]
+    );
+    await withModerationQueueRequest(async (getQueueAs) => {
+      const response = await getQueueAs(fixture.otherUserId).expect(200);
+      const listing = response.body.find((item) => item.id === fixture.listingId);
+      expect(listing.seller).not.toHaveProperty('email');
+      expect(listing.seller).not.toHaveProperty('phone');
+    });
+  });
+
+  test('FR-19: only staff with listing.review can access the moderation queue', async () => {
+    await db.query("UPDATE users SET role = 'buyer' WHERE id = $1", [fixture.userId]);
+    await withModerationQueueRequest(async (getQueueAs) => {
+      await getQueueAs(fixture.userId).expect(403);
+      await getQueueAs(fixture.otherUserId).expect(403);
+    });
+  });
+
+  test('FR-19: moderation queue preserves oldest-first listing ordering', async () => {
+    await db.query(
+      "UPDATE listings SET status = 'pending_review', created_at = now() - interval '2 days' WHERE id = $1",
+      [fixture.listingId]
+    );
+    const { rows: newerListings } = await db.query(
+      `INSERT INTO listings (seller_id, main_category_id, sub_category_id, condition, title, asking_price, status, created_at)
+       VALUES ($1, $2, $3, 'brand_new', $4, 10, 'pending_review', now() - interval '1 day')
+       RETURNING id`,
+      [fixture.userId, fixture.categoryId, fixture.subCategoryId, `Newer review fixture ${fixture.suffix}`]
+    );
+    await db.query("UPDATE users SET role = 'moderator' WHERE id = $1", [fixture.otherUserId]);
+    await withModerationQueueRequest(async (getQueueAs) => {
+      const response = await getQueueAs(fixture.otherUserId).expect(200);
+      const listingIds = response.body.map((item) => item.id);
+      expect(listingIds.indexOf(fixture.listingId)).toBeGreaterThanOrEqual(0);
+      expect(listingIds.indexOf(newerListings[0].id)).toBeGreaterThanOrEqual(0);
+      expect(listingIds.indexOf(fixture.listingId)).toBeLessThan(listingIds.indexOf(newerListings[0].id));
+    });
   });
 
   test('FR-74a, SEC-12: photo moderation confirms labels, records reviewer, and denies seller BOLA', async () => {
