@@ -3,6 +3,7 @@ import { blobToDataUrl } from './imageData.js'
 
 export const DEV_FAKES_BANNER = Boolean(import.meta.env?.DEV && import.meta.env?.VITE_DEV_FAKES === '1')
 let accessTokenInMemory = null
+const AUTHORIZATION_HEADER = 'Authorization'
 
 export function resolveApiBaseUrl({
   configuredBaseUrl = import.meta.env?.VITE_API_BASE_URL,
@@ -54,7 +55,7 @@ export function createApiClient({
       if (!session?.accessToken) throw new ApiError(401)
       response = await fetchImpl(url, {
         ...options,
-        headers: { ...options.headers, Authorization: `Bearer ${session.accessToken}` },
+        headers: { ...options.headers, [AUTHORIZATION_HEADER]: `Bearer ${session.accessToken}` },
       })
     }
     return response
@@ -63,7 +64,7 @@ export function createApiClient({
   async function get(path, { signal, authenticated = false } = {}) {
     const response = await authenticatedFetch(`${normalizedBaseUrl}/${path.replace(/^\/+/, '')}`, {
       method: 'GET',
-      headers: { Accept: 'application/json', ...(authenticated && accessTokenInMemory ? { Authorization: `Bearer ${accessTokenInMemory}` } : {}) },
+      headers: { Accept: 'application/json', ...(authenticated && accessTokenInMemory ? { [AUTHORIZATION_HEADER]: `Bearer ${accessTokenInMemory}` } : {}) },
       signal,
     }, authenticated)
 
@@ -83,7 +84,7 @@ export function createApiClient({
 
   async function send(method, path, body, { authenticated = false, refresh: isRefresh = false } = {}) {
     const headers = { Accept: 'application/json', 'Content-Type': 'application/json' }
-    if (authenticated && accessTokenInMemory) headers.Authorization = `Bearer ${accessTokenInMemory}`
+    if (authenticated && accessTokenInMemory) headers[AUTHORIZATION_HEADER] = `Bearer ${accessTokenInMemory}`
     const response = await authenticatedFetch(`${normalizedBaseUrl}/${path.replace(/^\/+/, '')}`, {
       method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       ...(isRefresh ? { credentials: 'include' } : {}),
@@ -96,7 +97,7 @@ export function createApiClient({
 
   async function sendText(method, path, body, { authenticated = false } = {}) {
     const headers = { Accept: 'text/csv, text/plain;q=0.9, application/json;q=0.8', 'Content-Type': 'application/json' }
-    if (authenticated && accessTokenInMemory) headers.Authorization = `Bearer ${accessTokenInMemory}`
+    if (authenticated && accessTokenInMemory) headers[AUTHORIZATION_HEADER] = `Bearer ${accessTokenInMemory}`
     const response = await authenticatedFetch(`${normalizedBaseUrl}/${path.replace(/^\/+/, '')}`, {
       method,
       headers,
@@ -132,7 +133,7 @@ export function createApiClient({
       method: 'POST',
       headers: {
         Accept: 'application/json', 'Content-Type': 'application/octet-stream',
-        ...(accessTokenInMemory ? { Authorization: `Bearer ${accessTokenInMemory}` } : {}),
+        ...(accessTokenInMemory ? { [AUTHORIZATION_HEADER]: `Bearer ${accessTokenInMemory}` } : {}),
       },
       body: file,
     }, true)
@@ -148,7 +149,7 @@ export function createApiClient({
       ? (normalizedBaseUrl.startsWith('/') ? path : `${new URL(normalizedBaseUrl).origin}${path}`)
       : `${normalizedBaseUrl}/${path.replace(/^\/+/, '')}`
     const response = await authenticatedFetch(imageUrl, {
-      method: 'GET', headers: { ...(accessTokenInMemory ? { Authorization: `Bearer ${accessTokenInMemory}` } : {}) },
+      method: 'GET', headers: { ...(accessTokenInMemory ? { [AUTHORIZATION_HEADER]: `Bearer ${accessTokenInMemory}` } : {}) },
     }, true)
     if (!response.ok) throw new ApiError(response.status)
     const dataUrl = await blobToDataUrl(await response.blob())
