@@ -16,21 +16,25 @@ test('FR-84: development API default follows the page host and production accept
     /absolute HTTPS URL/)
 })
 
-test('same-origin API base keeps authenticated image requests relative', async () => {
+test('FR-19: authenticated moderation images return data URLs and cache by photo id', async () => {
   let requestUrl
+  let requests = 0
   const client = createApiClient({
     baseUrl: '/api',
     fetchImpl: async (url) => {
       requestUrl = url
-      return { ok: true, blob: async () => new Blob(['image']) }
+      requests += 1
+      return { ok: true, blob: async () => new Blob(['image'], { type: 'image/png' }) }
     },
   })
 
-  const objectUrl = await client.getAuthenticatedImage('/api/media/images/1/original')
+  const dataUrl = await client.getAuthenticatedImage('/api/media/images/1/original', 'photo-1')
+  const cachedDataUrl = await client.getAuthenticatedImage('/api/media/images/1/original', 'photo-1')
 
   assert.equal(requestUrl, '/api/media/images/1/original')
-  assert.match(objectUrl, /^blob:/)
-  URL.revokeObjectURL(objectUrl)
+  assert.match(dataUrl, /^data:image\/png;base64,/)
+  assert.equal(cachedDataUrl, dataUrl)
+  assert.equal(requests, 1)
 })
 
 test('public catalog client requests the existing main-categories endpoint', async () => {

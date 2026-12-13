@@ -5,6 +5,7 @@ import { getSeoValidation } from './lib/seoValidation.js'
 import { canAccessSellerStudio } from './lib/sellerAccess.js'
 import { isSizeRequired, withSizeOption } from './lib/sizeFilters.js'
 import { createSingleFlight, formatSellerPrice, sellerStatusLabel } from './lib/sellerDashboard.js'
+import { blobToDataUrl } from './lib/imageData.js'
 
 const ModerationWorkspace = lazy(() => import('./ModerationWorkspace.jsx'))
 const BecomeSellerPage = lazy(() => import('./SellerDashboard.jsx').then((module) => ({ default: module.BecomeSellerPage })))
@@ -13,6 +14,7 @@ const SLOT_LABELS = [
   ['front', 'Front (required)'], ['back', 'Back (required)'], ['other', 'Other / detail (required)'],
   ['optional_1', 'Optional photo 1'], ['optional_2', 'Optional photo 2'], ['optional_3', 'Optional photo 3'],
 ]
+const MAX_PREVIEW_BYTES = 12 * 1024 * 1024
 
 function ProtectedWorkspace({ path, onSignOut, role }) {
   const [state, setState] = useState(() => api.isAuthenticated() ? 'ready' : 'checking')
@@ -128,35 +130,39 @@ function SellerListings({ onSignOut }) {
   const submitListingOnce = useRef(createSingleFlight()).current
   const pendingDraft = useRef({ id: '' })
   const photoInputs = useRef({})
-  const photoUrls = useRef(new Set())
+  const photoPreviewTokens = useRef({})
 
   useEffect(() => () => {
-    photoUrls.current.forEach((url) => URL.revokeObjectURL(url))
-    photoUrls.current.clear()
+    photoPreviewTokens.current = {}
   }, [])
 
   function choosePhoto(slot, event) {
-    const previousUrl = photoFiles[slot]?.previewUrl
-    if (previousUrl) {
-      URL.revokeObjectURL(previousUrl)
-      photoUrls.current.delete(previousUrl)
-    }
     const file = event.currentTarget.files?.[0]
+    const previewToken = Symbol(slot)
+    photoPreviewTokens.current[slot] = previewToken
     if (!file) {
       setPhotoFiles((current) => ({ ...current, [slot]: null }))
       return
     }
-    const previewUrl = URL.createObjectURL(file)
-    photoUrls.current.add(previewUrl)
-    setPhotoFiles((current) => ({ ...current, [slot]: { file, previewUrl } }))
+    const previewUnavailable = !file.type.toLowerCase().startsWith('image/') || file.size >= MAX_PREVIEW_BYTES
+    setPhotoFiles((current) => ({ ...current, [slot]: { file, previewUrl: '', previewUnavailable } }))
+    if (previewUnavailable) return
+
+    blobToDataUrl(file).then((previewUrl) => {
+      if (photoPreviewTokens.current[slot] !== previewToken) return
+      setPhotoFiles((current) => current[slot]?.file === file
+        ? { ...current, [slot]: { file, previewUrl, previewUnavailable: false } }
+        : current)
+    }).catch(() => {
+      if (photoPreviewTokens.current[slot] !== previewToken) return
+      setPhotoFiles((current) => current[slot]?.file === file
+        ? { ...current, [slot]: { file, previewUrl: '', previewUnavailable: true } }
+        : current)
+    })
   }
 
   function removePhoto(slot) {
-    const previewUrl = photoFiles[slot]?.previewUrl
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl)
-      photoUrls.current.delete(previewUrl)
-    }
+    photoPreviewTokens.current[slot] = null
     if (photoInputs.current[slot]) photoInputs.current[slot].value = ''
     setPhotoFiles((current) => ({ ...current, [slot]: null }))
   }
@@ -604,7 +610,8 @@ function SellerListings({ onSignOut }) {
                     onChange={(event) => choosePhoto(slot, event)}
                   />
                 </label>
-                {photo && <img src={photo.previewUrl} alt={`${label} preview`} />}
+                {photo?.previewUrl && <img src={photo.previewUrl} alt={`${label} preview`} />}
+                {photo && !photo.previewUrl && <span role="status">{photo.previewUnavailable ? 'Preview unavailable' : 'Preparing preview…'}</span>}
                 {photo && <button className="text-button" type="button" onClick={() => removePhoto(slot)}>Remove photo</button>}
               </article>
             })}</div>

@@ -7,22 +7,18 @@ import { loadModerationQueues } from './lib/moderationQueues.js'
 
 const EMPTY_QUEUE = { items: [], error: '', unavailable: false, loading: true }
 
-function ModeratorImage({ src }) {
-  const [objectUrl, setObjectUrl] = useState('')
+function ModeratorImage({ src, photoId }) {
+  const [imageDataUrl, setImageDataUrl] = useState('')
   useEffect(() => {
     let active = true
-    let createdUrl = ''
-    if (src) api.getAuthenticatedImage(src).then((url) => {
-      createdUrl = url
-      if (active) setObjectUrl(url)
-      else URL.revokeObjectURL(url)
+    if (src) api.getAuthenticatedImage(src, photoId).then((url) => {
+      if (active) setImageDataUrl(url)
     }).catch(() => {})
     return () => {
       active = false
-      if (createdUrl) URL.revokeObjectURL(createdUrl)
     }
-  }, [src])
-  return objectUrl ? <img className="moderation-photo" src={objectUrl} alt="Processed seller photo" /> : <span>Photo processing or unavailable</span>
+  }, [src, photoId])
+  return imageDataUrl ? <img className="moderation-photo" src={imageDataUrl} alt="Processed seller photo" /> : <span>Photo processing or unavailable</span>
 }
 
 function ModerationWorkspace({ onSignOut, embedded = false, role }) {
@@ -115,7 +111,7 @@ function ModerationWorkspace({ onSignOut, embedded = false, role }) {
             <div className="moderation-photos">
               {(listing.photos || []).map((photo) => (
                 <div key={photo.id}>
-                  <ModeratorImage src={photo.imageUrl} />
+                  <ModeratorImage src={photo.imageUrl} photoId={photo.id} />
                   <strong>{photo.slot === 'other' ? 'Detail' : photo.slot || 'Unlabeled'}</strong>
                   {photo.labelConfirmedAt ? <span>Confirmed</span> : (
                     <>

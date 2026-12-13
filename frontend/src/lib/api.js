@@ -1,4 +1,5 @@
 import { isValidPositiveChargebackAmount } from './admin.js'
+import { blobToDataUrl } from './imageData.js'
 
 export const DEV_FAKES_BANNER = Boolean(import.meta.env?.DEV && import.meta.env?.VITE_DEV_FAKES === '1')
 let accessTokenInMemory = null
@@ -44,6 +45,7 @@ export function createApiClient({
 } = {}) {
   const normalizedBaseUrl = baseUrl.replace(/\/+$/, '')
   let refreshPromise = null
+  const authenticatedImageCache = new Map()
 
   async function authenticatedFetch(url, options, authenticated) {
     let response = await fetchImpl(url, options)
@@ -140,7 +142,8 @@ export function createApiClient({
     return result
   }
 
-  async function getAuthenticatedImage(path) {
+  async function getAuthenticatedImage(path, photoId) {
+    if (photoId && authenticatedImageCache.has(photoId)) return authenticatedImageCache.get(photoId)
     const imageUrl = path.startsWith('/api/')
       ? (normalizedBaseUrl.startsWith('/') ? path : `${new URL(normalizedBaseUrl).origin}${path}`)
       : `${normalizedBaseUrl}/${path.replace(/^\/+/, '')}`
@@ -148,7 +151,9 @@ export function createApiClient({
       method: 'GET', headers: { ...(accessTokenInMemory ? { Authorization: `Bearer ${accessTokenInMemory}` } : {}) },
     }, true)
     if (!response.ok) throw new ApiError(response.status)
-    return URL.createObjectURL(await response.blob())
+    const dataUrl = await blobToDataUrl(await response.blob())
+    if (photoId) authenticatedImageCache.set(photoId, dataUrl)
+    return dataUrl
   }
 
   function queryString(values) {
@@ -167,8 +172,15 @@ export function createApiClient({
   }
 
   return {
-    setAccessToken(token) { accessTokenInMemory = token || null },
-    clearAccessToken() { accessTokenInMemory = null },
+    setAccessToken(token) {
+      const nextToken = token || null
+      if (nextToken !== accessTokenInMemory) authenticatedImageCache.clear()
+      accessTokenInMemory = nextToken
+    },
+    clearAccessToken() {
+      accessTokenInMemory = null
+      authenticatedImageCache.clear()
+    },
     isAuthenticated() { return Boolean(accessTokenInMemory) },
     getMainCategories: () => get('catalog/main-categories'),
     getSubCategories: (id) => get(`catalog/main-categories/${encodeURIComponent(id)}/sub-categories`),
