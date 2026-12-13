@@ -5,7 +5,7 @@ import { getSeoValidation } from './lib/seoValidation.js'
 import { canAccessSellerStudio } from './lib/sellerAccess.js'
 import { isSizeRequired, withSizeOption } from './lib/sizeFilters.js'
 import { createSingleFlight, formatSellerPrice, sellerStatusLabel } from './lib/sellerDashboard.js'
-import { blobToDataUrl } from './lib/imageData.js'
+import { blobToDataUrl, isPreviewableImage } from './lib/imageData.js'
 
 const ModerationWorkspace = lazy(() => import('./ModerationWorkspace.jsx'))
 const BecomeSellerPage = lazy(() => import('./SellerDashboard.jsx').then((module) => ({ default: module.BecomeSellerPage })))
@@ -14,7 +14,6 @@ const SLOT_LABELS = [
   ['front', 'Front (required)'], ['back', 'Back (required)'], ['other', 'Other / detail (required)'],
   ['optional_1', 'Optional photo 1'], ['optional_2', 'Optional photo 2'], ['optional_3', 'Optional photo 3'],
 ]
-const MAX_PREVIEW_BYTES = 12 * 1024 * 1024
 
 function ProtectedWorkspace({ path, onSignOut, role }) {
   const [state, setState] = useState(() => api.isAuthenticated() ? 'ready' : 'checking')
@@ -144,7 +143,7 @@ function SellerListings({ onSignOut }) {
       setPhotoFiles((current) => ({ ...current, [slot]: null }))
       return
     }
-    const previewUnavailable = !file.type.toLowerCase().startsWith('image/') || file.size >= MAX_PREVIEW_BYTES
+    const previewUnavailable = !isPreviewableImage(file)
     setPhotoFiles((current) => ({ ...current, [slot]: { file, previewUrl: '', previewUnavailable } }))
     if (previewUnavailable) return
 

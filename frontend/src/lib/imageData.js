@@ -1,3 +1,13 @@
+const MAX_IMAGE_PREVIEW_BYTES = 12 * 1024 * 1024
+
+export function isPreviewableImage(file) {
+  return Boolean(file) &&
+    typeof file.type === 'string' &&
+    file.type.toLowerCase().startsWith('image/') &&
+    Number.isFinite(file.size) &&
+    file.size < MAX_IMAGE_PREVIEW_BYTES
+}
+
 export function blobToDataUrl(blob) {
   return new Promise((resolve, reject) => {
     if (typeof FileReader !== 'function') {
