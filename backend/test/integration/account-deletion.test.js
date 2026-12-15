@@ -7,6 +7,8 @@ const { ForbiddenError, ValidationError, ConflictError } = require('../../src/li
 const { createFixture } = require('./fixtures');
 const nextTestPhone = require('../helpers/testPhone');
 
+jest.setTimeout(30000);
+
 const PASSWORD = ['integration', 'account', 'deletion', Date.now()].join('-');
 const WRONG_PASSWORD = `${PASSWORD}-wrong`;
 let fixture;

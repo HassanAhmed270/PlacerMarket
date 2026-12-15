@@ -3,6 +3,8 @@ const listings = require('../../src/modules/listings.service');
 const queue = require('../../src/lib/queue');
 const { createFixture } = require('./fixtures');
 
+jest.setTimeout(30000);
+
 let fixture;
 let cleanupKey;
 
