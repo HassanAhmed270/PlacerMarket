@@ -3,6 +3,7 @@ const { Router } = require('express');
 const router = Router();
 
 const routeMounts = [
+  ['/config', require('./config.routes')],
   ['/delivery-cities', require('./deliveryCities.routes')],
   ['/users', require('./users.routes')],
   ['/catalog', require('./catalog.routes')],

@@ -34,6 +34,11 @@ function assertEnabled(env = process.env) {
   if (env.LISTING_REVISIONS_ENABLED === '0') throw new ValidationError('Listing revisions are disabled by the feature flag');
 }
 
+function isEnabled(env = process.env) {
+  return !(env.NODE_ENV === 'production' && env.LISTING_REVISIONS_ENABLED !== '1') &&
+    env.LISTING_REVISIONS_ENABLED !== '0';
+}
+
 function conflict(message) {
   const error = new ValidationError(message);
   error.statusCode = 409;
@@ -401,4 +406,5 @@ async function rejectListingRevision(revisionId, reviewerId, reason) {
 module.exports = {
   submitListingRevision, getSellerRevisionHistory, withdrawListingRevision,
   getListingRevisionQueue, getListingRevision, approveListingRevision, rejectListingRevision,
+  isEnabled,
 };
