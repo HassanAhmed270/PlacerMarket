@@ -7,7 +7,8 @@ const { ForbiddenError, ValidationError, ConflictError } = require('../../src/li
 const { createFixture } = require('./fixtures');
 const nextTestPhone = require('../helpers/testPhone');
 
-const PASSWORD = 'integration-account-deletion-password';
+const PASSWORD = ['integration', 'account', 'deletion', Date.now()].join('-');
+const WRONG_PASSWORD = `${PASSWORD}-wrong`;
 let fixture;
 let createdUserIds;
 let createdReservationIds;
@@ -235,7 +236,7 @@ describe('FR-88 account deletion workflow on PostgreSQL', () => {
     const account = await createAccount();
     const admin = await createAccount({ role: 'admin' });
 
-    await expect(deletion.createDeletionRequest(account.id, { password: 'wrong-password' }))
+    await expect(deletion.createDeletionRequest(account.id, { password: WRONG_PASSWORD }))
       .rejects.toBeInstanceOf(ForbiddenError);
     const first = await deletion.createDeletionRequest(account.id, { password: PASSWORD });
     expect((await deletion.getOwnDeletionRequest(account.id)).status).toBe('pending');
