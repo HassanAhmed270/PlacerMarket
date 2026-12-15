@@ -46,6 +46,7 @@ function blockersError(blockers) {
   return error;
 }
 
+/** FR-88: collect every exact open-obligation blocker in one caller transaction. */
 async function getBlockers(client, userId) {
   const blockers = [];
   for (const blocker of BLOCKERS) {

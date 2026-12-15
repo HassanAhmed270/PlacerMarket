@@ -34,6 +34,7 @@ function assertEnabled(env = process.env) {
   if (env.LISTING_REVISIONS_ENABLED === '0') throw new ValidationError('Listing revisions are disabled by the feature flag');
 }
 
+/** FR-91: derive the public listing-revisions feature flag from existing configuration. */
 function isEnabled(env = process.env) {
   return !(env.NODE_ENV === 'production' && env.LISTING_REVISIONS_ENABLED !== '1') &&
     env.LISTING_REVISIONS_ENABLED !== '0';
