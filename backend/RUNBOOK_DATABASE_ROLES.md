@@ -28,6 +28,13 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO readonly;
 REVOKE ALL PRIVILEGES ON size_options FROM web;
 GRANT SELECT ON size_options TO web;
 
+-- Account deletion requests are retained as an audit trail; web cannot delete them.
+REVOKE ALL PRIVILEGES ON account_deletion_requests FROM web;
+GRANT SELECT, INSERT, UPDATE ON account_deletion_requests TO web;
+REVOKE ALL PRIVILEGES ON account_deletion_requests FROM worker;
+REVOKE ALL PRIVILEGES ON SEQUENCE account_deletion_phone_placeholder_seq FROM web;
+GRANT USAGE ON SEQUENCE account_deletion_phone_placeholder_seq TO web;
+
 -- Web publishes jobs and worker publishes/fetches through pg-boss.
 GRANT USAGE ON SCHEMA pgboss TO web, worker;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA pgboss TO web, worker;

@@ -44,6 +44,10 @@ router.post('/:id/remove', requireAuth, async (req, res) => {
   res.json(await listings.removeOwnListing(req.params.id, req.user.id)); // FR-20
 });
 
+router.delete('/:id', requireAuth, async (req, res) => {
+  res.json(await listings.deleteOwnDraftListing(req.params.id, req.user.id)); // FR-90
+});
+
 router.post('/:id/resubmit', requireAuth, async (req, res) => {
   res.json(await listings.resubmitListing(req.params.id, req.user.id)); // FR-21a
 });

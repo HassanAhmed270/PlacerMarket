@@ -985,6 +985,17 @@ async function exportSellerPayoutsCsv(adminId, sessionId, filters) {
   });
 }
 
+/** FR-88: any initiated or failed payout remains an outstanding seller obligation. */
+async function hasUnpaidAccountDeletionPayout(client, userId) {
+  const { rows } = await client.query(
+    `SELECT 1 FROM seller_payouts
+     WHERE seller_id = $1::uuid AND status <> 'paid'
+     LIMIT 1`,
+    [userId]
+  );
+  return rows.length > 0;
+}
+
 module.exports = {
   createInitiatedPayout,
   getOrderPayoutStatus,
@@ -1004,4 +1015,5 @@ module.exports = {
   csvCell,
   dateOnly,
   MAX_PAYOUT_EXPORT_ROWS,
+  hasUnpaidAccountDeletionPayout,
 };

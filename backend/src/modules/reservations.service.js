@@ -542,6 +542,36 @@ async function buyListing(listingId, buyerId, input) {
   }
 }
 
+/** FR-88: active unpaid reservations are unresolved buyer or seller obligations. */
+async function hasActiveAccountDeletionReservation(client, userId) {
+  const { rows } = await client.query(
+    `SELECT 1 FROM reservations
+     WHERE (buyer_id = $1::uuid OR seller_id = $1::uuid)
+       AND status = 'active' AND paid_at IS NULL
+     LIMIT 1`,
+    [userId]
+  );
+  return rows.length > 0;
+}
+
+/** FR-88: redact buyer address snapshots; the migration trigger permits only this anonymization. */
+async function redactBuyerReservationAddressesForAccountDeletion(client, userId) {
+  await client.query(
+    `UPDATE reservations
+     SET recipient_name = 'Deleted user',
+         recipient_phone = 'deleted-address',
+         city_id = NULL,
+         address_line1 = 'Address removed',
+         address_line2 = NULL,
+         postal_code = NULL
+     WHERE buyer_id = $1::uuid
+       AND (recipient_name <> 'Deleted user' OR recipient_phone <> 'deleted-address'
+         OR city_id IS NOT NULL OR address_line1 <> 'Address removed'
+         OR address_line2 IS NOT NULL OR postal_code IS NOT NULL)`,
+    [userId]
+  );
+}
+
 module.exports = {
   validateAddress,
   parseReservationSettings,
@@ -559,4 +589,6 @@ module.exports = {
   getSellerOrderDeliveryCities,
   getAdminOrderReservationSnapshot,
   buyListing,
+  hasActiveAccountDeletionReservation,
+  redactBuyerReservationAddressesForAccountDeletion,
 };

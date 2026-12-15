@@ -37,6 +37,7 @@ const {
   NotFoundError, ValidationError, ForbiddenError, ConflictError, ConfigurationError,
 } = require('../lib/errors');
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MIN_LISTING_IMAGES = 3;
 const MAX_LISTING_IMAGES = 6;
 let systemTakedownHandler = null;
@@ -460,6 +461,7 @@ async function getOwnListings(sellerId) {
   const { rows } = await db.query(
     `SELECT l.id, l.title, l.status, l.asking_price, l.created_at, l.updated_at, l.published_at, l.content_version,
             l.slug, l.short_id, l.seo_choice, l.seo_title, l.seo_description, l.condition,
+            l.rejection_reason,
             l.color, l.fabric_material, l.brand, sc.name AS sub_category_name, c.name AS seller_city,
        coalesce((SELECT jsonb_agg(jsonb_build_object('id', i.id, 'slot', i.slot,
          'processingState', i.processing_state, 'imageUrl', CASE WHEN i.processing_state = 'ready' THEN i.image_url ELSE NULL END)
@@ -899,6 +901,69 @@ async function removeOwnListing(listingId, sellerId) {
   });
 }
 
+/** FR-90: permanently discard only an owned draft and enqueue retryable object cleanup. */
+async function deleteOwnDraftListing(listingId, sellerId) {
+  if (typeof listingId !== 'string' || !UUID.test(listingId)) {
+    throw new ValidationError('listingId must be a UUID.');
+  }
+  const media = require('./media.service');
+  return db.withTransaction(async (client) => {
+    const { rows } = await client.query(
+      'SELECT seller_id, status FROM listings WHERE id = $1::uuid FOR UPDATE',
+      [listingId]
+    );
+    if (!rows[0]) throw new NotFoundError('listing', listingId);
+    if (rows[0].seller_id !== sellerId) throw new NotFoundError('listing', listingId);
+    if (rows[0].status !== 'draft') {
+      throw new ConflictError('Only draft listings can be deleted.');
+    }
+
+    const { rows: images } = await client.query(
+      `SELECT original_key, thumbnail_key, medium_key, large_key, social_key
+       FROM listing_images WHERE listing_id = $1::uuid`,
+      [listingId]
+    );
+    const cleanupKeys = [...new Set(images.flatMap((image) =>
+      [image.original_key, image.thumbnail_key, image.medium_key, image.large_key, image.social_key]
+        .filter((key) => typeof key === 'string' && key)
+    ))];
+
+    await client.query('DELETE FROM listing_measurements WHERE listing_id = $1::uuid', [listingId]);
+    await client.query('DELETE FROM listing_evidence WHERE listing_id = $1::uuid', [listingId]);
+    await client.query('DELETE FROM listing_images WHERE listing_id = $1::uuid', [listingId]);
+    await client.query('DELETE FROM listings WHERE id = $1::uuid', [listingId]);
+
+    if (cleanupKeys.length) {
+      const queue = require('../lib/queue');
+      await queue.enqueue(queue.QUEUES.MEDIA, { cleanupKeys }, {
+        idempotencyKey: `listing-draft-cleanup:${listingId}`,
+        orderingKey: `listing-draft:${listingId}`,
+        transaction: client,
+      });
+    }
+
+    return { deleted: true, id: listingId };
+  });
+}
+
+/** FR-88: archive all non-sold listings and enqueue their public projections atomically. */
+async function archiveAccountSellerListings(client, sellerId) {
+  const { rows } = await client.query(
+    `UPDATE listings
+     SET status = 'removed'::listing_status,
+         search_version = search_version + 1,
+         updated_at = now()
+     WHERE seller_id = $1::uuid
+       AND status NOT IN ('sold'::listing_status, 'removed'::listing_status)
+     RETURNING id, search_version`,
+    [sellerId]
+  );
+  for (const listing of rows) {
+    await listingSearch.enqueueListingSearchSync(client, listing.id, listing.search_version);
+    await pageSnapshots.enqueueListingSnapshotSync(client, listing.id, listing.search_version);
+  }
+}
+
 /** FR-21a: rejected listings can be resubmitted after edits, reviewed case-by-case, no cooldown. */
 async function resubmitListing(listingId, sellerId) {
   return transitionListingToReview(listingId, sellerId, 'rejected');
@@ -929,6 +994,8 @@ module.exports = {
   updateOwnListing,
   setOwnListingPaused,
   removeOwnListing,
+  deleteOwnDraftListing,
+  archiveAccountSellerListings,
   rejectOrUnpublishListing,
   resubmitListing,
 };

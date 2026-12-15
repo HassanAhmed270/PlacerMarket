@@ -346,10 +346,22 @@ async function processReminders() {
   return processedRecords;
 }
 
+/** FR-88: held seller funds block account anonymization until released. */
+async function hasAccountDeletionHeldFunds(client, userId) {
+  const { rows } = await client.query(
+    `SELECT 1 FROM seller_held_funds
+     WHERE seller_id = $1::uuid AND state = 'held'
+     LIMIT 1`,
+    [userId]
+  );
+  return rows.length > 0;
+}
+
 module.exports = {
   holdFundsForUnverifiedSeller,
   getSellerOrderHeldFlags,
   listHeldFunds,
   decideHeldFunds,
   processReminders,
+  hasAccountDeletionHeldFunds,
 };

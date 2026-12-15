@@ -11,8 +11,8 @@ describe('real PostgreSQL baseline', () => {
       const { rows } = await pool.query(
         "SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
       );
-      // Migrations 040 and 042 add review audit and consistency findings tables.
-      expect(rows[0].count).toBe(60);
+      // Migration 045 adds the account-deletion request table.
+      expect(rows[0].count).toBe(61);
     } finally {
       await pool.end();
     }

@@ -156,11 +156,81 @@ async function getAuthenticationPrincipal(userId, sessionId) {
     ? await db.query(
       `SELECT u.id, u.role, u.is_suspended, s.enrollment_only FROM users u
        JOIN auth_sessions s ON s.user_id = u.id
-       WHERE u.id = $1 AND s.id = $2 AND s.revoked_at IS NULL AND s.consumed_at IS NULL
+       WHERE u.id = $1 AND u.deleted_at IS NULL AND s.id = $2 AND s.revoked_at IS NULL AND s.consumed_at IS NULL
          AND s.expires_at > now() AND s.absolute_expires_at > now()`, [userId, sessionId]
     )
-    : await db.query('SELECT id, role, is_suspended FROM users WHERE id = $1', [userId]);
+    : await db.query('SELECT id, role, is_suspended FROM users WHERE id = $1 AND deleted_at IS NULL', [userId]);
   return rows[0] || null;
+}
+
+/** FR-88: verify the caller's current password before accepting a deletion request. */
+async function verifyAccountDeletionPassword(userId, password) {
+  const { rows } = await db.read(
+    `SELECT password_hash, is_suspended, deleted_at
+     FROM users WHERE id = $1::uuid`,
+    [userId]
+  );
+  const user = rows[0];
+  if (!user || user.is_suspended || user.deleted_at ||
+      !(await verifyPassword(user.password_hash, password))) {
+    throw new ForbiddenError('The current password is incorrect or this account cannot request deletion.');
+  }
+}
+
+/** FR-88: lock and read the user row being reviewed for anonymization. */
+async function lockAccountDeletionUser(client, userId) {
+  const { rows } = await client.query(
+    `SELECT id, role, is_suspended, deleted_at
+     FROM users WHERE id = $1::uuid FOR UPDATE`,
+    [userId]
+  );
+  if (!rows[0] || rows[0].deleted_at || rows[0].is_suspended) {
+    throw new NotFoundError('active user', userId);
+  }
+  return rows[0];
+}
+
+/** FR-88: erase authentication and seller-profile data without deleting the user row. */
+async function anonymizeAccountUser(client, userId, { phone, passwordHash }) {
+  const { rows } = await client.query(
+    `UPDATE users
+     SET full_name = 'Deleted user',
+         email = 'deleted-' || id::text || '@deleted.invalid',
+         phone = $2::varchar,
+         password_hash = $3::text,
+         city_id = NULL,
+         email_verified_at = NULL,
+         is_suspended = TRUE,
+         deleted_at = now(),
+         anonymized_at = now(),
+         updated_at = now()
+     WHERE id = $1::uuid AND deleted_at IS NULL
+     RETURNING id`,
+    [userId, phone, passwordHash]
+  );
+  if (!rows[0]) throw new NotFoundError('active user', userId);
+
+  await client.query(
+    `UPDATE auth_sessions
+     SET revoked_at = COALESCE(revoked_at, now()),
+         revoke_reason = COALESCE(revoke_reason, 'account_deleted')
+     WHERE user_id = $1::uuid`,
+    [userId]
+  );
+  await client.query('DELETE FROM password_reset_tokens WHERE user_id = $1::uuid', [userId]);
+  await client.query('DELETE FROM email_login_codes WHERE user_id = $1::uuid', [userId]);
+  await client.query('DELETE FROM staff_totp_credentials WHERE user_id = $1::uuid', [userId]);
+  await client.query('DELETE FROM seller_totp_credentials WHERE user_id = $1::uuid', [userId]);
+  await client.query('DELETE FROM seller_totp_backup_codes WHERE user_id = $1::uuid', [userId]);
+  await client.query('DELETE FROM step_up_grants WHERE user_id = $1::uuid', [userId]);
+  await client.query('DELETE FROM known_auth_devices WHERE user_id = $1::uuid', [userId]);
+  await client.query('DELETE FROM seller_profiles WHERE user_id = $1::uuid', [userId]);
+  await client.query(
+    `UPDATE seller_applications
+     SET reason_for_selling = NULL, what_will_sell = NULL
+     WHERE user_id = $1::uuid`,
+    [userId]
+  );
 }
 
 /** FR-83d: request address verification with uniform behavior for known and unknown addresses. */
@@ -301,7 +371,7 @@ async function confirmLoginEmailCode(loginAttemptId, code) {
 async function authenticate({ email, password }, sessionContext = {}) {
   const { rows } = await db.query(
     `SELECT id, email, password_hash, role, is_suspended
-     FROM users WHERE email = $1`, [email]
+     FROM users WHERE email = $1 AND deleted_at IS NULL`, [email]
   );
   const user = rows[0];
   if (!user) {
@@ -329,7 +399,7 @@ async function completeBuyerLogin(loginAttemptId, code, email, sessionContext = 
   const userId = await confirmLoginEmailCode(loginAttemptId, code);
   if (!userId) return null;
   const { rows } = await db.query(
-    'SELECT id, email, role, is_suspended FROM users WHERE id = $1', [userId]
+    'SELECT id, email, role, is_suspended FROM users WHERE id = $1 AND deleted_at IS NULL', [userId]
   );
   const principal = rows[0];
   if (!principal || principal.is_suspended || !['buyer', 'seller'].includes(principal.role) || principal.email !== email) return null;
@@ -348,7 +418,7 @@ async function completeBuyerLogin(loginAttemptId, code, email, sessionContext = 
 async function authenticateStaffWithTotp({ email, password, code }, sessionContext = {}) {
   const { rows } = await db.query(
     `SELECT id, email, password_hash, role, is_suspended
-     FROM users WHERE email = $1`, [email]
+     FROM users WHERE email = $1 AND deleted_at IS NULL`, [email]
   );
   const user = rows[0];
   if (!user) {
@@ -761,7 +831,8 @@ async function refreshSession(refreshToken) {
   return db.withTransaction(async (client) => {
     const { rows } = await client.query(
       `SELECT s.id, s.family_id, s.user_id, s.expires_at, s.absolute_expires_at,
-              s.consumed_at, s.revoked_at, s.device_hash, s.enrollment_only, u.role, u.email, u.is_suspended
+              s.consumed_at, s.revoked_at, s.device_hash, s.enrollment_only, u.role, u.email, u.is_suspended,
+              u.deleted_at
        FROM auth_sessions s JOIN users u ON u.id = s.user_id
        WHERE s.refresh_token_hash = $1 FOR UPDATE OF s`, [tokenDigest(refreshToken)]
     );
@@ -775,7 +846,7 @@ async function refreshSession(refreshToken) {
       );
       return null;
     }
-    if (session.revoked_at || session.is_suspended ||
+    if (session.revoked_at || session.is_suspended || session.deleted_at ||
         session.expires_at <= new Date() || session.absolute_expires_at <= new Date()) {
       await client.query(
         `UPDATE auth_sessions SET revoked_at = COALESCE(revoked_at, now()),
@@ -1331,6 +1402,9 @@ module.exports = {
   revokeAllSessions,
   revokeSessionFamily,
   getAuthenticationPrincipal,
+  verifyAccountDeletionPassword,
+  lockAccountDeletionUser,
+  anonymizeAccountUser,
   getCurrentUser,
   requestEmailVerification,
   confirmEmailVerification,

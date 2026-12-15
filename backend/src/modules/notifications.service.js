@@ -791,9 +791,15 @@ function registerListeners() {
 
 registerListeners();
 
+/** FR-88: remove account-owned notification payloads during anonymization. */
+async function deleteUserNotificationsForAccountDeletion(client, userId) {
+  await client.query('DELETE FROM notifications WHERE user_id = $1::uuid', [userId]);
+}
+
 module.exports = {
   createNotification,
   getUserNotifications,
   markRead,
   processNotificationJob,
+  deleteUserNotificationsForAccountDeletion,
 };

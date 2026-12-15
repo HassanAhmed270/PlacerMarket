@@ -95,6 +95,16 @@ async function processListingImage(imageId) {
   }
 }
 
+/** FR-90: retryable object-storage cleanup for discarded drafts. */
+async function cleanupListingObjects(keys) {
+  if (!Array.isArray(keys) || keys.length > 30) throw new ValidationError('Invalid listing object cleanup keys');
+  const unique = [...new Set(keys.filter((key) => typeof key === 'string' && key.length > 0))];
+  await Promise.all(unique.map((key) => storage.delete(key).catch(() => {
+    throw new Error(`Listing object cleanup failed: ${key}`);
+  })));
+  return { deleted: unique.length };
+}
+
 /** FR-74: store a private original and enqueue processing for an owned listing slot. */
 async function uploadListingImage({ listingId, sellerId, slot, bytes }) {
   if (!Buffer.isBuffer(bytes) || bytes.length < 16 || bytes.length > MAX_IMAGE_BYTES) throw new ValidationError('Image must be between 16 bytes and 5 MiB');
@@ -175,4 +185,4 @@ async function signedOriginal(imageId, sellerId) {
   return storage.signedRead(rows[0].original_key);
 }
 
-module.exports = { MAX_IMAGE_BYTES, detectedMime, verifyPrivateSignature, watermarkSvg, transformImage, processListingImage, uploadListingImage, publicVariant, moderationVariant, privateObject, signedOriginal, storage };
+module.exports = { MAX_IMAGE_BYTES, detectedMime, verifyPrivateSignature, watermarkSvg, transformImage, processListingImage, cleanupListingObjects, uploadListingImage, publicVariant, moderationVariant, privateObject, signedOriginal, storage };

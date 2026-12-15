@@ -119,6 +119,11 @@ async function main() {
     }
     await migratorPool.query(`REVOKE ALL PRIVILEGES ON size_options FROM ${quoteIdentifier(roles.web)}`);
     await migratorPool.query(`GRANT SELECT ON size_options TO ${quoteIdentifier(roles.web)}`);
+    await migratorPool.query(`REVOKE ALL PRIVILEGES ON account_deletion_requests FROM ${quoteIdentifier(roles.web)}`);
+    await migratorPool.query(`GRANT SELECT, INSERT, UPDATE ON account_deletion_requests TO ${quoteIdentifier(roles.web)}`);
+    await migratorPool.query(`REVOKE ALL PRIVILEGES ON account_deletion_requests FROM ${quoteIdentifier(roles.worker)}`);
+    await migratorPool.query(`REVOKE ALL PRIVILEGES ON SEQUENCE account_deletion_phone_placeholder_seq FROM ${quoteIdentifier(roles.web)}`);
+    await migratorPool.query(`GRANT USAGE ON SEQUENCE account_deletion_phone_placeholder_seq TO ${quoteIdentifier(roles.web)}`);
     await migratorPool.query(
       `GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${quoteIdentifier(roles.readonly)}`
     );
@@ -187,6 +192,33 @@ async function main() {
     await expectPermissionDenied(() => webPool.query('DELETE FROM size_options WHERE false'));
     await expectPermissionDenied(() => webPool.query('TRUNCATE size_options'));
     console.log('PASS test:roles: web can SELECT size_options and cannot INSERT, UPDATE, DELETE, or TRUNCATE');
+
+    stage = 'proving web cannot delete account-deletion audit rows';
+    const { rows: auditUsers } = await migratorPool.query(
+      `INSERT INTO users (full_name, phone, password_hash)
+       VALUES ('Role test user', $1::varchar, 'role-test-password')
+       RETURNING id`,
+      [`role-${Date.now().toString().slice(-12)}`]
+    );
+    const { rows: deletionRequests } = await webPool.query(
+      `INSERT INTO account_deletion_requests (user_id, status)
+       VALUES ($1::uuid, 'pending') RETURNING id`,
+      [auditUsers[0].id]
+    );
+    await webPool.query(
+      'UPDATE account_deletion_requests SET reason = $1::text WHERE id = $2::uuid',
+      ['role test', deletionRequests[0].id]
+    );
+    await webPool.query(
+      'SELECT nextval($1::regclass)',
+      ['account_deletion_phone_placeholder_seq']
+    );
+    await expectPermissionDenied(() => webPool.query(
+      'DELETE FROM account_deletion_requests WHERE id = $1::uuid',
+      [deletionRequests[0].id]
+    ));
+    await expectPermissionDenied(() => webPool.query('TRUNCATE account_deletion_requests'));
+    console.log('PASS test:roles: web can read and update deletion requests but cannot DELETE or TRUNCATE');
 
     stage = 'proving web cannot update ledger entries';
     await expectPermissionDenied(() => webPool.query('UPDATE ledger_entries SET amount = amount WHERE false'));

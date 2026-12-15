@@ -1,6 +1,7 @@
 jest.mock('../../src/db.service', () => ({
   withTransaction: jest.fn(),
   read: jest.fn(),
+  query: jest.fn(),
 }));
 jest.mock('../../src/modules/catalog.service', () => ({
   assertNotRentalListing: jest.fn(),
@@ -37,6 +38,46 @@ describe('listings.service submission flow', () => {
     jest.clearAllMocks();
     users.isIdVerificationRequired.mockResolvedValue(false);
     users.isApprovedSeller.mockResolvedValue(true);
+  });
+
+  test('FR-89: own listing query includes rejection_reason and rejects no other seller data', async () => {
+    db.query.mockResolvedValue({
+      rows: [{ id: 'listing-1', seller_id: 'seller-1', rejection_reason: 'Photos are unclear' }],
+    });
+    await listings.getOwnListings('seller-1');
+    expect(db.query.mock.calls[0][0]).toContain('l.rejection_reason');
+    expect(db.query.mock.calls[0][1]).toEqual(['seller-1']);
+  });
+
+  test('FR-90: deleting a draft owner-owned listing is owner and status scoped', async () => {
+    const client = {
+      query: jest.fn()
+        .mockResolvedValueOnce({ rows: [{ seller_id: 'seller-1', status: 'draft' }] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] }),
+    };
+    db.withTransaction.mockImplementation((callback) => callback(client));
+    await expect(listings.deleteOwnDraftListing(
+      '11111111-1111-4111-8111-111111111111',
+      'seller-1'
+    )).resolves.toEqual({
+      deleted: true,
+      id: '11111111-1111-4111-8111-111111111111',
+    });
+  });
+
+  test('FR-90: cannot delete a published listing', async () => {
+    const client = {
+      query: jest.fn().mockResolvedValueOnce({ rows: [{ seller_id: 'seller-1', status: 'published' }] }),
+    };
+    db.withTransaction.mockImplementation((callback) => callback(client));
+    await expect(listings.deleteOwnDraftListing(
+      '11111111-1111-4111-8111-111111111111',
+      'seller-1'
+    )).rejects.toMatchObject({ statusCode: 409 });
   });
 
   describe('FR-68 Admin order listing summary', () => {

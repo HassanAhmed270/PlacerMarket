@@ -1,5 +1,6 @@
 const { Router } = require('express');
 const users = require('../modules/users.service');
+const accountDeletion = require('../modules/accountDeletion.service');
 const { requireAuth } = require('../middleware/auth');
 const { validateRegistration, validateLogin, validateLoginCode, validateStaffLogin, validateResetRequest, validatePasswordReset } = require('../lib/authValidation');
 const { createConfiguredRateLimiters } = require('../middleware/rateLimit');
@@ -198,6 +199,29 @@ router.patch('/me/city', requireAuth, limiters.security, async (req, res) => {
   }
   res.set('Cache-Control', 'private, no-store')
     .json(await users.updateCity(req.user.id, req.body.cityId)); // FR-03
+});
+
+router.post('/me/deletion-request', requireAuth, limiters.security, async (req, res) => {
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+  if (Object.keys(body).some((key) => !['password', 'reason'].includes(key)) ||
+      typeof body.password !== 'string' || body.password.length < 1 || body.password.length > 128 ||
+      (body.reason !== undefined && (typeof body.reason !== 'string' || body.reason.trim().length > 500))) {
+    throw new ValidationError('Provide only a current password and an optional reason of at most 500 characters.');
+  }
+  const result = await accountDeletion.createDeletionRequest(req.user.id, {
+    password: body.password,
+    reason: body.reason === undefined ? null : body.reason.trim() || null,
+  });
+  res.set('Cache-Control', 'private, no-store').status(201).json(result);
+});
+
+router.get('/me/deletion-request', requireAuth, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store').json(await accountDeletion.getOwnDeletionRequest(req.user.id));
+});
+
+router.delete('/me/deletion-request', requireAuth, limiters.security, async (req, res) => {
+  if (Object.keys(req.body || {}).length) throw new ValidationError('Cancellation takes no request fields.');
+  res.set('Cache-Control', 'private, no-store').json(await accountDeletion.cancelOwnDeletionRequest(req.user.id));
 });
 
 router.post('/seller-applications', requireAuth, async (req, res) => {

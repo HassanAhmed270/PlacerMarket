@@ -385,20 +385,20 @@ describe('FR-79b PostgreSQL migration runner', () => {
     const schema = newSchemaName();
     await resetPgBossSchema();
     const applied = await runMigrations({ databaseUrl, schema, migrationsDir: phase4MigrationDir });
-    // Migrations 040 through 043 add four migrations to the full schema run.
-    expect(applied).toHaveLength(43);
+    // Migrations 040 through 045 add six migrations to the full schema run.
+    expect(applied).toHaveLength(45);
 
     const relations = await db.query(
       `SELECT table_name FROM information_schema.tables
        WHERE table_schema = $1 AND table_name = ANY($2::text[]) ORDER BY table_name`,
       [schema, [
         'delivery_outcomes', 'reservations', 'supported_delivery_cities', 'payments', 'refunds', 'ledger_entries',
-        'webhook_inbox', 'money_audit_events', 'order_exceptions',
+        'webhook_inbox', 'money_audit_events', 'order_exceptions', 'account_deletion_requests',
       ]]
     );
     expect(relations.rows.map((row) => row.table_name)).toEqual([
-      'delivery_outcomes', 'ledger_entries', 'money_audit_events', 'order_exceptions', 'payments', 'refunds',
-      'reservations', 'supported_delivery_cities', 'webhook_inbox',
+      'account_deletion_requests', 'delivery_outcomes', 'ledger_entries', 'money_audit_events',
+      'order_exceptions', 'payments', 'refunds', 'reservations', 'supported_delivery_cities', 'webhook_inbox',
     ]);
     const exceptionConstraints = await db.query(
       `SELECT conname, pg_get_constraintdef(oid) AS definition

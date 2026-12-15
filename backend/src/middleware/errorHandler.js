@@ -29,6 +29,7 @@ function errorHandler(err, req, res, next) {
       : statusCode === 400 ? 'Invalid request body' : 'Internal server error';
   const body = { error: message };
   if (statusCode < 500 && typeof err.code === 'string') body.code = err.code;
+  if (statusCode < 500 && Array.isArray(err.blockers)) body.blockers = err.blockers;
   if (statusCode >= 500) body.requestId = req.requestId;
   if (err.frCode) body.frCode = err.frCode; // NotYetSpecifiedError
   if (statusCode >= 500) {

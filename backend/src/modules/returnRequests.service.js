@@ -486,6 +486,19 @@ async function getAdminReturnRequest(returnId) {
   return rows[0];
 }
 
+/** FR-88: an open return involving either order party blocks anonymization. */
+async function hasOpenAccountDeletionReturnRequest(client, userId) {
+  const { rows } = await client.query(
+    `SELECT 1 FROM return_requests request
+     JOIN orders order_row ON order_row.id = request.order_id
+     WHERE (order_row.buyer_id = $1::uuid OR order_row.seller_id = $1::uuid)
+       AND request.status IN ('requested', 'seller_responded')
+     LIMIT 1`,
+    [userId]
+  );
+  return rows.length > 0;
+}
+
 module.exports = {
   fileReturnRequest,
   respondToReturnRequest,
@@ -498,4 +511,5 @@ module.exports = {
   hasOpenReturnRequest,
   listAdminReturnRequests,
   getAdminReturnRequest,
+  hasOpenAccountDeletionReturnRequest,
 };

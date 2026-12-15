@@ -173,7 +173,12 @@ async function startWorker({
     await queue.boss.work(
       QUEUES.MEDIA,
       { batchSize: 1, localConcurrency: WORKER_CONCURRENCY[QUEUES.MEDIA], transactional: false },
-      withQueueFailureCounter(async ([job]) => media.processListingImage(job.data?.listingImageId))
+      withQueueFailureCounter(async ([job]) => {
+        if (Array.isArray(job.data?.cleanupKeys)) {
+          return media.cleanupListingObjects(job.data.cleanupKeys);
+        }
+        return media.processListingImage(job.data?.listingImageId);
+      })
     );
     await queue.boss.work(
       QUEUES.LISTING_SEARCH,

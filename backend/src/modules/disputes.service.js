@@ -1051,6 +1051,19 @@ async function getResolvedResolutionAmount(orderId) {
   return rows[0] ? rows[0].resolution_amount_to_buyer : null;
 }
 
+/** FR-88: an open dispute involving either order party blocks anonymization. */
+async function hasOpenAccountDeletionDispute(client, userId) {
+  const { rows } = await client.query(
+    `SELECT 1 FROM disputes dispute
+     JOIN orders order_row ON order_row.id = dispute.order_id
+     WHERE (order_row.buyer_id = $1::uuid OR order_row.seller_id = $1::uuid)
+       AND dispute.status IN ('open', 'seller_responded')
+     LIMIT 1`,
+    [userId]
+  );
+  return rows.length > 0;
+}
+
 module.exports = {
   fileDispute,
   getBuyerDisputeFilingStatus,
@@ -1069,4 +1082,5 @@ module.exports = {
   hasOpenDispute,
   hasOpenDisputeInTransaction,
   getResolvedResolutionAmount,
+  hasOpenAccountDeletionDispute,
 };

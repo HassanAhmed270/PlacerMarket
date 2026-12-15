@@ -553,6 +553,19 @@ async function getHeldOrdersWithDisputeStatus() {
   return rows;
 }
 
+/** FR-88: unresolved payout holds for a seller block account anonymization. */
+async function hasOpenAccountDeletionPayoutHold(client, userId) {
+  const { rows } = await client.query(
+    `SELECT 1 FROM payout_holds hold
+     JOIN orders order_row ON order_row.id = hold.order_id
+     WHERE order_row.seller_id = $1::uuid
+       AND hold.state IN ('held', 'paused_for_dispute')
+     LIMIT 1`,
+    [userId]
+  );
+  return rows.length > 0;
+}
+
 module.exports = {
   startHold,
   startHoldForReservationOrder,
@@ -571,4 +584,5 @@ module.exports = {
   isOrderPayoutReleased,
   handleDisputeResolved,
   getHeldOrdersWithDisputeStatus,
+  hasOpenAccountDeletionPayoutHold,
 };

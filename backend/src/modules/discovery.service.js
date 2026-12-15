@@ -696,7 +696,12 @@ async function getSellerPublicCard(sellerId) {
   };
 }
 
+/** FR-88: favorites are account-owned data and are removed during anonymization. */
+async function deleteUserFavoritesForAccountDeletion(client, userId) {
+  await client.query('DELETE FROM favorites WHERE user_id = $1::uuid', [userId]);
+}
+
 module.exports = {
   searchListings, filterListings, getListingDetail, listPublicListingReviews, getListingStatus, addFavorite, removeFavorite, getFavorites,
-  buildShareUrl, getSellerPublicCard, getSearchVocabulary,
+  buildShareUrl, getSellerPublicCard, getSearchVocabulary, deleteUserFavoritesForAccountDeletion,
 };

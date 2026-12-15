@@ -7,6 +7,7 @@ const sellerPayouts = require('../modules/sellerPayouts.service');
 const sellerHeldFunds = require('../modules/sellerHeldFunds.service');
 const settlementConsistency = require('../modules/settlementConsistency.service');
 const reservations = require('../modules/reservations.service');
+const accountDeletion = require('../modules/accountDeletion.service');
 const queue = require('../lib/queue');
 const { requireAuth, requirePermission } = require('../middleware/auth');
 const { ValidationError, NotFoundError } = require('../lib/errors');
@@ -461,6 +462,27 @@ router.post(
 
 router.get('/seller-applications', requirePermission('seller_application.approve'), async (req, res) => {
   res.json(await admin.getSellerApplicationQueue({ status: req.query.status || 'pending' })); // FR-07b
+});
+
+router.get('/account-deletion-requests', requirePermission('account_deletion.review'), limiters.adminOps, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store')
+    .json(await accountDeletion.listAdminDeletionRequests(req.query.status || 'pending'));
+});
+
+router.post('/account-deletion-requests/:id/approve', requirePermission('account_deletion.review'), limiters.adminOps, async (req, res) => {
+  if (Object.keys(req.body || {}).length) throw new ValidationError('Approval takes no request fields.');
+  res.set('Cache-Control', 'private, no-store')
+    .json(await accountDeletion.approveDeletionRequest(req.params.id, req.user.id));
+});
+
+router.post('/account-deletion-requests/:id/reject', requirePermission('account_deletion.review'), limiters.adminOps, async (req, res) => {
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+  if (Object.keys(body).some((key) => key !== 'reviewNote') || typeof body.reviewNote !== 'string' ||
+      !body.reviewNote.trim() || body.reviewNote.trim().length > 500) {
+    throw new ValidationError('A rejection reviewNote between 1 and 500 characters is required.');
+  }
+  res.set('Cache-Control', 'private, no-store')
+    .json(await accountDeletion.rejectDeletionRequest(req.params.id, req.user.id, body.reviewNote));
 });
 
 router.get('/payouts', requirePermission('payout.review'), limiters.security, async (_req, res) => {

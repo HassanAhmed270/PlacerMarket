@@ -365,6 +365,19 @@ async function getOrderChargebackStatuses(orderIds) {
   return Array.from(statusesByOrderId, ([orderId, chargebacks]) => ({ orderId, chargebacks }));
 }
 
+/** FR-88: an open chargeback involving either order party blocks anonymization. */
+async function hasOpenAccountDeletionChargeback(client, userId) {
+  const { rows } = await client.query(
+    `SELECT 1 FROM chargebacks chargeback
+     JOIN orders order_row ON order_row.id = chargeback.order_id
+     WHERE (order_row.buyer_id = $1::uuid OR order_row.seller_id = $1::uuid)
+       AND chargeback.status = 'open'
+     LIMIT 1`,
+    [userId]
+  );
+  return rows.length > 0;
+}
+
 module.exports = {
   recordChargeback,
   resolveChargeback,
@@ -372,4 +385,5 @@ module.exports = {
   listAdminChargebacks,
   getAdminChargeback,
   getOrderChargebackStatuses,
+  hasOpenAccountDeletionChargeback,
 };

@@ -616,6 +616,27 @@ async function getCodAmountDue(orderId) {
   return rows[0];
 }
 
+/** FR-88: block account anonymization while either side has an unfinished order. */
+async function hasOpenAccountDeletionOrder(client, userId) {
+  const { rows } = await client.query(
+    `SELECT 1 FROM orders
+     WHERE (buyer_id = $1::uuid OR seller_id = $1::uuid)
+       AND status NOT IN ('completed'::order_status, 'cancelled'::order_status)
+     LIMIT 1`,
+    [userId]
+  );
+  return rows.length > 0;
+}
+
+/** FR-88: redact buyer delivery text while preserving the order ledger row. */
+async function redactBuyerOrderAddressesForAccountDeletion(client, userId) {
+  await client.query(
+    `UPDATE orders SET delivery_address = 'Address removed'
+     WHERE buyer_id = $1::uuid AND delivery_address <> 'Address removed'`,
+    [userId]
+  );
+}
+
 module.exports = {
   createBagEntry,
   checkoutFromBag,
@@ -647,4 +668,6 @@ module.exports = {
   getAdminReservationOrderContext,
   getCodAmountDue,
   lockReviewOrder,
+  hasOpenAccountDeletionOrder,
+  redactBuyerOrderAddressesForAccountDeletion,
 };

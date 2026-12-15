@@ -62,6 +62,7 @@ const ADMIN_ONLY_ACTIONS = new Set([
   'advertising.manage', // FR-59
   'operations.view', // FR-55
   'search.synonyms.manage', // FR-80a
+  'account_deletion.review', // FR-88
 ]);
 
 /**
