@@ -100,6 +100,15 @@ describe('admin routes: permission gates at the route layer', () => {
     expect(res.status).toBe(403);
   });
 
+  test.each([
+    ['get', '/api/admin/account-deletion-requests'],
+    ['post', '/api/admin/account-deletion-requests/x/approve'],
+    ['post', '/api/admin/account-deletion-requests/x/reject'],
+  ])('FR-88: moderator is blocked (403) from account deletion review %s %s', async (method, path) => {
+    const response = await request(appAs('moderator'))[method](path).send({});
+    expect(response.status).toBe(403);
+  });
+
   test.each(DELIVERY_ADMIN_ONLY_PATHS)('buyer, seller, and moderator are blocked on delivery admin $method $path', async ({ method, path }) => {
     for (const role of ['buyer', 'seller', 'moderator']) {
       const res = await request(appAs(role))[method](path).send({});

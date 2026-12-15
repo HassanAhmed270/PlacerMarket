@@ -172,6 +172,7 @@ later): `orders.service.createBagEntry()` (reads `conversations`),
 | 9b. Returns | FR-43, FR-45, FR-56 | `modules/returnRequests.service.js` | return_requests |
 | 9c. Chargebacks | FR-57–58 | `modules/chargebacks.service.js` | chargebacks |
 | 9d. Seller Held Funds | FR-65 | `modules/sellerHeldFunds.service.js` | seller_held_funds |
+| Account Deletion | FR-88 | `modules/accountDeletion.service.js` | account_deletion_requests |
 | 10. Commission & Settlement | FR-46–50a | `modules/settlement.service.js` | platform_settings, settlements |
 | 11. Notifications | FR-51 | `modules/notifications.service.js` | notifications |
 | 12. Administration | FR-52–59 | `modules/admin.service.js` | **none** — thin orchestration only |
@@ -185,6 +186,12 @@ approval and seller pause/removal call the shared predicates synchronously;
 blocked revision notices use the existing notification event/queue path.
 Reservation Buy uses `users.service.js` to lock the buyer and
 `orders.service.js` to cancel expired owning orders before closing reservations.
+
+`modules/accountDeletion.service.js` coordinates anonymization through the
+owning users, orders, reservations, listings, discovery, notifications,
+disputes, returns, chargebacks and payout services. Its Admin queue is a
+bounded cross-module view; action-time blocker checks call their owning
+services in the same transaction.
 
 For FR-63a moderator take-downs, `listings.service.js` reads live reservation
 state through `reservations.service.js`; `escrowPayments.service.js` injects
