@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, DEV_FAKES_BANNER } from './lib/api.js'
+import AuthenticatorSetup from './AuthenticatorSetup.jsx'
 
 function AccountWorkspace({ onSignOut }) {
   const [message, setMessage] = useState('')
@@ -7,8 +8,6 @@ function AccountWorkspace({ onSignOut }) {
   const [application, setApplication] = useState(null)
   const [profile, setProfile] = useState(null)
   const [payout, setPayout] = useState(null)
-  const [setup, setSetup] = useState(null)
-  const [backupCodes, setBackupCodes] = useState([])
   const [grant, setGrant] = useState('')
   const [passwordGrant, setPasswordGrant] = useState('')
   const [busy, setBusy] = useState(false)
@@ -205,16 +204,7 @@ function AccountWorkspace({ onSignOut }) {
         {profile && <p className="account-meta">Seller profile · {profile.is_approved ? 'Approved' : 'Not approved'} · Identity {profile.id_verified ? 'verified' : 'not yet verified'}</p>}
       </section>
 
-      <section className="workspace-card" aria-labelledby="authenticator-title">
-        <p className="eyebrow">Account security</p><h2 id="authenticator-title">Authenticator setup</h2>
-        {!setup && backupCodes.length === 0 && <button className="button button-secondary" disabled={busy} onClick={() => perform(async () => { setSetup(await api.beginAuthenticatorEnrollment()); setMessage('Add this secret to your authenticator app, then confirm a current code.') })}>Start authenticator setup</button>}
-        {setup && <div className="secret-panel"><p>Enter this secret into your authenticator app. QR setup is planned for a later phase.</p><code>{setup.secret}</code><p className="break-anywhere">{setup.otpauthUri}</p>
-          <form onSubmit={(event) => { event.preventDefault(); const code = new FormData(event.currentTarget).get('enrollmentCode'); perform(async () => { const result = await api.confirmAuthenticatorEnrollment(code); setBackupCodes(result.backupCodes); setSetup(null); setMessage('Authenticator enabled. Save your recovery codes now; they are shown only once.') }) }}>
-            <label>Current six-digit code<input name="enrollmentCode" inputMode="numeric" pattern="\d{6}" required /></label><button className="button button-primary" disabled={busy}>Confirm authenticator</button>
-          </form>
-        </div>}
-        {backupCodes.length > 0 && <div className="backup-codes"><p>Store these ten single-use recovery codes securely. They will disappear when you leave this page.</p><ul>{backupCodes.map((code) => <li key={code}><code>{code}</code></li>)}</ul><button className="text-button" onClick={() => setBackupCodes([])}>I saved these codes</button></div>}
-      </section>
+      <AuthenticatorSetup onMessage={setMessage} onError={setError} />
 
       <section className="workspace-card" aria-labelledby="payout-title">
         <p className="eyebrow">Seller payout</p><h2 id="payout-title">Payout details</h2>

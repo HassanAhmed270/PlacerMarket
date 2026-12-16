@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api } from './lib/api.js'
-import { getLoginReturnTo } from './lib/browse.js'
 import { buildRegistrationPayload } from './lib/authForm.js'
 import { isTurnstileEnabled, submitWithTurnstile, withChallengeToken } from './lib/turnstile.js'
 
@@ -86,7 +85,7 @@ function AuthScreen() {
   useEffect(() => {
     if (path !== '/login' && path !== '/account') return undefined
     api.refresh().then((result) => {
-      acceptAccessToken(result.accessToken)
+      acceptAccessToken(result.accessToken, { freshSignIn: false })
     }).catch(() => {})
     return undefined
   }, [path])
@@ -125,14 +124,10 @@ function AuthScreen() {
     setError('')
   }
 
-  function acceptAccessToken(token) {
+  function acceptAccessToken(token, { freshSignIn = true } = {}) {
     api.setAccessToken(token)
     setAccessToken(token)
-    window.dispatchEvent(new Event('poshaak:auth-changed'))
-    const destination = getLoginReturnTo(window.location.search)
-    window.history.replaceState({}, '', destination)
-    if (destination === '/account') setPath('/account')
-    window.dispatchEvent(new PopStateEvent('popstate'))
+    window.dispatchEvent(new CustomEvent('poshaak:auth-changed', { detail: { freshSignIn } }))
   }
 
   if (accessToken) {
@@ -190,11 +185,11 @@ function AuthScreen() {
         }
       } else if (path === '/login' && challenge) {
         const result = await api.verifyEmailCode({ email: form.get('email'), loginAttemptId: attemptId, code: form.get('code') })
-        acceptAccessToken(result.accessToken)
+        acceptAccessToken(result.accessToken, { freshSignIn: true })
         setNotice('You are signed in. Your access token is held in memory for this page.')
       } else if (path === '/login' && staffFactor) {
         const result = await api.staffLogin({ email: form.get('email'), password: form.get('password'), code: form.get('code') })
-        acceptAccessToken(result.accessToken)
+        acceptAccessToken(result.accessToken, { freshSignIn: true })
         setNotice('You are signed in. Your access token is held in memory for this page.')
       } else if (path === '/login') {
         const credentials = { email: form.get('email'), password: form.get('password') }
@@ -206,7 +201,7 @@ function AuthScreen() {
           return
         }
         if (result.accessToken) {
-          acceptAccessToken(result.accessToken)
+          acceptAccessToken(result.accessToken, { freshSignIn: true })
         } else if (result.factor === 'email') {
           setAttemptId(result.loginAttemptId)
           setChallenge(true)

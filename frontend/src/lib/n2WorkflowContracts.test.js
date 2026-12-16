@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-const [accountSource, adminAppSource, listingSource] = await Promise.all([
+const [accountSource, adminAppSource, listingSource, appSource, authScreenSource] = await Promise.all([
   readFile(new URL('../AccountWorkspace.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../AdminApp.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../ListingWorkspace.jsx', import.meta.url), 'utf8'),
+  readFile(new URL('../App.jsx', import.meta.url), 'utf8'),
+  readFile(new URL('../AuthScreen.jsx', import.meta.url), 'utf8'),
 ])
 
 test('FR-53: seller application review is routed to Admin, not the buyer account page', () => {
@@ -23,4 +25,10 @@ test('FR-08: listing form submits pass through the single-flight guard', () => {
 test('FR-74: front, back, and detail photo inputs are required', () => {
   assert.match(listingSource, /\['front', 'Front \(required\)'\][\s\S]*\['back', 'Back \(required\)'\][\s\S]*\['other', 'Other \/ detail \(required\)'\]/)
   assert.match(listingSource, /required={!slot\.startsWith\('optional'\)}/)
+})
+
+test('FR-83c: /login does not redirect to /account while authenticator enrollment is required', () => {
+  assert.match(appSource, /sessionState === 'enrollmentRequired'/)
+  assert.doesNotMatch(authScreenSource, /window\.history\.replaceState\(\{\}, '', destination\)/)
+  assert.match(authScreenSource, /poshaak:auth-changed/)
 })

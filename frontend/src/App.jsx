@@ -5,6 +5,8 @@ import AuthScreen from './AuthScreen.jsx'
 import { api } from './lib/api.js'
 import { getBuyDestination } from './lib/browse.js'
 import { canAccess } from './lib/navigation.js'
+import { decideSessionSync } from './lib/sessionSync.js'
+import AuthenticatorSetup from './AuthenticatorSetup.jsx'
 import './App.css'
 
 const SearchPage = lazy(() => import('./SearchPage.jsx'))
@@ -73,28 +75,53 @@ function App() {
 
   useEffect(() => {
     let active = true
-    async function syncUser() {
+    async function syncUser(event) {
+      const freshSignIn = Boolean(event?.detail?.freshSignIn)
       if (!api.isAuthenticated()) {
-        setUser(null)
-        setSessionState('ready')
+        const decision = decideSessionSync({ eventKind: 'auth-changed', tokenPresent: false })
+        if (!active) return
+        if (decision.clearToken) api.clearAccessToken()
+        setUser(decision.user)
+        setSessionState(decision.sessionState)
         return
       }
+      const loading = decideSessionSync({ eventKind: 'auth-changed', tokenPresent: true })
+      if (!active) return
+      setUser(loading.user)
+      setSessionState(loading.sessionState)
+      setSessionError('')
       try {
         const currentUser = await api.getMe()
         if (!active) return
-        setUser(currentUser)
+        const decision = decideSessionSync({
+          eventKind: 'getMe',
+          freshSignIn,
+          outcome: { ok: true, user: currentUser },
+        })
+        setUser(decision.user)
         setSessionError('')
-        setSessionState('ready')
+        setSessionState(decision.sessionState)
+        if (decision.sessionState === 'ready' && freshSignIn) {
+          window.history.replaceState({}, '', '/account')
+          setPath('/account')
+        }
       } catch (cause) {
         if (!active) return
-        if (cause.status === 401 || cause.status === 403) {
-          api.clearAccessToken()
-          setUser(null)
-          setSessionState('ready')
-        } else {
-          setSessionError(cause.payload?.error || cause.message || 'We could not load your account.')
-          setSessionState('error')
-        }
+        const decision = decideSessionSync({
+          eventKind: 'getMe',
+          freshSignIn,
+          outcome: {
+            status: cause.status,
+            message: cause.payload?.error || cause.message,
+            payload: cause.payload,
+          },
+        })
+        if (decision.clearToken) api.clearAccessToken()
+        setUser(decision.user)
+        setSessionError(decision.status
+          ? `We could not load your account (HTTP ${decision.status}).`
+          : cause.payload?.error || cause.message || 'We could not load your account.')
+        setSessionState(decision.sessionState)
       }
     }
     window.addEventListener('poshaak:auth-changed', syncUser)
@@ -110,21 +137,49 @@ function App() {
     let active = true
     api.refresh().then(async (session) => {
       api.setAccessToken(session.accessToken)
-      const currentUser = await api.getMe()
-      if (!active) return
-      setUser(currentUser)
-      setSessionError('')
-      setSessionState('ready')
+      try {
+        const currentUser = await api.getMe()
+        if (!active) return
+        const decision = decideSessionSync({
+          eventKind: 'mount-refresh',
+          outcome: { ok: true, user: currentUser },
+        })
+        setUser(decision.user)
+        setSessionError('')
+        setSessionState(decision.sessionState)
+      } catch (cause) {
+        if (!active) return
+        const decision = decideSessionSync({
+          eventKind: 'mount-refresh',
+          outcome: {
+            status: cause.status,
+            message: cause.payload?.error || cause.message,
+            payload: cause.payload,
+          },
+        })
+        if (decision.clearToken) api.clearAccessToken()
+        setUser(decision.user)
+        setSessionError(decision.status
+          ? `We could not load your account (HTTP ${decision.status}).`
+          : cause.payload?.error || cause.message || 'We could not restore your session.')
+        setSessionState(decision.sessionState)
+      }
     }).catch((cause) => {
       if (!active) return
-      if (cause.status === 401 || cause.status === 403) {
-        api.clearAccessToken()
-        setUser(null)
-        setSessionState('ready')
-      } else {
-        setSessionError(cause.payload?.error || cause.message || 'We could not restore your session.')
-        setSessionState('error')
-      }
+      const decision = decideSessionSync({
+        eventKind: 'mount-refresh',
+        outcome: {
+          status: cause.status,
+          message: cause.payload?.error || cause.message,
+          payload: cause.payload,
+        },
+      })
+      if (decision.clearToken) api.clearAccessToken()
+      setUser(decision.user)
+      setSessionError(decision.status
+        ? `We could not restore your session (HTTP ${decision.status}).`
+        : cause.payload?.error || cause.message || 'We could not restore your session.')
+      setSessionState(decision.sessionState)
     })
     return () => { active = false }
   }, [sessionRetry])
@@ -138,6 +193,57 @@ function App() {
     }
     api.clearAccessToken()
     setUser(null)
+    setSessionState('ready')
+    window.history.replaceState({}, '', '/login')
+    setPath('/login')
+  }
+
+  if (sessionState === 'loading') {
+    return <main className="route-loading" role="status">Restoring your account session…</main>
+  }
+  if (sessionState === 'enrollmentRequired') {
+    return (
+      <main className="auth-shell">
+        <section className="auth-card">
+          <p className="eyebrow">Secure account access</p>
+          <h1>Set up your authenticator</h1>
+          <p>Your seller account needs an authenticator app before you can continue.</p>
+          <AuthenticatorSetup
+            onConfirmed={async () => {
+              try {
+                const currentUser = await api.getMe()
+                setUser(currentUser)
+                setSessionError('')
+              } catch (cause) {
+                setSessionError(cause.payload?.error || cause.message || 'We could not load your account.')
+              }
+            }}
+            onSaved={async () => {
+              setSessionState('loading')
+              try {
+                const currentUser = await api.getMe()
+                setUser(currentUser)
+                setSessionError('')
+                setSessionState('ready')
+                window.history.replaceState({}, '', '/account')
+                setPath('/account')
+              } catch (cause) {
+                setSessionError(cause.payload?.error || cause.message || 'We could not load your account.')
+                setSessionState('error')
+              }
+            }}
+          />
+          <button className="button button-secondary" type="button" onClick={signOut}>Sign out</button>
+        </section>
+      </main>
+    )
+  }
+  if (sessionState === 'error') {
+    return <main className="route-loading">
+      <p role="alert">{sessionError}</p>
+      <button className="text-button" type="button" onClick={() => { setSessionState('loading'); setSessionRetry((value) => value + 1) }}>Retry</button>
+      <button className="text-button" type="button" onClick={signOut}>Sign in again</button>
+    </main>
   }
 
   if (path === '/admin' || path.startsWith('/admin/')) {
@@ -146,16 +252,6 @@ function App() {
         <AdminApp path={path} />
       </Suspense>
     )
-  }
-
-  if (sessionState === 'loading') {
-    return <main className="route-loading" role="status">Restoring your account session…</main>
-  }
-  if (sessionState === 'error') {
-    return <main className="route-loading">
-      <p role="alert">{sessionError}</p>
-      <button className="text-button" type="button" onClick={() => { setSessionState('loading'); setSessionRetry((value) => value + 1) }}>Retry</button>
-    </main>
   }
 
   let page
