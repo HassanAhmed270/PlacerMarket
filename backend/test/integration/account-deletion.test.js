@@ -3,7 +3,7 @@ const app = require('../../src/app');
 const request = require('supertest');
 const users = require('../../src/modules/users.service');
 const deletion = require('../../src/modules/accountDeletion.service');
-const { ForbiddenError, ValidationError, ConflictError } = require('../../src/lib/errors');
+const { ForbiddenError, ConflictError } = require('../../src/lib/errors');
 const { createFixture } = require('./fixtures');
 const nextTestPhone = require('../helpers/testPhone');
 
@@ -294,18 +294,13 @@ describe('FR-88 account deletion workflow on PostgreSQL', () => {
       });
   });
 
-  test('FR-88: the last Admin and Moderator accounts cannot submit deletion requests', async () => {
+  test('FR-88: Admin and Moderator accounts cannot submit deletion requests', async () => {
     const admin = await createAccount({ role: 'admin' });
     const moderator = await createAccount({ role: 'moderator' });
-    const { rows: adminRows } = await db.query(
-      `SELECT count(*)::int AS count FROM users
-       WHERE role = 'admin'::user_role AND is_suspended = FALSE AND deleted_at IS NULL`
-    );
-    expect(adminRows[0].count).toBe(1);
     await expect(deletion.createDeletionRequest(admin.id, { password: PASSWORD }))
-      .rejects.toBeInstanceOf(ValidationError);
+      .rejects.toThrow('Admin accounts cannot be deleted');
     await expect(deletion.createDeletionRequest(moderator.id, { password: PASSWORD }))
-      .rejects.toBeInstanceOf(ValidationError);
+      .rejects.toThrow('Moderator accounts cannot be deleted');
   });
 
   test('FR-88: deletion-request endpoints reject unauthenticated callers', async () => {
