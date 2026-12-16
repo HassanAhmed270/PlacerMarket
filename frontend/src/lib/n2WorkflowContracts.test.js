@@ -32,3 +32,9 @@ test('FR-83c: /login does not redirect to /account while authenticator enrollmen
   assert.doesNotMatch(authScreenSource, /window\.history\.replaceState\(\{\}, '', destination\)/)
   assert.match(authScreenSource, /poshaak:auth-changed/)
 })
+
+test('FR-83c: post-sign-in navigation uses the returnTo helper in normal and enrollment flows', () => {
+  assert.match(appSource, /postSignInDestination\(window\.location\.search\)/)
+  assert.equal((appSource.match(/postSignInDestination\(window\.location\.search\)/g) || []).length, 2)
+  assert.doesNotMatch(appSource, /replaceState\(\{\}, '', '\/account'\)/)
+})

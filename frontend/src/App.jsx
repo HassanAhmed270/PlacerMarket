@@ -5,7 +5,7 @@ import AuthScreen from './AuthScreen.jsx'
 import { api } from './lib/api.js'
 import { getBuyDestination } from './lib/browse.js'
 import { canAccess } from './lib/navigation.js'
-import { decideSessionSync } from './lib/sessionSync.js'
+import { decideSessionSync, postSignInDestination } from './lib/sessionSync.js'
 import AuthenticatorSetup from './AuthenticatorSetup.jsx'
 import './App.css'
 
@@ -102,8 +102,9 @@ function App() {
         setSessionError('')
         setSessionState(decision.sessionState)
         if (decision.sessionState === 'ready' && freshSignIn) {
-          window.history.replaceState({}, '', '/account')
-          setPath('/account')
+          const destination = postSignInDestination(window.location.search)
+          window.history.replaceState({}, '', destination)
+          setPath(destination)
         }
       } catch (cause) {
         if (!active) return
@@ -225,8 +226,9 @@ function App() {
                 setUser(currentUser)
                 setSessionError('')
                 setSessionState('ready')
-                window.history.replaceState({}, '', '/account')
-                setPath('/account')
+                const destination = postSignInDestination(window.location.search)
+                window.history.replaceState({}, '', destination)
+                setPath(destination)
               } catch (cause) {
                 setSessionError(cause.payload?.error || cause.message || 'We could not load your account.')
                 setSessionState('error')

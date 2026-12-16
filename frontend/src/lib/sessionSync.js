@@ -1,3 +1,9 @@
+import { getLoginReturnTo } from './browse.js'
+
+export function postSignInDestination(search = '') {
+  return getLoginReturnTo(search)
+}
+
 export function isAuthenticatorEnrollmentError(outcome) {
   if (!outcome || outcome.status !== 403) return false
   const message = `${outcome.message || ''} ${outcome.payload?.error || ''}`

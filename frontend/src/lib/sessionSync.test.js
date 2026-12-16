@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { decideSessionSync } from './sessionSync.js'
+import { decideSessionSync, postSignInDestination } from './sessionSync.js'
+
+test('FR-83c: postSignInDestination preserves a safe returnTo path', () => {
+  assert.equal(postSignInDestination('?returnTo=/orders/abc?x=1'), '/orders/abc?x=1')
+})
+
+test('FR-83c: postSignInDestination rejects unsafe or missing destinations', () => {
+  assert.equal(postSignInDestination('?returnTo=//evil.example'), '/account')
+  assert.equal(postSignInDestination('?returnTo=https://evil.example'), '/account')
+  assert.equal(postSignInDestination('?returnTo=/a\\b'), '/account')
+  assert.equal(postSignInDestination(''), '/account')
+  assert.equal(postSignInDestination('?returnTo='), '/account')
+})
 
 test('FR-83c: auth-changed with a token enters loading before getMe', () => {
   assert.deepEqual(
