@@ -16,7 +16,21 @@ test('FR-83c: postSignInDestination rejects unsafe or missing destinations', () 
 
 test('FR-83c: auth-changed with a token enters loading before getMe', () => {
   assert.deepEqual(
-    decideSessionSync({ eventKind: 'auth-changed', tokenPresent: true }),
+    decideSessionSync({ eventKind: 'auth-changed', tokenPresent: true, freshSignIn: true }),
+    { sessionState: 'loading', user: null, clearToken: false },
+  )
+})
+
+test('FR-83c: non-fresh auth-changed keeps a loaded session ready', () => {
+  assert.deepEqual(
+    decideSessionSync({ eventKind: 'auth-changed', tokenPresent: true, freshSignIn: false, userLoaded: true }),
+    { sessionState: 'ready', user: null, clearToken: false },
+  )
+})
+
+test('FR-83c: fresh auth-changed still enters loading', () => {
+  assert.deepEqual(
+    decideSessionSync({ eventKind: 'auth-changed', tokenPresent: true, freshSignIn: true, userLoaded: true }),
     { sessionState: 'loading', user: null, clearToken: false },
   )
 })

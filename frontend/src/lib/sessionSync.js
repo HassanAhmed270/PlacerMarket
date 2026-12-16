@@ -14,9 +14,16 @@ export function decideSessionSync({
   eventKind,
   tokenPresent = false,
   freshSignIn = false,
+  userLoaded = false,
   outcome = null,
 } = {}) {
   if (eventKind === 'auth-changed' && tokenPresent) {
+    if (!freshSignIn && userLoaded) {
+      return { sessionState: 'ready', user: null, clearToken: false }
+    }
+    if (!freshSignIn) {
+      return { sessionState: 'ready', user: null, clearToken: false }
+    }
     return { sessionState: 'loading', user: null, clearToken: false }
   }
   if (eventKind === 'auth-changed' && !tokenPresent) {

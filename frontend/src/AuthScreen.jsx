@@ -84,9 +84,12 @@ function AuthScreen() {
 
   useEffect(() => {
     if (path !== '/login' && path !== '/account') return undefined
-    api.refresh().then((result) => {
-      acceptAccessToken(result.accessToken, { freshSignIn: false })
-    }).catch(() => {})
+    if (!api.isAuthenticated()) {
+      api.refresh().then((result) => {
+        api.setAccessToken(result.accessToken)
+        setAccessToken(result.accessToken)
+      }).catch(() => {})
+    }
     return undefined
   }, [path])
 

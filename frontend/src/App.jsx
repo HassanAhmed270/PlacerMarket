@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { SiteLayout } from './SiteLayout.jsx'
 import HomePage from './HomePage.jsx'
 import AuthScreen from './AuthScreen.jsx'
@@ -66,6 +66,8 @@ function App() {
   const [sessionError, setSessionError] = useState('')
   const [signOutError, setSignOutError] = useState('')
   const [sessionRetry, setSessionRetry] = useState(0)
+  const syncInFlight = useRef(false)
+  const userLoaded = useRef(false)
 
   useEffect(() => {
     const onPopState = () => setPath(window.location.pathname)
@@ -76,18 +78,30 @@ function App() {
   useEffect(() => {
     let active = true
     async function syncUser(event) {
+      if (syncInFlight.current) return
       const freshSignIn = Boolean(event?.detail?.freshSignIn)
       if (!api.isAuthenticated()) {
         const decision = decideSessionSync({ eventKind: 'auth-changed', tokenPresent: false })
         if (!active) return
         if (decision.clearToken) api.clearAccessToken()
         setUser(decision.user)
+        userLoaded.current = false
         setSessionState(decision.sessionState)
         return
       }
-      const loading = decideSessionSync({ eventKind: 'auth-changed', tokenPresent: true })
+      syncInFlight.current = true
+      const loading = decideSessionSync({
+        eventKind: 'auth-changed',
+        tokenPresent: true,
+        freshSignIn,
+        userLoaded: userLoaded.current,
+      })
       if (!active) return
-      setUser(loading.user)
+      if (!freshSignIn) {
+        setSessionState('ready')
+      } else {
+        setUser(loading.user)
+      }
       setSessionState(loading.sessionState)
       setSessionError('')
       try {
@@ -99,6 +113,7 @@ function App() {
           outcome: { ok: true, user: currentUser },
         })
         setUser(decision.user)
+        userLoaded.current = true
         setSessionError('')
         setSessionState(decision.sessionState)
         if (decision.sessionState === 'ready' && freshSignIn) {
@@ -118,11 +133,25 @@ function App() {
           },
         })
         if (decision.clearToken) api.clearAccessToken()
-        setUser(decision.user)
-        setSessionError(decision.status
-          ? `We could not load your account (HTTP ${decision.status}).`
-          : cause.payload?.error || cause.message || 'We could not load your account.')
-        setSessionState(decision.sessionState)
+        if (decision.sessionState === 'enrollmentRequired') {
+          setUser(decision.user)
+          setSessionState(decision.sessionState)
+        } else if (!freshSignIn && (decision.status === 401 || decision.status === 403)) {
+          setUser(null)
+          userLoaded.current = false
+          setSessionState('ready')
+        } else if (!freshSignIn) {
+          setSessionError(cause.payload?.error || cause.message || 'We could not refresh your account.')
+          setSessionState('ready')
+        } else {
+          setUser(decision.user)
+          setSessionError(decision.status
+            ? `We could not load your account (HTTP ${decision.status}).`
+            : cause.payload?.error || cause.message || 'We could not load your account.')
+          setSessionState(decision.sessionState)
+        }
+      } finally {
+        syncInFlight.current = false
       }
     }
     window.addEventListener('poshaak:auth-changed', syncUser)
@@ -146,6 +175,7 @@ function App() {
           outcome: { ok: true, user: currentUser },
         })
         setUser(decision.user)
+        userLoaded.current = true
         setSessionError('')
         setSessionState(decision.sessionState)
       } catch (cause) {
@@ -194,6 +224,7 @@ function App() {
     }
     api.clearAccessToken()
     setUser(null)
+    userLoaded.current = false
     setSessionState('ready')
     window.history.replaceState({}, '', '/login')
     setPath('/login')

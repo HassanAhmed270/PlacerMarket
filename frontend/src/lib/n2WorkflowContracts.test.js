@@ -38,3 +38,11 @@ test('FR-83c: post-sign-in navigation uses the returnTo helper in normal and enr
   assert.equal((appSource.match(/postSignInDestination\(window\.location\.search\)/g) || []).length, 2)
   assert.doesNotMatch(appSource, /replaceState\(\{\}, '', '\/account'\)/)
 })
+
+test('FR-83c: AuthScreen mount restore does not dispatch and App guards sync re-entry', () => {
+  assert.match(authScreenSource, /if \(!api\.isAuthenticated\(\)\)/)
+  const restoreEffect = authScreenSource.match(/useEffect\(\(\) => \{\s*if \(path !== '\/login'.*?\n  \}, \[path\]\)/s)?.[0]
+  assert.ok(restoreEffect)
+  assert.doesNotMatch(restoreEffect, /acceptAccessToken|poshaak:auth-changed/)
+  assert.match(appSource, /if \(syncInFlight\.current\) return/)
+})
