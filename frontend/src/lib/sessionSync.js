@@ -14,13 +14,9 @@ export function decideSessionSync({
   eventKind,
   tokenPresent = false,
   freshSignIn = false,
-  userLoaded = false,
   outcome = null,
 } = {}) {
   if (eventKind === 'auth-changed' && tokenPresent) {
-    if (!freshSignIn && userLoaded) {
-      return { sessionState: 'ready', user: null, clearToken: false }
-    }
     if (!freshSignIn) {
       return { sessionState: 'ready', user: null, clearToken: false }
     }
@@ -30,6 +26,9 @@ export function decideSessionSync({
     return { sessionState: 'ready', user: null, clearToken: true }
   }
   if (eventKind === 'getMe' && outcome?.ok) {
+    return { sessionState: 'ready', user: outcome.user, clearToken: false }
+  }
+  if (eventKind === 'mount-refresh' && outcome?.ok) {
     return { sessionState: 'ready', user: outcome.user, clearToken: false }
   }
   if ((eventKind === 'getMe' || eventKind === 'mount-refresh') && isAuthenticatorEnrollmentError(outcome)) {
@@ -46,6 +45,14 @@ export function decideSessionSync({
   }
   if (eventKind === 'mount-refresh' && outcome?.status === 403) {
     return { sessionState: 'ready', user: null, clearToken: true }
+  }
+  if (outcome?.ok) {
+    return { sessionState: 'ready', user: outcome.user, clearToken: false }
+  }
+  if (outcome?.ok === false) {
+    return outcome.status
+      ? { sessionState: 'error', user: null, clearToken: false, status: outcome.status }
+      : { sessionState: 'error', user: null, clearToken: false }
   }
   if (outcome?.status) {
     return { sessionState: 'error', user: null, clearToken: false, status: outcome.status }

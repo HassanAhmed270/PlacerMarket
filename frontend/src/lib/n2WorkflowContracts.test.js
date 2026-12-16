@@ -46,3 +46,16 @@ test('FR-83c: AuthScreen mount restore does not dispatch and App guards sync re-
   assert.doesNotMatch(restoreEffect, /acceptAccessToken|poshaak:auth-changed/)
   assert.match(appSource, /if \(syncInFlight\.current\) return/)
 })
+
+test('FR-83c: every App session eventKind is covered by the sessionSync table test', async () => {
+  const eventKinds = [...appSource.matchAll(/eventKind:\s*'([^']+)'/g)].map((match) => match[1])
+  const tableTest = await readFile(new URL('./sessionSync.test.js', import.meta.url), 'utf8')
+  for (const eventKind of new Set(eventKinds)) {
+    assert.ok(tableTest.includes(`eventKind: '${eventKind}'`) || tableTest.includes(`['${eventKind}'`), `missing table coverage for ${eventKind}`)
+  }
+})
+
+test('FR-83c: mount-refresh success has an explicit sessionSync branch', async () => {
+  const sessionSource = await readFile(new URL('./sessionSync.js', import.meta.url), 'utf8')
+  assert.match(sessionSource, /eventKind === 'mount-refresh' && outcome\?\.ok/)
+})
