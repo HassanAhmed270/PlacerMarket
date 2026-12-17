@@ -123,6 +123,10 @@ It reads verification codes from the local outbox without printing them; registe
 
 The frontend's current `/checkout/soon` placeholder displays **Payments are off** and does not create a reservation or redirect to the gateway. Therefore, use the API-level script above to exercise payments; do not treat the browser placeholder or payment-return page as proof of funding. A return URL is informational only: the signed webhook worker is what funds an order. For payment-failure and late-capture cases, use the flow and disposable-database SQL in [backend/DEMO_RUN.md](../backend/DEMO_RUN.md). Never use that SQL against a shared or production database.
 
+### Verified local run
+
+The final local `npm.cmd run demo:smoke` run exited successfully and printed all 28 pass lines. Registration and email verification, seller application/Admin approval, Moderator listing/photo approval, buyer reservation, fake checkout, signed-webhook funding, Admin handover and delivery, payout eligibility after local timestamp backdating, a separate dispute, a successful fake system refund, a separate return request, and the remaining listing/cache checks all passed. The lifecycle was exercised through local APIs; the browser Buy flow remains the disabled-payments placeholder described above. No live payment, email, challenge, or payout provider was contacted.
+
 ## Boundaries and known workflow differences
 
 - `PAYMENTS_ENABLED=1` in the generated demo file is local-only. The fake gateway, fake challenge verifier, and fake email outbox are refused in `NODE_ENV=production`; the Render configuration remains unchanged and does not turn payments on.
