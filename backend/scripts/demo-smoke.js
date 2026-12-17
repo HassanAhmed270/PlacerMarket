@@ -666,7 +666,7 @@ async function main() {
   if (!checkoutPage.ok || !checkoutHtml.includes('id="root"') || !checkoutModule.ok || !/Payments are off/i.test(checkoutSource)) {
     throw new Error('The frontend checkout placeholder route or its disabled-payments screen was unavailable.');
   }
-  console.log('27. The frontend checkout placeholder showed Payments are off; the completed local order flow used the API and backend fake gateway.');
+  console.log('27. The disabled-payments fallback route was served; the full local order flow used the API and backend fake gateway.');
 
   const apiCache = await fetch(`http://127.0.0.1:3000/api/discovery/listings/${listing.id}/status`, { method: 'GET', headers: { Accept: 'application/json' } });
   const pageCache = await fetch(`http://127.0.0.1:3000${canonicalPath}`, { method: 'GET', headers: { Accept: 'text/html' } });

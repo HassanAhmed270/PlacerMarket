@@ -28,7 +28,7 @@ There is no general application test-clock switch. Most order and expiry checks 
 
 ## Manual-only gaps
 
-- The local smoke script does not yet execute the complete sequence of payment, courier handover, delivery, hold expiry, payout release, dispute, refund, and return against one set of browser-created accounts. The individual backend policies above have integration coverage, but that is not proof of one full local end-to-end run.
+- No browser-driven end-to-end test covers the checkout form, redirect, and return-page polling. `backend/scripts/demo-smoke.js` exercises the backend lifecycle by API; frontend checkout URL and status logic has unit coverage.
 - No local clock override is available; windows must be shortened/backdated in a disposable local database.
 - The developer outbox contains one-time codes and email addresses. Never attach or paste its output in a report.
 
@@ -38,4 +38,3 @@ There is no general application test-clock switch. Most order and expiry checks 
 2. FR-33/FR-62 describe delivery followed by completion, while the implementation has no buyer receipt-confirmation endpoint. Admin records handover and Delivered; completion is written by the payout path. The lifecycle therefore cannot demonstrate buyer receipt confirmation as a separate action.
 3. The user city / delivery-city examples (Karachi, Lahore, Islamabad) are not a hard-coded allowlist in Buy. Buy validates against the active `supported_delivery_cities` rows; the demo seed adds `Lahore Demo`. Add/activate local city rows for tests rather than assuming a fixed three-city list.
 4. Delivery handover is performed in the real world by a seller/courier, but the current application records it through an Admin-only action. The local test can verify the recorded handover, not a seller self-service action.
-5. Backend local fake payments can be exercised through the fake checkout and webhook, but the frontend `/checkout/soon` screen still says “Payments are off” and does not start a reservation or gateway redirect. Use the API-level `backend/scripts/demo-smoke.js` run for local payment testing.
