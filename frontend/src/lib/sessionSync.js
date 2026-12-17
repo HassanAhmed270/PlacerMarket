@@ -57,5 +57,8 @@ export function decideSessionSync({
   if (outcome?.status) {
     return { sessionState: 'error', user: null, clearToken: false, status: outcome.status }
   }
-  return { sessionState: 'error', user: null, clearToken: false }
+  if (outcome?.error) {
+    return { sessionState: 'error', user: null, clearToken: false }
+  }
+  return { sessionState: 'ready', user: outcome?.user || null, clearToken: false }
 }

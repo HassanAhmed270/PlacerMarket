@@ -17,7 +17,7 @@ function AuthScreen() {
   const [challengeCredentials, setChallengeCredentials] = useState(null)
   const [staffFactor, setStaffFactor] = useState(false)
   const [attemptId, setAttemptId] = useState('')
-  const [accessToken, setAccessToken] = useState('')
+  const [accessToken, setAccessToken] = useState(() => (api.isAuthenticated() ? 'session' : ''))
   const [busy, setBusy] = useState(false)
   const [challengeToken, setChallengeToken] = useState('')
   const [cities, setCities] = useState([])
@@ -84,12 +84,11 @@ function AuthScreen() {
 
   useEffect(() => {
     if (path !== '/login' && path !== '/account') return undefined
-    if (!api.isAuthenticated()) {
-      api.refresh().then((result) => {
-        api.setAccessToken(result.accessToken)
-        setAccessToken(result.accessToken)
-      }).catch(() => {})
-    }
+    if (api.isAuthenticated()) return undefined
+    api.refresh().then((result) => {
+      api.setAccessToken(result.accessToken)
+      setAccessToken(result.accessToken)
+    }).catch(() => {})
     return undefined
   }, [path])
 
