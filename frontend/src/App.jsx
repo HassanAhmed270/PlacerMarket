@@ -232,6 +232,14 @@ function App() {
     window.dispatchEvent(new PopStateEvent('popstate'))
   }
 
+  if (path === '/admin' || path.startsWith('/admin/')) {
+    return (
+      <Suspense fallback={<main className="route-loading" role="status">Loading Admin area…</main>}>
+        <AdminApp path={path} />
+      </Suspense>
+    )
+  }
+
   if (sessionState === 'loading') {
     return <main className="route-loading" role="status">Restoring your account session…</main>
   }
@@ -279,14 +287,6 @@ function App() {
       <button className="text-button" type="button" onClick={() => { setSessionState('loading'); setSessionRetry((value) => value + 1) }}>Retry</button>
       <button className="text-button" type="button" onClick={signOut}>Sign in again</button>
     </main>
-  }
-
-  if (path === '/admin' || path.startsWith('/admin/')) {
-    return (
-      <Suspense fallback={<main className="route-loading" role="status">Loading Admin area…</main>}>
-        <AdminApp path={path} />
-      </Suspense>
-    )
   }
 
   let page

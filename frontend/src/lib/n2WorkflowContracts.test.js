@@ -33,6 +33,14 @@ test('FR-83c: /login does not redirect to /account while authenticator enrollmen
   assert.match(authScreenSource, /poshaak:auth-changed/)
 })
 
+test('FR-83c: admin routes render before session loading and skip mount refresh', () => {
+  const adminBranchIndex = appSource.indexOf("if (path === '/admin' || path.startsWith('/admin/'))")
+  const loadingIndex = appSource.indexOf("if (sessionState === 'loading')")
+  assert.ok(adminBranchIndex >= 0)
+  assert.ok(loadingIndex > adminBranchIndex)
+  assert.match(appSource, /if \(currentPath === '\/admin' \|\| currentPath\.startsWith\('\/admin\/'\)\) return undefined/)
+})
+
 test('FR-83c: post-sign-in navigation uses the returnTo helper in normal and enrollment flows', () => {
   assert.match(appSource, /postSignInDestination\(window\.location\.search\)/)
   assert.equal((appSource.match(/postSignInDestination\(window\.location\.search\)/g) || []).length, 2)
