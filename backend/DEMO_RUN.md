@@ -1,5 +1,10 @@
 # Phase 3 local demo run
 
+> For the current repeatable local setup and order-policy coverage, use
+> [the local testing guide](../docs/LOCAL_TESTING.md) and
+> [the order test matrix](../docs/ORDER_TEST_MATRIX.md). This document retains
+> historical smoke evidence and scenario details.
+
 Use frontend origin `http://127.0.0.1:5173` and API base `http://127.0.0.1:3000/api`.
 Reason: keeping one hostname consistent lets the Secure, SameSite=Strict refresh cookie persist.
 

@@ -5,10 +5,26 @@ const apiBase = (process.env.DEMO_API_BASE_URL || 'http://127.0.0.1:3000/api').r
 const adminEmail = process.env.DEMO_ADMIN_EMAIL;
 const adminPassword = process.env.DEMO_ADMIN_PASSWORD;
 const adminTotpSecret = process.env.DEMO_ADMIN_TOTP_SECRET;
+const moderatorEmail = process.env.DEMO_MODERATOR_EMAIL;
+const moderatorPassword = process.env.DEMO_MODERATOR_PASSWORD;
+const moderatorTotpSecret = process.env.DEMO_MODERATOR_TOTP_SECRET;
+
+function isLocalApiTarget(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' && ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
+  } catch {
+    return false;
+  }
+}
 
 function ensureDemoOnly() {
   if (process.env.NODE_ENV === 'production' || process.env.DEV_FAKES !== '1') throw new Error('demo:smoke requires non-production DEV_FAKES=1.');
-  if (!adminEmail || !adminPassword || !adminTotpSecret) throw new Error('Run demo:seed and load backend/.demo.env before demo:smoke.');
+  if (!isLocalApiTarget(apiBase)) throw new Error('demo:smoke only accepts a localhost API target.');
+  if (!adminEmail || !adminPassword || !adminTotpSecret ||
+      !moderatorEmail || !moderatorPassword || !moderatorTotpSecret) {
+    throw new Error('Run demo:seed and load backend/.demo.env before demo:smoke.');
+  }
   if (!process.env.DEMO_DATABASE_URL || !process.env.DATABASE_URL) {
     throw new Error('demo:smoke requires both DEMO_DATABASE_URL and DATABASE_URL to be configured.');
   }
@@ -30,7 +46,7 @@ async function call(path, { method = 'GET', body, token } = {}) {
     headers: {
       Accept: 'application/json',
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(token ? { ['Authorization']: `Bearer ${token}` } : {}),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -42,7 +58,7 @@ async function call(path, { method = 'GET', body, token } = {}) {
 
 async function upload(path, bytes, token) {
   const response = await fetch(`${apiBase}/${path.replace(/^\/+/, '')}`, {
-    method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${token}` }, body: bytes,
+    method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/octet-stream', ['Authorization']: `Bearer ${token}` }, body: bytes,
   });
   const result = await response.json().catch(() => null);
   if (!response.ok) throw new Error(`POST /${path} failed (${response.status}): ${result?.error || 'request rejected'}`);
@@ -71,6 +87,24 @@ async function waitForCode(email, afterTime) {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error('Timed out waiting for the dev email outbox; confirm the worker is running with DEV_FAKES=1.');
+}
+
+async function getDemoSizeOptionId(db, subCategoryId) {
+  const { rows } = await db.query(
+    `SELECT sub_category.size_system, size_option.id AS size_option_id
+     FROM sub_categories sub_category
+     LEFT JOIN size_options size_option
+       ON size_option.size_system = sub_category.size_system AND size_option.is_active = TRUE
+     WHERE sub_category.id = $1
+     ORDER BY size_option.display_order, size_option.id
+     LIMIT 1`,
+    [subCategoryId]
+  );
+  const subCategory = rows[0];
+  if (!subCategory) throw new Error('Demo listing sub-category was not found.');
+  if (subCategory.size_system === 'none') return undefined;
+  if (!subCategory.size_option_id) throw new Error('Demo listing sub-category has no active size option.');
+  return subCategory.size_option_id;
 }
 
 function logDemoCompletion(sellerId, logger = console) {
@@ -127,6 +161,103 @@ async function waitForListingSnapshot(pathname, { includes = [], timeoutMs = 300
   throw new Error(`No snapshot for ${pathname} was generated.`);
 }
 
+async function createOrderTestListing(db, { sellerId, categoryId, subCategoryId, price, suffix }) {
+  const { rows } = await db.query(
+    `INSERT INTO listings
+       (seller_id, main_category_id, sub_category_id, condition, title, asking_price, status, published_at)
+     VALUES ($1, $2, $3, 'brand_new', $4, $5, 'published', now())
+     RETURNING id`,
+    [sellerId, categoryId, subCategoryId, `Local order test ${suffix}`, price]
+  );
+  return rows[0].id;
+}
+
+async function buyAndPay(db, listingId, buyerToken, buyerPhone, cityId) {
+  const reservation = await call(`listings/${listingId}/buy`, {
+    method: 'POST',
+    token: buyerToken,
+    body: {
+      address: {
+        recipientName: 'Demo Buyer',
+        phone: buyerPhone,
+        cityId,
+        addressLine1: '12 Local Demo Street',
+      },
+    },
+  });
+  if (!reservation?.orderId) throw new Error('Buy did not create an order.');
+
+  const payment = await call(`orders/${reservation.orderId}/payment`, {
+    method: 'POST',
+    token: buyerToken,
+  });
+  if (!payment?.checkoutUrl) throw new Error('Payment creation did not return a fake checkout URL.');
+  const checkoutUrl = new URL(payment.checkoutUrl);
+  if (checkoutUrl.origin !== new URL(apiBase).origin) {
+    throw new Error('Fake checkout must use the same local API origin.');
+  }
+  const checkoutPage = await fetch(checkoutUrl);
+  const checkoutHtml = await checkoutPage.text();
+  if (!checkoutPage.ok || !checkoutHtml.includes('Pay (success)')) {
+    throw new Error(`Fake checkout page failed (${checkoutPage.status}).`);
+  }
+
+  const providerPaymentRef = checkoutUrl.pathname.split('/').pop();
+  const completionUrl = new URL(
+    `/fake-gateway/checkout/${encodeURIComponent(providerPaymentRef)}/complete`,
+    checkoutUrl.origin
+  );
+  const completion = await fetch(completionUrl, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ scenario: 'success' }),
+  });
+  if (completion.status !== 303) {
+    const message = (await completion.text()).replace(/\s+/g, ' ').trim().slice(0, 160);
+    throw new Error(`Fake checkout completion failed (${completion.status}): ${message || 'request rejected'}`);
+  }
+
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    const { rows } = await db.query(
+      `SELECT orders.status AS order_status, payments.status AS payment_status
+       FROM orders JOIN payments ON payments.order_id = orders.id
+       WHERE orders.id = $1
+       ORDER BY payments.created_at DESC, payments.id DESC LIMIT 1`,
+      [reservation.orderId]
+    );
+    if (rows[0]?.order_status === 'funded' && rows[0]?.payment_status === 'succeeded') {
+      return { ...reservation, paymentId: payment.paymentId };
+    }
+    if (rows[0]?.payment_status === 'failed') {
+      throw new Error('Fake payment webhook marked the payment failed.');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error('Timed out waiting for the fake payment webhook to fund the order.');
+}
+
+async function handOverAndDeliver(db, orderId, adminToken) {
+  const { rows } = await db.query('SELECT funded_at FROM orders WHERE id = $1', [orderId]);
+  if (!rows[0]?.funded_at) throw new Error('Funded order timestamp was not available for handover.');
+  await call(`admin/orders/${orderId}/delivery`, {
+    method: 'PATCH',
+    token: adminToken,
+    body: {
+      status: 'handed_to_delivery',
+      courierPickupAt: rows[0].funded_at.toISOString(),
+      handoverConfirmationNote: 'Local demo courier pickup recorded by Admin.',
+    },
+  });
+  const delivered = await call(`admin/orders/${orderId}/delivered`, {
+    method: 'POST',
+    token: adminToken,
+    body: { note: 'Local demo delivery confirmed by Admin.' },
+  });
+  if (delivered.status !== 'held') throw new Error('Delivery did not start the payout hold.');
+}
+
 async function main() {
   ensureDemoOnly();
   await queue.startProducer();
@@ -174,6 +305,11 @@ async function main() {
   } });
   const adminToken = adminSession.accessToken;
   if (!adminToken) throw new Error('Demo Admin authenticator login did not issue a session.');
+  const moderatorSession = await call('users/login/totp', { method: 'POST', body: {
+    email: moderatorEmail, password: moderatorPassword, code: totpCode(moderatorTotpSecret),
+  } });
+  const moderatorToken = moderatorSession.accessToken;
+  if (!moderatorToken) throw new Error('Demo Moderator authenticator login did not issue a session.');
   const applications = await call('admin/seller-applications', { token: adminToken });
   const application = applications.find((item) => item.user_id && item.reason_for_selling === 'Local Phase 1 demonstration seller.');
   if (!application) throw new Error('New seller application was not present in the Admin queue.');
@@ -233,6 +369,7 @@ async function main() {
      WHERE c.name = 'Women Demo' AND s.name = 'Formal Demo' AND m.field_name = 'chest demo'`
   );
   if (!catalog[0]) throw new Error('Demo listing catalog is missing; rerun demo:seed on this development database.');
+  const sizeOptionId = await getDemoSizeOptionId(db, catalog[0].sub_category_id);
   const colorResult = await db.query(
     "SELECT id, value FROM managed_catalog_values WHERE attribute_type = 'color' AND status = 'approved' ORDER BY lower(value) LIMIT 1"
   );
@@ -245,6 +382,7 @@ async function main() {
   const listing = await call('listings', { method: 'POST', token: approvedSellerSession.accessToken, body: {
     title: `Demo ${searchTerm} kameez`, mainCategoryId: catalog[0].category_id, subCategoryId: catalog[0].sub_category_id,
     condition: 'brand_new', askingPrice: 1000, description: 'Local moderated listing demonstration.',
+    ...(sizeOptionId ? { sizeOptionId } : {}),
     colorId: color.id,
     measurements: [{ fieldDefId: catalog[0].field_id, value: 40 }],
   } });
@@ -257,8 +395,8 @@ async function main() {
   await waitForImages(images.map((image) => image.id));
   console.log('12. Seller created a listing and uploaded tiny generated PNGs to Front, Back, and Other; the worker produced variants.');
   await call(`listings/${listing.id}/submit`, { method: 'POST', token: approvedSellerSession.accessToken });
-  for (const photo of images) await call(`listings/photos/${photo.id}/confirm`, { method: 'POST', token: adminToken });
-  await call(`listings/${listing.id}/approve`, { method: 'POST', token: adminToken });
+  for (const photo of images) await call(`listings/photos/${photo.id}/confirm`, { method: 'POST', token: moderatorToken });
+  await call(`listings/${listing.id}/approve`, { method: 'POST', token: moderatorToken });
   const publicBefore = await call(`discovery/listings/${listing.id}`);
   const publicJson = JSON.stringify(publicBefore);
   if (publicBefore.title !== `Demo ${searchTerm} kameez` || !publicJson.includes('/api/media/images/') || /original_key|thumbnail_key|medium_key|large_key|content_hash|private-media/.test(publicJson)) {
@@ -395,15 +533,36 @@ async function main() {
   }
   console.log('20. The listing snapshot included the title, JSON-LD and canonical URL, and the sitemap listed it.');
 
-  await db.withTransaction(async (client) => {
-    const { rows } = await client.query(
-      "UPDATE listings SET status = 'sold', search_version = search_version + 1, updated_at = now() WHERE id = $1 RETURNING search_version",
-      [listing.id]
-    );
-    await listingSearch.enqueueListingSearchSync(client, listing.id, rows[0].search_version);
-    await pageSnapshots.enqueueListingSnapshotSync(client, listing.id, rows[0].search_version);
+  const disputeListingId = await createOrderTestListing(db, {
+    sellerId: application.user_id,
+    categoryId: catalog[0].category_id,
+    subCategoryId: catalog[0].sub_category_id,
+    price: immediatePrice,
+    suffix: `${suffix}-dispute`,
   });
-  await waitForRemovedFromSearch(listing.id);
+  const refundListingId = await createOrderTestListing(db, {
+    sellerId: application.user_id,
+    categoryId: catalog[0].category_id,
+    subCategoryId: catalog[0].sub_category_id,
+    price: immediatePrice,
+    suffix: `${suffix}-refund`,
+  });
+  const returnListingId = await createOrderTestListing(db, {
+    sellerId: application.user_id,
+    categoryId: catalog[0].category_id,
+    subCategoryId: catalog[0].sub_category_id,
+    price: immediatePrice,
+    suffix: `${suffix}-return`,
+  });
+  const removedListingId = await createOrderTestListing(db, {
+    sellerId: application.user_id,
+    categoryId: catalog[0].category_id,
+    subCategoryId: catalog[0].sub_category_id,
+    price: immediatePrice,
+    suffix: `${suffix}-removed`,
+  });
+
+  const primaryOrder = await buyAndPay(db, listing.id, buyerSession.accessToken, buyerPhone, city.id);
   const soldDetail = await call(`discovery/listings/${listing.id}`);
   if (!soldDetail.sold || !soldDetail.similarItems || soldDetail.similarItems.length === 0) {
     throw new Error('The sold listing did not leave search and did not render Sold with similar items.');
@@ -416,41 +575,104 @@ async function main() {
   if (!/<section aria-labelledby="similar-listings"><h2 id="similar-listings">Similar items<\/h2><ul><li>/.test(soldSnapshot.html)) {
     throw new Error('The sold listing snapshot did not render at least one similar item.');
   }
-  console.log('21. When the listing was marked sold, it left search and the detail page showed Sold with similar items.');
+  console.log('21. Buyer reserved the listing, completed the fake checkout, and the signed webhook funded the order; sold detail and search projections updated.');
+
+  await handOverAndDeliver(db, primaryOrder.orderId, adminToken);
+  await db.query(
+    `UPDATE orders SET delivered_at = now() - INTERVAL '6 days' WHERE id = $1`,
+    [primaryOrder.orderId]
+  );
+  await db.query(
+    `UPDATE payout_holds SET hold_started_at = now() - INTERVAL '10 days' WHERE order_id = $1`,
+    [primaryOrder.orderId]
+  );
+  const payoutRelease = await call(`admin/orders/${primaryOrder.orderId}/payout/release`, {
+    method: 'POST',
+    token: adminToken,
+    body: { note: 'Local demo payout hold elapsed.' },
+  });
+  if (payoutRelease.status !== 'completed' || payoutRelease.payout?.status !== 'initiated') {
+    throw new Error('Payout did not become eligible after the local hold was backdated.');
+  }
+  console.log('22. Admin recorded courier handover and delivery; after locally backdating the hold and complaint windows, payout became eligible and was initiated.');
+
+  const disputeOrder = await buyAndPay(db, disputeListingId, buyerSession.accessToken, buyerPhone, city.id);
+  await handOverAndDeliver(db, disputeOrder.orderId, adminToken);
+  const dispute = await call(`disputes/orders/${disputeOrder.orderId}`, {
+    method: 'POST',
+    token: buyerSession.accessToken,
+    body: {
+      reasonText: 'Local demo dispute: delivered item differs from listing.',
+      evidenceUrls: ['https://media.example.test/local-dispute.jpg'],
+    },
+  });
+  if (dispute.status !== 'open') throw new Error('The buyer dispute did not open.');
+  console.log('23. Buyer filed a dispute on a separately funded and delivered order.');
+
+  const refundOrder = await buyAndPay(db, refundListingId, buyerSession.accessToken, buyerPhone, city.id);
+  const cancellation = await call(`orders/${refundOrder.orderId}/cancel`, {
+    method: 'POST',
+    token: buyerSession.accessToken,
+  });
+  if (cancellation.status !== 'cancelled') throw new Error('Buyer cancellation did not cancel the funded order.');
+  const refundDeadline = Date.now() + 30000;
+  let refundStatus = null;
+  while (Date.now() < refundDeadline) {
+    const { rows } = await db.query(
+      'SELECT status FROM refunds WHERE order_id = $1 ORDER BY created_at DESC LIMIT 1',
+      [refundOrder.orderId]
+    );
+    refundStatus = rows[0]?.status || null;
+    if (refundStatus === 'succeeded') break;
+    if (refundStatus === 'failed') throw new Error('The fake gateway refund failed.');
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  if (refundStatus !== 'succeeded') throw new Error('Timed out waiting for the fake gateway refund.');
+  console.log('24. Buyer cancelled before handover and the fake gateway completed the system refund.');
+
+  const returnOrder = await buyAndPay(db, returnListingId, buyerSession.accessToken, buyerPhone, city.id);
+  await handOverAndDeliver(db, returnOrder.orderId, adminToken);
+  const returnRequest = await call(`returns/orders/${returnOrder.orderId}`, {
+    method: 'POST',
+    token: buyerSession.accessToken,
+    body: { reason: 'Local demo return: item was not as described.' },
+  });
+  if (returnRequest.status !== 'requested') throw new Error('The buyer return request was not created.');
+  console.log('25. Buyer filed a return request on a separately funded and delivered order.');
 
   await db.withTransaction(async (client) => {
     const { rows } = await client.query(
       "UPDATE listings SET status = 'removed', search_version = search_version + 1, updated_at = now() WHERE id = $1 RETURNING search_version",
-      [listing.id]
+      [removedListingId]
     );
-    await listingSearch.enqueueListingSearchSync(client, listing.id, rows[0].search_version);
-    await pageSnapshots.enqueueListingSnapshotSync(client, listing.id, rows[0].search_version);
+    await listingSearch.enqueueListingSearchSync(client, removedListingId, rows[0].search_version);
+    await pageSnapshots.enqueueListingSnapshotSync(client, removedListingId, rows[0].search_version);
   });
-  await waitForRemovedFromSearch(listing.id);
+  await waitForRemovedFromSearch(removedListingId);
   let removedStatus = 0;
   try {
-    await call(`discovery/listings/${listing.id}`);
+    await call(`discovery/listings/${removedListingId}`);
   } catch (error) {
     removedStatus = Number(String(error.message).match(/\((\d+)\)/)?.[1] || 0);
   }
   if (removedStatus !== 410) throw new Error('A removed listing did not return a 410 response.');
-  console.log('22. A removed listing returned HTTP 410.');
+  console.log('26. A removed listing returned HTTP 410.');
 
   const checkoutUrl = `http://127.0.0.1:5173/checkout/soon?listing=${encodeURIComponent(`/listing/${liveAfter40.canonicalKey}`)}`;
   const checkoutPage = await fetch(checkoutUrl, { method: 'GET', headers: { Accept: 'text/html' } });
   const checkoutHtml = await checkoutPage.text();
   const checkoutModule = await fetch('http://127.0.0.1:5173/src/App.jsx');
   const checkoutSource = await checkoutModule.text();
-  if (!checkoutPage.ok || !checkoutHtml.includes('id="root"') || !checkoutModule.ok || !/Checkout opens soon/i.test(checkoutSource)) {
-    throw new Error('The Buy flow route or its checkout-open-soon screen module was unavailable.');
+  if (!checkoutPage.ok || !checkoutHtml.includes('id="root"') || !checkoutModule.ok || !/Payments are off/i.test(checkoutSource)) {
+    throw new Error('The frontend checkout placeholder route or its disabled-payments screen was unavailable.');
   }
-  console.log('23. The Buy flow reached the checkout-open-soon route and the screen module was served.');
+  console.log('27. The frontend checkout placeholder showed Payments are off; the completed local order flow used the API and backend fake gateway.');
 
-  const apiCache = await fetch(`http://127.0.0.1:3000/api/discovery/listings/${listing.id}`, { method: 'GET', headers: { Accept: 'application/json' } });
+  const apiCache = await fetch(`http://127.0.0.1:3000/api/discovery/listings/${listing.id}/status`, { method: 'GET', headers: { Accept: 'application/json' } });
   const pageCache = await fetch(`http://127.0.0.1:3000${canonicalPath}`, { method: 'GET', headers: { Accept: 'text/html' } });
   if (!apiCache.headers.get('cache-control')?.includes('max-age=10')) throw new Error('API cache policy did not hold.');
   if (!pageCache.headers.get('cache-control')?.includes('stale-while-revalidate=60')) throw new Error('Public-page cache policy did not hold.');
-  console.log('24. The route cache policy held for the API and browser-facing public routes.');
+  console.log('28. The route cache policy held for the API and browser-facing public routes.');
 
   logDemoCompletion(application.user_id);
 }
@@ -466,4 +688,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { logDemoCompletion };
+module.exports = { getDemoSizeOptionId, isLocalApiTarget, logDemoCompletion };
