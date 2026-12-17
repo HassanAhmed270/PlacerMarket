@@ -29,7 +29,7 @@ test('FR-74: front, back, and detail photo inputs are required', () => {
 
 test('FR-83c: /login does not redirect to /account while authenticator enrollment is required', () => {
   assert.match(appSource, /sessionState === 'enrollmentRequired'/)
-  assert.doesNotMatch(authScreenSource, /window\.history\.replaceState\(\{\}, '', destination\)/)
+  assert.match(authScreenSource, /if \(path !== '\/login' \|\| !accessToken \|\| loginRedirected\.current\)/)
   assert.match(authScreenSource, /poshaak:auth-changed/)
 })
 
@@ -60,4 +60,30 @@ test('FR-83c: every App session eventKind is covered by the sessionSync table te
 test('FR-83c: mount-refresh success has an explicit sessionSync branch', async () => {
   const sessionSource = await readFile(new URL('./sessionSync.js', import.meta.url), 'utf8')
   assert.match(sessionSource, /eventKind === 'mount-refresh' && outcome\?\.ok/)
+})
+
+test('FR-83c: AuthScreen clears its local session on sign-out without dispatching', () => {
+  const authChangedEffect = authScreenSource.match(/useEffect\(\(\) => \{\s*const onAuthChanged = \(\) => \{[\s\S]*?\n  \}, \[\]\)/)?.[0]
+  assert.ok(authChangedEffect)
+  assert.match(authChangedEffect, /window\.addEventListener\('poshaak:auth-changed', onAuthChanged\)/)
+  assert.match(authChangedEffect, /if \(!api\.isAuthenticated\(\)\) setAccessToken\(''\)/)
+  assert.doesNotMatch(authChangedEffect, /dispatchEvent/)
+})
+
+test('FR-83c: App sign-out dispatches popstate after replacing the route', () => {
+  const signOut = appSource.match(/async function signOut\(\) \{[\s\S]*?\n  \}/)?.[0]
+  assert.ok(signOut)
+  assert.match(signOut, /window\.dispatchEvent\(new Event\('poshaak:auth-changed'\)\)/)
+  const replaceIndex = signOut.indexOf("window.history.replaceState({}, '', '/login')")
+  const popStateIndex = signOut.indexOf("window.dispatchEvent(new PopStateEvent('popstate'))")
+  assert.ok(replaceIndex >= 0)
+  assert.ok(popStateIndex > replaceIndex)
+})
+
+test('FR-83c: signed-in /login redirects once using a safe replaced destination', () => {
+  const redirectEffect = authScreenSource.match(/useEffect\(\(\) => \{\s*if \(path !== '\/login' \|\| !accessToken \|\| loginRedirected\.current\) return undefined[\s\S]*?\n  \}, \[path, accessToken\]\)/)?.[0]
+  assert.ok(redirectEffect)
+  assert.match(redirectEffect, /postSignInDestination\(window\.location\.search\)/)
+  assert.match(redirectEffect, /window\.history\.replaceState/)
+  assert.match(redirectEffect, /path !== '\/login'/)
 })

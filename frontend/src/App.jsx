@@ -223,11 +223,13 @@ function App() {
       setSignOutError(cause.payload?.error || cause.message || 'Server sign-out could not be confirmed.')
     }
     api.clearAccessToken()
+    window.dispatchEvent(new Event('poshaak:auth-changed'))
     setUser(null)
     userLoaded.current = false
     setSessionState('ready')
     window.history.replaceState({}, '', '/login')
     setPath('/login')
+    window.dispatchEvent(new PopStateEvent('popstate'))
   }
 
   if (sessionState === 'loading') {

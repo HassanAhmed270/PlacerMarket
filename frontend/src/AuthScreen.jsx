@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api } from './lib/api.js'
 import { buildRegistrationPayload } from './lib/authForm.js'
+import { postSignInDestination } from './lib/sessionSync.js'
 import { isTurnstileEnabled, submitWithTurnstile, withChallengeToken } from './lib/turnstile.js'
 
 const AccountWorkspace = lazy(() => import('./AccountWorkspace.jsx'))
@@ -25,6 +26,7 @@ function AuthScreen() {
   const [cityError, setCityError] = useState('')
   const [cityRetry, setCityRetry] = useState(0)
   const turnstileWidgetId = useRef(null)
+  const loginRedirected = useRef(false)
   const containerRef = useRef(null)
   const turnstileSiteKey = import.meta.env?.VITE_TURNSTILE_SITE_KEY
   const turnstileEnabled = isTurnstileEnabled(turnstileSiteKey)
@@ -93,6 +95,23 @@ function AuthScreen() {
   }, [path])
 
   useEffect(() => {
+    const onAuthChanged = () => {
+      if (!api.isAuthenticated()) setAccessToken('')
+    }
+    window.addEventListener('poshaak:auth-changed', onAuthChanged)
+    return () => window.removeEventListener('poshaak:auth-changed', onAuthChanged)
+  }, [])
+
+  useEffect(() => {
+    if (path !== '/login' || !accessToken || loginRedirected.current) return undefined
+    loginRedirected.current = true
+    const destination = postSignInDestination(window.location.search)
+    window.history.replaceState({}, '', destination)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    return undefined
+  }, [path, accessToken])
+
+  useEffect(() => {
     const onPopState = () => {
       const nextPath = window.location.pathname
       if (nextPath === '/register') {
@@ -133,7 +152,7 @@ function AuthScreen() {
   }
 
   if (accessToken) {
-    if (path !== '/account') return null
+    if (path !== '/account') return <main className="route-loading" role="status">Opening your account…</main>
     return (
       <Suspense fallback={<main className="auth-shell" role="status">Loading your account…</main>}>
         <AccountWorkspace onSignOut={() => {
