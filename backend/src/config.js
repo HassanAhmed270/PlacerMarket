@@ -118,6 +118,17 @@ function getSecurityLimits(env = process.env) {
 
 function getRuntimeConfig(env = process.env) {
   const production = env.NODE_ENV === 'production';
+  if (env.PAYMENT_GATEWAY_PROVIDER === 'stripe') {
+    if (typeof env.STRIPE_SECRET_KEY !== 'string' ||
+        !env.STRIPE_SECRET_KEY.startsWith('sk_test_') ||
+        env.STRIPE_SECRET_KEY.startsWith('sk_live_')) {
+      throw new Error('Configuration error: STRIPE_SECRET_KEY must be a Stripe test-mode key.');
+    }
+    if (typeof env.STRIPE_WEBHOOK_SECRET !== 'string' ||
+        !env.STRIPE_WEBHOOK_SECRET.startsWith('whsec_')) {
+      throw new Error('Configuration error: STRIPE_WEBHOOK_SECRET must start with whsec_.');
+    }
+  }
   const emailProvider = env.EMAIL_PROVIDER || 'resend';
   if (!['resend', 'brevo'].includes(emailProvider)) {
     throw new Error('Configuration error: EMAIL_PROVIDER must be resend or brevo.');
@@ -170,6 +181,10 @@ function getRuntimeConfig(env = process.env) {
     }
     if (env.EMAIL_SENDER_ADAPTER !== 'provider' || env.CHALLENGE_VERIFIER_ADAPTER !== 'provider') {
       throw new Error('Configuration error: production requires configured email and challenge provider adapters.');
+    }
+    if (env.PAYMENT_GATEWAY_PROVIDER !== undefined &&
+        !['fake', 'stripe'].includes(env.PAYMENT_GATEWAY_PROVIDER)) {
+      throw new Error('Configuration error: PAYMENT_GATEWAY_PROVIDER is unsupported.');
     }
   } else {
     const selectedFake = env.EMAIL_SENDER_ADAPTER === 'fake' || env.CHALLENGE_VERIFIER_ADAPTER === 'fake';

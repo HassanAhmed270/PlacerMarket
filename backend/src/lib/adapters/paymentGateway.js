@@ -67,8 +67,30 @@ function buildPaymentReturnUrl(orderId, env = process.env) {
 
 let cachedFakeGateway;
 let cachedFakeConfiguration;
+let cachedStripeGateway;
+let cachedStripeConfiguration;
 
 function getPaymentGateway(env = process.env) {
+  if (env.PAYMENT_GATEWAY_PROVIDER === 'stripe') {
+    const secretKey = env.STRIPE_SECRET_KEY;
+    const webhookSecret = env.STRIPE_WEBHOOK_SECRET;
+    if (typeof secretKey !== 'string' || !secretKey.startsWith('sk_test_') ||
+        secretKey.startsWith('sk_live_')) {
+      throw new PaymentGatewayConfigurationError();
+    }
+    if (typeof webhookSecret !== 'string' || !webhookSecret.startsWith('whsec_')) {
+      throw new PaymentGatewayConfigurationError();
+    }
+    const apiBase = env.STRIPE_API_BASE || 'https://api.stripe.com';
+    const configuration = [secretKey, webhookSecret, apiBase].join('\0');
+    if (!cachedStripeGateway || cachedStripeConfiguration !== configuration) {
+      const { createStripePaymentGateway } = require('./stripePaymentGateway');
+      cachedStripeGateway = createStripePaymentGateway({ secretKey, webhookSecret, apiBase });
+      cachedStripeConfiguration = configuration;
+    }
+    return cachedStripeGateway;
+  }
+
   if (env.NODE_ENV === 'production' || env.PAYMENT_GATEWAY_PROVIDER !== 'fake') {
     throw new PaymentGatewayConfigurationError();
   }
