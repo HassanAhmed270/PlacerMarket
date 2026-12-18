@@ -39,13 +39,13 @@ function minorUnitsToDecimal(amountMinor) {
 async function stripeRequest(fetchImpl, baseUrl, method, path, { authorization, body, idempotencyKey } = {}) {
   let response;
   try {
+    const headers = new Headers();
+    headers.set('Authorization', `Bearer ${authorization}`);
+    if (body) headers.set('Content-Type', 'application/x-www-form-urlencoded');
+    if (idempotencyKey) headers.set('Idempotency-Key', idempotencyKey);
     response = await fetchImpl(`${baseUrl}${path}`, {
       method,
-      headers: {
-        Authorization: `Bearer ${authorization}`,
-        ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
-        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
-      },
+      headers,
       ...(body ? { body } : {}),
       signal: AbortSignal.timeout(10000),
     });

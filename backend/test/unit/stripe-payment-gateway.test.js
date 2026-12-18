@@ -48,7 +48,7 @@ describe('FR-61: Stripe test-mode payment adapter', () => {
     expect(body.get('line_items[0][price_data][unit_amount]')).toBe('130000');
     expect(body.get('line_items[0][price_data][currency]')).toBe('pkr');
     expect(body.get('metadata[orderRef]')).toBe('order-1');
-    expect(calls[0].options.headers['Idempotency-Key']).toBe('pay-order-1');
+    expect(calls[0].options.headers.get('Idempotency-Key')).toBe('pay-order-1');
   });
 
   test('FR-61: verifies a runtime-built signed webhook, including multiple v1 values', async () => {
@@ -179,7 +179,7 @@ describe('FR-61: Stripe test-mode payment adapter', () => {
       amount: '130.00',
       status: 'succeeded',
     });
-    expect(calls[2].options.headers['Idempotency-Key']).toBe('refund-order-1');
+    expect(calls[2].options.headers.get('Idempotency-Key')).toBe('refund-order-1');
   });
 
   test('FR-61: refuses live keys and unavailable refunds', async () => {
