@@ -11,6 +11,7 @@ const queue = require('../lib/queue');
 const eventBus = require('../lib/eventBus');
 const events = require('../lib/events');
 const paymentGateway = require('../lib/adapters/paymentGateway');
+const { normalizeStripeEvent } = require('../lib/adapters/stripePaymentGateway');
 const orders = require('./orders.service');
 const reservations = require('./reservations.service');
 const listings = require('./listings.service');
@@ -195,8 +196,15 @@ async function resolveWebhookPaymentId(client, { provider, providerPaymentRef })
   return rows[0]?.id || null;
 }
 
-function parseWebhookEvent(rawBody) {
+function parseWebhookEvent(rawBody, provider) {
   if (!Buffer.isBuffer(rawBody)) return null;
+  if (provider === 'stripe') {
+    try {
+      return normalizeStripeEvent(rawBody);
+    } catch {
+      return null;
+    }
+  }
   try {
     const event = JSON.parse(rawBody.toString('utf8'));
     return event && typeof event === 'object' && !Array.isArray(event) ? event : null;
@@ -230,7 +238,7 @@ async function recordWebhookFailure(client, inbox, payment, code) {
     orderId: payment?.order_id || null,
     paymentId: payment?.id || null,
     reason: code,
-    metadata: { errorCode: code, eventType: inbox.event_type },
+    metadata: { errorCode: code, eventType: inbox.event_type, provider: inbox.provider },
   });
   await client.query(
     `UPDATE webhook_inbox
@@ -2175,7 +2183,7 @@ async function processPaymentWebhookJob({ webhookInboxId }) {
   );
   const initialInbox = initialInboxRows[0];
   if (!initialInbox) return { outcome: 'missing' };
-  const initialEvent = parseWebhookEvent(initialInbox.raw_body);
+  const initialEvent = parseWebhookEvent(initialInbox.raw_body, initialInbox.provider);
   const paymentLookup = await findPaymentForWebhook(initialInbox, initialEvent);
 
   let fundedOrderId = null;
@@ -2242,7 +2250,7 @@ async function processPaymentWebhookJob({ webhookInboxId }) {
         return { outcome: inbox.status };
       }
 
-      const event = parseWebhookEvent(inbox.raw_body);
+      const event = parseWebhookEvent(inbox.raw_body, inbox.provider);
       const paymentMatches = payment && paymentLookup &&
         payment.id === paymentLookup.id &&
         payment.order_id === paymentLookup.order_id &&

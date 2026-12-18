@@ -123,6 +123,25 @@ function createFakePaymentGateway({
       };
     },
 
+    parseStoredEvent({ rawBody }) {
+      if (!Buffer.isBuffer(rawBody)) throw new PaymentWebhookVerificationError('invalid_event');
+      let event;
+      try {
+        event = JSON.parse(rawBody.toString('utf8'));
+      } catch {
+        throw new PaymentWebhookVerificationError('invalid_event');
+      }
+      if (!event || typeof event !== 'object' || Array.isArray(event) ||
+          typeof event.type !== 'string' || !event.type ||
+          typeof event.eventId !== 'string' || !event.eventId ||
+          typeof event.providerPaymentRef !== 'string' || !event.providerPaymentRef ||
+          typeof event.amount !== 'string' || !/^\d{1,10}\.\d{2}$/.test(event.amount) ||
+          typeof event.currency !== 'string' || !event.currency) {
+        throw new PaymentWebhookVerificationError('invalid_event');
+      }
+      return { provider: 'fake', ...event };
+    },
+
     async fetchPayment({ providerPaymentRef }) {
       const session = sessionsByRef.get(providerPaymentRef);
       if (!session) throw new PaymentGatewayUnavailableError();

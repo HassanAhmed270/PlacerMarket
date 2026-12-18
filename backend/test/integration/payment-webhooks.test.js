@@ -36,6 +36,8 @@ const ENV_KEYS = [
   'FAKE_GATEWAY_WEBHOOK_SECRET',
   'PAYMENT_WEBHOOK_URL',
   'FAKE_GATEWAY_WEBHOOK_TOLERANCE_SECONDS',
+  'STRIPE_SECRET_KEY',
+  'STRIPE_WEBHOOK_SECRET',
   'PUBLIC_BASE_URL',
 ];
 
@@ -61,6 +63,12 @@ function postWebhook(rawBody, headers, provider = 'fake') {
     .set('Content-Type', 'application/json')
     .set(headers)
     .send(rawBody.toString('utf8'));
+}
+
+function signStripePayload(rawBody, secret, timestamp = Math.floor(Date.now() / 1000)) {
+  const signature = crypto.createHmac('sha256', secret)
+    .update(`${timestamp}.`).update(rawBody).digest('hex');
+  return { 'stripe-signature': `t=${timestamp},v1=${signature}` };
 }
 
 function eventId() {
@@ -150,6 +158,8 @@ beforeEach(async () => {
     `integration-fake-webhook-secret-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   process.env.PAYMENT_WEBHOOK_URL = 'http://127.0.0.1:39991/api/webhooks/payments/fake';
   process.env.FAKE_GATEWAY_WEBHOOK_TOLERANCE_SECONDS = '300';
+  process.env.STRIPE_SECRET_KEY = 'sk_test_' + 'integration-only-not-real';
+  process.env.STRIPE_WEBHOOK_SECRET = 'whsec_' + 'integration-only-not-real';
   process.env.PUBLIC_BASE_URL = 'http://localhost:5173';
 
   fixture = await createFixture({ askingPrice: '1250.50', listingStatus: 'published' });
@@ -184,7 +194,7 @@ afterEach(async () => {
   try {
     if (eventIds?.length) {
       await db.query(
-        "DELETE FROM webhook_inbox WHERE provider = 'fake' AND provider_event_id = ANY($1::text[])",
+        "DELETE FROM webhook_inbox WHERE provider IN ('fake', 'stripe') AND provider_event_id = ANY($1::text[])",
         [eventIds]
       );
     }
@@ -391,6 +401,101 @@ describe('FR-77b, SEC-33 verified payment webhook inbox', () => {
 });
 
 describe('FR-61, FR-62 payment webhook worker', () => {
+  test('FR-61: Stripe stored checkout body funds the order once and replay is idempotent', async () => {
+    process.env.PAYMENT_GATEWAY_PROVIDER = 'stripe';
+    const sessionRef = `cs_test_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+    await db.query(
+      `UPDATE payments
+       SET provider = 'stripe', provider_payment_id = $2, amount = 4300.00
+       WHERE id = $1`,
+      [paymentId, sessionRef],
+    );
+    const eventId = `evt_test_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+    eventIds.push(eventId);
+    const rawBody = Buffer.from(JSON.stringify({
+      id: eventId,
+      type: 'checkout.session.completed',
+      created: Math.floor(Date.now() / 1000),
+      data: { object: {
+        id: sessionRef,
+        payment_status: 'paid',
+        amount_total: 430000,
+        currency: 'pkr',
+      } },
+    }));
+    const headers = signStripePayload(rawBody, process.env.STRIPE_WEBHOOK_SECRET);
+    await postWebhook(rawBody, headers, 'stripe').expect(200, { received: true });
+    const { rows: inboxRows } = await db.query(
+      'SELECT id FROM webhook_inbox WHERE provider = $1 AND provider_event_id = $2',
+      ['stripe', eventId],
+    );
+    expect(inboxRows).toHaveLength(1);
+
+    await expect(escrowPayments.processPaymentWebhookJob({ webhookInboxId: inboxRows[0].id }))
+      .resolves.toEqual({ outcome: 'processed' });
+    const { rows: stateRows } = await db.query(
+      `SELECT p.status AS payment_status, r.status AS reservation_status,
+              o.status AS order_status
+       FROM payments p JOIN orders o ON o.id = p.order_id
+       JOIN reservations r ON r.id = o.reservation_id
+       WHERE p.id = $1`,
+      [paymentId],
+    );
+    expect(stateRows).toEqual([{
+      payment_status: 'succeeded',
+      reservation_status: 'paid',
+      order_status: 'funded',
+    }]);
+
+    await postWebhook(rawBody, headers, 'stripe').expect(200, { received: true });
+    await escrowPayments.processPaymentWebhookJob({ webhookInboxId: inboxRows[0].id });
+    const { rows: inboxAfter } = await db.query(
+      'SELECT status, error_code FROM webhook_inbox WHERE id = $1',
+      [inboxRows[0].id],
+    );
+    expect(inboxAfter).toEqual([{ status: 'processed', error_code: null }]);
+  });
+
+  test('FR-61: Stripe expired session leaves the order unfunded and marks payment failed', async () => {
+    process.env.PAYMENT_GATEWAY_PROVIDER = 'stripe';
+    const sessionRef = `cs_test_expired_${Date.now()}`;
+    await db.query(
+      `UPDATE payments
+       SET provider = 'stripe', provider_payment_id = $2, amount = 4300.00
+       WHERE id = $1`,
+      [paymentId, sessionRef],
+    );
+    const eventId = `evt_expired_${Date.now()}`;
+    eventIds.push(eventId);
+    const rawBody = Buffer.from(JSON.stringify({
+      id: eventId,
+      type: 'checkout.session.expired',
+      created: Math.floor(Date.now() / 1000),
+      data: { object: { id: sessionRef, amount_total: 430000, currency: 'PKR' } },
+    }));
+    await postWebhook(rawBody, signStripePayload(rawBody, process.env.STRIPE_WEBHOOK_SECRET), 'stripe')
+      .expect(200, { received: true });
+    const { rows: inboxRows } = await db.query(
+      'SELECT id FROM webhook_inbox WHERE provider = $1 AND provider_event_id = $2',
+      ['stripe', eventId],
+    );
+    await escrowPayments.processPaymentWebhookJob({ webhookInboxId: inboxRows[0].id });
+    const { rows } = await db.query(
+      `SELECT p.status AS payment_status, o.status AS order_status,
+              i.status AS inbox_status, i.error_code
+       FROM payments p JOIN orders o ON o.id = p.order_id
+       JOIN webhook_inbox i ON i.id = $1
+       WHERE p.id = $2`,
+      [inboxRows[0].id, paymentId],
+    );
+    expect(rows).toEqual([{
+      payment_status: 'failed',
+      order_status: 'payment_pending',
+      inbox_status: 'processed',
+      error_code: null,
+    }]);
+  });
+
   test('FR-61, FR-62: a verified success funds the order exactly once and syncs sold availability', async () => {
     const signed = await createSignedEvent();
     const inboxId = await receiveSignedEvent(signed);
@@ -1416,7 +1521,7 @@ describe('FR-61, FR-62 payment webhook worker', () => {
       refund_count: 0,
     });
     const auditFilter = code === 'unmatched_payment'
-      ? 'payment_id IS NULL AND order_id IS NULL'
+      ? "payment_id IS NULL AND order_id IS NULL AND metadata->>'provider' = 'fake'"
       : 'payment_id = $2';
     const auditParams = code === 'unmatched_payment' ? [code] : [code, paymentId];
     const { rows: audits } = await db.query(
@@ -1426,6 +1531,95 @@ describe('FR-61, FR-62 payment webhook worker', () => {
       auditParams
     );
     expect(audits[0].total).toBe(1);
+  });
+
+  test('FR-61: Stripe amount mismatch is failed without funding', async () => {
+    process.env.PAYMENT_GATEWAY_PROVIDER = 'stripe';
+    const sessionRef = `cs_test_${paymentId.replace(/-/g, '')}`;
+    await db.query(
+      `UPDATE payments
+       SET provider = 'stripe', provider_payment_id = $2, amount = 4300.00
+       WHERE id = $1`,
+      [paymentId, sessionRef],
+    );
+    const eventId = `evt_mismatch_${Date.now()}`;
+    eventIds.push(eventId);
+    const rawBody = Buffer.from(JSON.stringify({
+      id: eventId,
+      type: 'checkout.session.completed',
+      created: Math.floor(Date.now() / 1000),
+      data: { object: {
+        id: sessionRef,
+        payment_status: 'paid',
+        amount_total: 430001,
+        currency: 'PKR',
+      } },
+    }));
+    await postWebhook(rawBody, signStripePayload(rawBody, process.env.STRIPE_WEBHOOK_SECRET), 'stripe')
+      .expect(200, { received: true });
+    const { rows: inboxRows } = await db.query(
+      'SELECT id FROM webhook_inbox WHERE provider = $1 AND provider_event_id = $2',
+      ['stripe', eventId],
+    );
+    await escrowPayments.processPaymentWebhookJob({ webhookInboxId: inboxRows[0].id });
+    const { rows } = await db.query(
+      `SELECT i.status, i.error_code, p.status AS payment_status, o.status AS order_status
+       FROM webhook_inbox i
+       JOIN payments p ON p.id = $2
+       JOIN orders o ON o.id = p.order_id
+       WHERE i.id = $1`,
+      [inboxRows[0].id, paymentId],
+    );
+    expect(rows).toEqual([{
+      status: 'failed',
+      error_code: 'amount_mismatch',
+      payment_status: 'pending',
+      order_status: 'payment_pending',
+    }]);
+  });
+
+  test('FR-61: Stripe unmatched session is failed without funding', async () => {
+    process.env.PAYMENT_GATEWAY_PROVIDER = 'stripe';
+    await db.query(
+      `UPDATE payments
+       SET provider = 'stripe', provider_payment_id = $2, amount = 4300.00
+       WHERE id = $1`,
+      [paymentId, `cs_test_${paymentId.replace(/-/g, '')}`],
+    );
+    const eventId = `evt_unmatched_${Date.now()}`;
+    eventIds.push(eventId);
+    const rawBody = Buffer.from(JSON.stringify({
+      id: eventId,
+      type: 'checkout.session.completed',
+      created: Math.floor(Date.now() / 1000),
+      data: { object: {
+        id: 'cs_test_unknown',
+        payment_status: 'paid',
+        amount_total: 430000,
+        currency: 'PKR',
+      } },
+    }));
+    await postWebhook(rawBody, signStripePayload(rawBody, process.env.STRIPE_WEBHOOK_SECRET), 'stripe')
+      .expect(200, { received: true });
+    const { rows: inboxRows } = await db.query(
+      'SELECT id FROM webhook_inbox WHERE provider = $1 AND provider_event_id = $2',
+      ['stripe', eventId],
+    );
+    await escrowPayments.processPaymentWebhookJob({ webhookInboxId: inboxRows[0].id });
+    const { rows } = await db.query(
+      `SELECT i.status, i.error_code, p.status AS payment_status, o.status AS order_status
+       FROM webhook_inbox i
+       JOIN payments p ON p.id = $2
+       JOIN orders o ON o.id = p.order_id
+       WHERE i.id = $1`,
+      [inboxRows[0].id, paymentId],
+    );
+    expect(rows).toEqual([{
+      status: 'failed',
+      error_code: 'unmatched_payment',
+      payment_status: 'pending',
+      order_status: 'payment_pending',
+    }]);
   });
 
   test('FR-61: an inbox row without payment_id resolves the payment from the signed raw body', async () => {

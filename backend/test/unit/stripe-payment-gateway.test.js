@@ -2,6 +2,7 @@ const { createHmac } = require('node:crypto');
 const {
   createStripePaymentGateway,
   decimalToMinorUnits,
+  normalizeStripeEvent,
 } = require('../../src/lib/adapters/stripePaymentGateway');
 const {
   PaymentGatewayConfigurationError,
@@ -13,6 +14,69 @@ const TEST_SECRET = 'sk_test_' + 'unit-only-not-a-real-key';
 const WEBHOOK_SECRET = 'whsec_' + 'unit-only-not-a-real-secret';
 
 describe('FR-61: Stripe test-mode payment adapter', () => {
+  test.each([
+    ['checkout.session.completed', 'paid', 'payment.succeeded'],
+    ['checkout.session.async_payment_succeeded', 'unpaid', 'payment.succeeded'],
+    ['checkout.session.expired', 'unpaid', 'payment.failed'],
+    ['checkout.session.async_payment_failed', 'unpaid', 'payment.failed'],
+  ])('FR-61: normalizes stored %s Stripe events', (stripeType, paymentStatus, normalizedType) => {
+    const raw = Buffer.from(JSON.stringify({
+      id: 'evt_test_normalized',
+      type: stripeType,
+      created: 1762003200,
+      data: { object: {
+        id: 'cs_test_normalized',
+        payment_status: paymentStatus,
+        amount_total: 430000,
+        currency: 'pkr',
+      } },
+    }));
+    expect(normalizeStripeEvent(raw)).toEqual({
+      provider: 'stripe',
+      eventId: 'evt_test_normalized',
+      type: normalizedType,
+      providerPaymentRef: 'cs_test_normalized',
+      amount: '4300.00',
+      currency: 'PKR',
+      occurredAt: '2025-11-01T13:20:00.000Z',
+    });
+  });
+
+  test('FR-61: stored unpaid completed and unsupported Stripe events return null', () => {
+    const base = {
+      id: 'evt_test_ignored',
+      created: 1762003200,
+      data: { object: {
+        id: 'cs_test_normalized',
+        payment_status: 'unpaid',
+        amount_total: 430000,
+        currency: 'PKR',
+      } },
+    };
+    expect(normalizeStripeEvent(Buffer.from(JSON.stringify({
+      ...base,
+      type: 'checkout.session.completed',
+    })))).toBeNull();
+    expect(normalizeStripeEvent(Buffer.from(JSON.stringify({
+      ...base,
+      type: 'customer.created',
+    })))).toBeNull();
+  });
+
+  test.each([
+    ['malformed JSON', Buffer.from('{bad')],
+    ['missing session id', Buffer.from(JSON.stringify({
+      id: 'evt_bad', type: 'checkout.session.completed', created: 1762003200,
+      data: { object: { payment_status: 'paid', amount_total: 430000, currency: 'PKR' } },
+    }))],
+    ['bad amount', Buffer.from(JSON.stringify({
+      id: 'evt_bad', type: 'checkout.session.completed', created: 1762003200,
+      data: { object: { id: 'cs_bad', payment_status: 'paid', amount_total: '430000', currency: 'PKR' } },
+    }))],
+  ])('FR-61: stored malformed Stripe event %s throws invalid_event', (_label, raw) => {
+    expect(() => normalizeStripeEvent(raw))
+      .toThrow(expect.objectContaining({ code: 'invalid_event' }));
+  });
   test('FR-61: converts decimal amounts to exact integer minor units', () => {
     expect(decimalToMinorUnits('0.50')).toBe('50');
     expect(decimalToMinorUnits('1300.00')).toBe('130000');

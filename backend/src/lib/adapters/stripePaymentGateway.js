@@ -36,6 +36,66 @@ function minorUnitsToDecimal(amountMinor) {
   return `${negative ? '-' : ''}${absolute / 100n}.${(absolute % 100n).toString().padStart(2, '0')}`;
 }
 
+function normalizeStripeEvent(bodyBytes, { fallbackTimestampSeconds } = {}) {
+  if (!Buffer.isBuffer(bodyBytes) && !(bodyBytes instanceof Uint8Array)) {
+    throw new PaymentWebhookVerificationError('invalid_event');
+  }
+  let event;
+  try {
+    event = JSON.parse(Buffer.from(bodyBytes).toString('utf8'));
+  } catch {
+    throw new PaymentWebhookVerificationError('invalid_event');
+  }
+  if (!event || typeof event !== 'object' || Array.isArray(event) ||
+      typeof event.id !== 'string' || !event.id ||
+      typeof event.type !== 'string' || !event.type) {
+    throw new PaymentWebhookVerificationError('invalid_event');
+  }
+  const supportedTypes = new Set([
+    'checkout.session.completed',
+    'checkout.session.async_payment_succeeded',
+    'checkout.session.expired',
+    'checkout.session.async_payment_failed',
+  ]);
+  if (!supportedTypes.has(event.type)) return null;
+
+  const session = event.data && event.data.object;
+  if (!session || typeof session.id !== 'string' || !session.id) {
+    throw new PaymentWebhookVerificationError('invalid_event');
+  }
+  let type;
+  if (event.type === 'checkout.session.completed' && session.payment_status === 'paid') {
+    type = 'payment.succeeded';
+  } else if (event.type === 'checkout.session.async_payment_succeeded') {
+    type = 'payment.succeeded';
+  } else if (event.type === 'checkout.session.expired') {
+    type = 'payment.failed';
+  } else if (event.type === 'checkout.session.async_payment_failed') {
+    type = 'payment.failed';
+  } else {
+    return null;
+  }
+  if (typeof session.currency !== 'string' || !session.currency ||
+      !Number.isSafeInteger(session.amount_total) || session.amount_total < 0) {
+    throw new PaymentWebhookVerificationError('invalid_event');
+  }
+  const occurredSeconds = Number.isSafeInteger(event.created)
+    ? event.created
+    : fallbackTimestampSeconds;
+  if (!Number.isSafeInteger(occurredSeconds)) {
+    throw new PaymentWebhookVerificationError('invalid_event');
+  }
+  return {
+    provider: 'stripe',
+    eventId: event.id,
+    type,
+    providerPaymentRef: session.id,
+    amount: minorUnitsToDecimal(session.amount_total),
+    currency: session.currency.toUpperCase(),
+    occurredAt: new Date(occurredSeconds * 1000).toISOString(),
+  };
+}
+
 async function stripeRequest(fetchImpl, baseUrl, method, path, { authorization, body, idempotencyKey } = {}) {
   let response;
   try {
@@ -152,55 +212,7 @@ function createStripePaymentGateway({
       }
       if (!verified) throw new PaymentWebhookVerificationError('invalid_signature');
 
-      let event;
-      try {
-        event = JSON.parse(bodyBytes.toString('utf8'));
-      } catch {
-        throw new PaymentWebhookVerificationError('invalid_event');
-      }
-      if (!event || typeof event !== 'object' || typeof event.id !== 'string' ||
-          typeof event.type !== 'string') {
-        throw new PaymentWebhookVerificationError('invalid_event');
-      }
-      const supportedTypes = new Set([
-        'checkout.session.completed',
-        'checkout.session.async_payment_succeeded',
-        'checkout.session.expired',
-        'checkout.session.async_payment_failed',
-      ]);
-      if (!supportedTypes.has(event.type)) return null;
-
-      const session = event.data && event.data.object;
-      if (!session || typeof session.id !== 'string') {
-        throw new PaymentWebhookVerificationError('invalid_event');
-      }
-      let type;
-      if (event.type === 'checkout.session.completed' && session.payment_status === 'paid') {
-        type = 'payment.succeeded';
-      } else if (event.type === 'checkout.session.async_payment_succeeded') {
-        type = 'payment.succeeded';
-      } else if (event.type === 'checkout.session.expired') {
-        type = 'payment.failed';
-      } else if (event.type === 'checkout.session.async_payment_failed') {
-        type = 'payment.failed';
-      } else {
-        return null;
-      }
-      if (typeof session.currency !== 'string' ||
-          !Number.isSafeInteger(session.amount_total) ||
-          session.amount_total < 0) {
-        throw new PaymentWebhookVerificationError('invalid_event');
-      }
-      const occurredSeconds = Number.isSafeInteger(event.created) ? event.created : timestamp;
-      return {
-        provider: 'stripe',
-        eventId: event.id,
-        type,
-        providerPaymentRef: session.id,
-        amount: minorUnitsToDecimal(session.amount_total),
-        currency: session.currency.toUpperCase(),
-        occurredAt: new Date(occurredSeconds * 1000).toISOString(),
-      };
+      return normalizeStripeEvent(bodyBytes, { fallbackTimestampSeconds: timestamp });
     },
 
     async fetchPayment({ providerPaymentRef }) {
@@ -244,10 +256,24 @@ function createStripePaymentGateway({
         status: 'succeeded',
       };
     },
+
+    parseStoredEvent({ rawBody }) {
+      let fallbackTimestampSeconds;
+      if (Buffer.isBuffer(rawBody) || rawBody instanceof Uint8Array) {
+        try {
+          const stored = JSON.parse(Buffer.from(rawBody).toString('utf8'));
+          if (Number.isSafeInteger(stored.created)) fallbackTimestampSeconds = stored.created;
+        } catch {
+          // normalizeStripeEvent will return the typed invalid-event error.
+        }
+      }
+      return normalizeStripeEvent(rawBody, { fallbackTimestampSeconds });
+    },
   };
 }
 
 module.exports = {
   createStripePaymentGateway,
   decimalToMinorUnits,
+  normalizeStripeEvent,
 };

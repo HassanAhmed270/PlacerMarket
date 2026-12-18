@@ -7,6 +7,8 @@
  * - fetchPayment({ providerPaymentRef }) resolves to normalized provider state.
  * - createRefund({ providerPaymentRef, amount, idempotencyKey }) resolves to
  *   { providerRefundRef, providerPaymentRef, amount, status: 'succeeded' }.
+ * - parseStoredEvent({ rawBody }) converts an already-verified stored provider
+ *   body into the same normalized event shape returned by verifyWebhook.
  *
  * Implementations must be idempotent for a repeated idempotencyKey. Only the
  * non-production fake implementation is available in this stage.
