@@ -24,6 +24,18 @@ function validProductionEnv(overrides = {}) {
 }
 
 describe('FR-84c: production configuration validation', () => {
+  test('FR-61: Stripe provider requires test secret and webhook secret', () => {
+    expect(getRuntimeConfig(validProductionEnv({
+      PAYMENT_GATEWAY_PROVIDER: 'stripe',
+      STRIPE_SECRET_KEY: 'sk_test_' + 'unit-only',
+      STRIPE_WEBHOOK_SECRET: 'whsec_' + 'unit-only',
+    })).production).toBe(true);
+    expect(() => getRuntimeConfig(validProductionEnv({
+      PAYMENT_GATEWAY_PROVIDER: 'stripe',
+      STRIPE_SECRET_KEY: 'sk_live_' + 'forbidden',
+      STRIPE_WEBHOOK_SECRET: 'whsec_' + 'unit-only',
+    }))).toThrow('STRIPE_SECRET_KEY');
+  });
   test('FR-83e: EMAIL_PROVIDER defaults to Resend, accepts Brevo, and rejects invalid production values', () => {
     expect(getRuntimeConfig(validProductionEnv()).emailProvider).toBe('resend');
     expect(getRuntimeConfig(validProductionEnv({ EMAIL_PROVIDER: 'brevo' })).emailProvider).toBe('brevo');

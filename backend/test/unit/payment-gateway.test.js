@@ -176,4 +176,17 @@ describe('PaymentGateway fake adapter contract', () => {
       FAKE_GATEWAY_WEBHOOK_SECRET: SECRET,
     })).toThrow(PaymentGatewayConfigurationError);
   });
+
+  test('FR-61: production allows Stripe test-mode selection and unknown providers are refused', () => {
+    expect(getPaymentGateway({
+      NODE_ENV: 'production',
+      PAYMENT_GATEWAY_PROVIDER: 'stripe',
+      STRIPE_SECRET_KEY: 'sk_test_' + 'unit-only',
+      STRIPE_WEBHOOK_SECRET: 'whsec_' + 'unit-only',
+    }).provider).toBe('stripe');
+    expect(() => getPaymentGateway({
+      NODE_ENV: 'production',
+      PAYMENT_GATEWAY_PROVIDER: 'unknown',
+    })).toThrow(PaymentGatewayConfigurationError);
+  });
 });

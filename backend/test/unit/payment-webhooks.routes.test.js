@@ -69,3 +69,86 @@ describe('SEC-33 payment webhook durability failures', () => {
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 });
+
+describe('FR-61 Stripe payment webhook route', () => {
+  let originalProvider;
+
+  beforeEach(() => {
+    originalProvider = process.env.PAYMENT_GATEWAY_PROVIDER;
+    process.env.PAYMENT_GATEWAY_PROVIDER = 'stripe';
+  });
+
+  afterEach(() => {
+    if (originalProvider === undefined) delete process.env.PAYMENT_GATEWAY_PROVIDER;
+    else process.env.PAYMENT_GATEWAY_PROVIDER = originalProvider;
+  });
+
+  test('FR-61: accepts a Stripe webhook and forwards normalized receipt metadata', async () => {
+    const receiver = jest.fn();
+    const app = express();
+    app.use('/api/webhooks/payments', createPaymentWebhooksRouter({
+      receiver,
+      gatewayResolver: () => ({
+        verifyWebhook: async () => ({
+          provider: 'stripe',
+          eventId: 'evt_test_route',
+          type: 'payment.succeeded',
+          providerPaymentRef: 'cs_test_route',
+          amount: '10.00',
+          currency: 'PKR',
+          occurredAt: '2026-11-01T12:00:00.000Z',
+        }),
+      }),
+      now: () => new Date('2026-11-01T12:00:00.000Z'),
+    }));
+
+    await request(app)
+      .post('/api/webhooks/payments/stripe')
+      .set('Content-Type', 'application/json')
+      .set('stripe-signature', 't=1762003200,v1=' + '0'.repeat(64))
+      .send('{}')
+      .expect(200);
+
+    expect(receiver).toHaveBeenCalledWith(expect.objectContaining({
+      provider: 'stripe',
+      signatureMetadata: { header: 'stripe-signature', algorithm: 'hmac-sha256' },
+      timestampMetadata: { header: 'stripe-signature', value: '1762003200' },
+    }));
+  });
+
+  test('FR-61: signature failure returns 401', async () => {
+    const app = express();
+    app.use('/api/webhooks/payments', createPaymentWebhooksRouter({
+      gatewayResolver: () => ({
+        verifyWebhook: async () => {
+          const { PaymentWebhookVerificationError } = require('../../src/lib/adapters/paymentGateway');
+          throw new PaymentWebhookVerificationError('invalid_signature');
+        },
+      }),
+    }));
+
+    await request(app)
+      .post('/api/webhooks/payments/stripe')
+      .set('stripe-signature', 't=1762003200,v1=' + '0'.repeat(64))
+      .send('{}')
+      .expect(401);
+  });
+
+  test('FR-61: unsupported Stripe events are acknowledged and ignored', async () => {
+    const receiver = jest.fn();
+    const app = express();
+    app.use('/api/webhooks/payments', createPaymentWebhooksRouter({
+      receiver,
+      gatewayResolver: () => ({
+        verifyWebhook: async () => null,
+      }),
+    }));
+
+    await request(app)
+      .post('/api/webhooks/payments/stripe')
+      .set('stripe-signature', 't=1762003200,v1=' + '0'.repeat(64))
+      .send('{}')
+      .expect(200);
+    expect(receiver).not.toHaveBeenCalled();
+  });
+});
