@@ -171,7 +171,7 @@ function AdminOrderDetail({ orderId }) {
   }), [order])
   const succeededRefundItemAmount = (order?.refunds || [])
     .filter((refund) => refund.status === 'succeeded')
-    .reduce((total, refund) => total + Number(refund.itemAmount || refund.item_amount || 0), 0)
+    .reduce((total, refund) => total + Number(refund.itemAmount || refund.item_amount || refund.amount || 0), 0)
   const itemPrice = Number(order?.amounts?.itemPrice || 0)
   const fullyRefunded = itemPrice > 0 && succeededRefundItemAmount >= itemPrice
 
