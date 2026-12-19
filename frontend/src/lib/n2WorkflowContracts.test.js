@@ -2,13 +2,16 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-const [accountSource, adminAppSource, listingSource, appSource, authScreenSource, orderSource] = await Promise.all([
+const [accountSource, adminAppSource, listingSource, appSource, authScreenSource, orderSource, apiSource, backendListingSource, sellerDashboardSource] = await Promise.all([
   readFile(new URL('../AccountWorkspace.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../AdminApp.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../ListingWorkspace.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../App.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../AuthScreen.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../OrderPage.jsx', import.meta.url), 'utf8'),
+  readFile(new URL('./api.js', import.meta.url), 'utf8'),
+  readFile(new URL('../../../backend/src/modules/listings.service.js', import.meta.url), 'utf8'),
+  readFile(new URL('../SellerDashboard.jsx', import.meta.url), 'utf8'),
 ])
 
 test('FR-53: seller application review is routed to Admin, not the buyer account page', () => {
@@ -109,4 +112,32 @@ test('FR-43: empty dispute and review sections are gated by available content or
   assert.match(orderSource, /\{canUseDispute && <section className="seller-flow-section" aria-labelledby="dispute-title">/)
   assert.match(orderSource, /const canUseReview =/)
   assert.match(orderSource, /\{canUseReview && <section className="seller-flow-section" aria-labelledby="review-title">/)
+})
+
+test('FR-20, FR-90: draft listing update and delete API contracts use PATCH and DELETE', () => {
+  assert.match(apiSource, /updateListing:\s*\(id,\s*patch\)\s*=>\s*send\('PATCH',\s*`listings\/\$\{encodeURIComponent\(id\)\}`, patch/)
+  assert.match(apiSource, /deleteListing:\s*\(id\)\s*=>\s*send\('DELETE',\s*`listings\/\$\{encodeURIComponent\(id\)\}`/)
+})
+
+test('FR-20, FR-90: seller UI exposes edit and delete only for draft listings', () => {
+  assert.match(listingSource, /item\.status === 'draft' && <button[\s\S]*Edit draft/)
+  assert.match(listingSource, /item\.status === 'draft' && <button[\s\S]*Delete draft/)
+  assert.match(listingSource, /deleteDraftId === item\.id/)
+  assert.match(listingSource, /Confirm delete/)
+})
+
+test('FR-20: draft editor fields match backend editable and managed constants', () => {
+  for (const field of ['title', 'mainCategoryId', 'subCategoryId', 'sizeOptionId', 'condition', 'replicaDisclosure', 'askingPrice', 'description', 'embellishmentDetail', 'seoChoice', 'seoTitle', 'seoDescription']) {
+    assert.match(backendListingSource, new RegExp(`\\['${field}'`))
+    assert.ok(listingSource.includes(`name="${field}"`) || listingSource.includes(`name="${field === 'askingPrice' ? 'askingPrice' : field}"`))
+  }
+  for (const field of ['color', 'fabricMaterial', 'brand']) {
+    assert.ok(listingSource.includes(`name="${field}"`))
+  }
+  assert.match(backendListingSource, /MANAGED_ATTRIBUTE_INPUTS = Object\.freeze/)
+})
+
+test('FR-20: dashboard Continue listing opens the selected draft editor', () => {
+  assert.match(sellerDashboardSource, /listing\.status === 'draft' \? `\/seller\/listings\?draft=\$\{encodeURIComponent\(listing\.id\)\}#edit-draft`/)
+  assert.match(listingSource, /new URLSearchParams\(window\.location\.search\)\.get\('draft'\)/)
 })
