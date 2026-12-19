@@ -39,11 +39,15 @@ export function buildAdminOrderQuery({ status = '', before = '', limit = 20 } = 
 }
 
 export function validateHandoverForm({ courierPickupAt, handoverConfirmationNote, trackingNumber = '', fundedAt }, now = Date.now()) {
-  if (!courierPickupAt || !Number.isFinite(Date.parse(courierPickupAt))) {
+  const pickupIso = typeof courierPickupAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(courierPickupAt)
+    ? pakistanDateTimeInputToIso(courierPickupAt)
+    : courierPickupAt
+  if (!pickupIso || !Number.isFinite(Date.parse(pickupIso))) {
     return 'Enter a valid courier pickup time.'
   }
-  const pickupTime = Date.parse(courierPickupAt)
-  if (pickupTime > now) return 'Courier pickup time cannot be in the future.'
+  const pickupTime = Date.parse(pickupIso)
+  const nowTime = typeof now === 'string' ? Date.parse(now) : now
+  if (!Number.isFinite(nowTime) || pickupTime > nowTime) return 'Courier pickup time cannot be in the future.'
   const fundingTime = Date.parse(fundedAt)
   if (!fundedAt || !Number.isFinite(fundingTime)) return 'Order funding time is unavailable.'
   if (pickupTime < fundingTime) return 'Courier pickup time cannot be before the order was funded.'
