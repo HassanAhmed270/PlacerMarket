@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-const [accountSource, adminAppSource, listingSource, appSource, authScreenSource, orderSource, apiSource, backendListingSource, sellerDashboardSource] = await Promise.all([
+const [accountSource, adminAppSource, listingSource, appSource, authScreenSource, orderSource, apiSource, backendListingSource, sellerDashboardSource, adminDisputesSource, adminOrdersSource] = await Promise.all([
   readFile(new URL('../AccountWorkspace.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../AdminApp.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../ListingWorkspace.jsx', import.meta.url), 'utf8'),
@@ -12,6 +12,8 @@ const [accountSource, adminAppSource, listingSource, appSource, authScreenSource
   readFile(new URL('./api.js', import.meta.url), 'utf8'),
   readFile(new URL('../../../backend/src/modules/listings.service.js', import.meta.url), 'utf8'),
   readFile(new URL('../SellerDashboard.jsx', import.meta.url), 'utf8'),
+  readFile(new URL('../AdminDisputes.jsx', import.meta.url), 'utf8'),
+  readFile(new URL('../AdminOrders.jsx', import.meta.url), 'utf8'),
 ])
 
 test('FR-53: seller application review is routed to Admin, not the buyer account page', () => {
@@ -148,4 +150,25 @@ test('FR-83c: signed-in non-admin /admin stays authenticated and shows access de
   assert.doesNotMatch(adminAppSource, /This account cannot use the Admin area/)
   assert.match(adminAppSource, /You don't have access to this page/)
   assert.match(adminAppSource, /Back to your home/)
+})
+
+test('FR-44, FR-45: Admin dispute cards support both reasons, seller response, evidence, and page-level success', () => {
+  assert.match(adminDisputesSource, /reasonText \|\| dispute\.reason_text/)
+  assert.match(adminDisputesSource, /sellerResponseText \|\| dispute\.seller_response_text/)
+  assert.match(adminDisputesSource, /uploaded_by/)
+  assert.match(adminDisputesSource, /resolutionNotice/)
+  assert.match(adminDisputesSource, /<form className="admin-form admin-inline-confirm" noValidate/)
+  assert.match(adminDisputesSource, /outcome !== 'seller_favor' && <label/)
+  assert.match(adminDisputesSource, /Tick 'Seller at fault' to include the delivery fee in the refund/)
+})
+
+test('FR-68: refunded Admin orders show item refund and full-refund payout status', () => {
+  assert.match(adminOrdersSource, /Refunded PKR/)
+  assert.match(adminOrdersSource, /Fully refunded\. No seller payout is due/)
+  assert.match(adminOrdersSource, /refund\.status === 'succeeded'/)
+})
+
+test('FR-65: hold window and complaint window use singular day grammar', () => {
+  assert.match(adminOrdersSource, /holdWindowDays === 1 \? 'day' : 'days'/)
+  assert.match(adminOrdersSource, /complaintWindowDays === 1 \? 'day' : 'days'/)
 })

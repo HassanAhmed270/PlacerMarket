@@ -169,6 +169,11 @@ function AdminOrderDetail({ orderId }) {
     markDelivered: true,
     releasePayout: true,
   }), [order])
+  const succeededRefundItemAmount = (order?.refunds || [])
+    .filter((refund) => refund.status === 'succeeded')
+    .reduce((total, refund) => total + Number(refund.itemAmount || refund.item_amount || 0), 0)
+  const itemPrice = Number(order?.amounts?.itemPrice || 0)
+  const fullyRefunded = itemPrice > 0 && succeededRefundItemAmount >= itemPrice
 
   if (loading && !order) return <p className="admin-loading" role="status">Loading order…</p>
   if (error && !order) return <p className="admin-error" role="alert">{error}</p>
@@ -220,6 +225,10 @@ function AdminOrderDetail({ orderId }) {
           <div><dt>Total</dt><dd>{formatAdminAmount(order.amounts?.total, order.payment?.currency || order.currency)}</dd></div>
           <div><dt>Refunds</dt><dd>{order.refunds?.length ? order.refunds.map((refund) => `${refund.status || 'Refund'} ${refund.amount || ''}`).join('; ') : 'None recorded'}</dd></div>
         </dl>
+        {succeededRefundItemAmount > 0 && (
+          <p>Refunded PKR {succeededRefundItemAmount} of PKR {order.amounts?.itemPrice || '0'} item price</p>
+        )}
+        {fullyRefunded && <p>Fully refunded. No seller payout is due.</p>}
       </section>
 
       <section className="admin-card">
@@ -249,8 +258,8 @@ function AdminOrderDetail({ orderId }) {
         <dl className="admin-data-grid">
           <div><dt>State</dt><dd>{adminStatusLabel(order.payoutHold?.state)}</dd></div>
           <div><dt>Hold started</dt><dd>{formatAdminDate(order.payoutHold?.holdStartedAt)}</dd></div>
-          <div><dt>Hold window</dt><dd>{order.payoutHold?.holdWindowDays ?? '—'} days</dd></div>
-          <div><dt>Complaint window</dt><dd>{order.payoutHold?.complaintWindowDays ?? '—'} days</dd></div>
+          <div><dt>Hold window</dt><dd>{order.payoutHold?.holdWindowDays == null ? '—' : `${order.payoutHold.holdWindowDays} ${order.payoutHold.holdWindowDays === 1 ? 'day' : 'days'}`}</dd></div>
+          <div><dt>Complaint window</dt><dd>{order.payoutHold?.complaintWindowDays == null ? '—' : `${order.payoutHold.complaintWindowDays} ${order.payoutHold.complaintWindowDays === 1 ? 'day' : 'days'}`}</dd></div>
           <div><dt>Earliest release</dt><dd>{formatAdminDate(order.payoutHold?.earliestReleaseAt)}</dd></div>
         </dl>
         <p>{eligibility.payout.hint || payoutReleaseMessage(order.payoutHold)}</p>

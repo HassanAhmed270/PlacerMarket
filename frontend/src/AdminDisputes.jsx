@@ -17,6 +17,7 @@ export default function AdminDisputes({ canResolve = true }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+  const [resolutionNotice, setResolutionNotice] = useState('')
 
   useEffect(() => {
     let active = true
@@ -56,6 +57,7 @@ export default function AdminDisputes({ canResolve = true }) {
         </div>
       </div>
       <p>Evidence links are shown as text and are not opened automatically.</p>
+      {resolutionNotice && <p className="admin-notice" role="status">{resolutionNotice}</p>}
       {error && <p className="admin-error" role="alert">{error}</p>}
       {loading ? <p role="status">Loading disputes…</p> : disputes.length === 0
         ? <p role="status">No disputes found.</p>
@@ -67,6 +69,7 @@ export default function AdminDisputes({ canResolve = true }) {
               canResolve={canResolve}
               onError={setError}
               onResolved={reloadDisputes}
+              onResolutionNotice={setResolutionNotice}
             />
           ))}
         </div>}
@@ -74,7 +77,7 @@ export default function AdminDisputes({ canResolve = true }) {
   )
 }
 
-function DisputeRow({ dispute, canResolve, onError, onResolved }) {
+function DisputeRow({ dispute, canResolve, onError, onResolved, onResolutionNotice }) {
   const [evidence, setEvidence] = useState(null)
   const [evidenceLoading, setEvidenceLoading] = useState(false)
   const [pending, setPending] = useState(false)
@@ -155,11 +158,13 @@ function DisputeRow({ dispute, canResolve, onError, onResolved }) {
       const outcomeLabel = outcome === 'buyer_favor'
         ? 'Resolved for the buyer'
         : outcome === 'split' ? 'Dispute split' : 'Resolved for the seller'
-      setNotice([
+      const message = [
         `${outcomeLabel}.`,
         refund?.amount ? `Refund amount: PKR ${refund.amount}.` : '',
         refund?.refundId ? `Refund ID: ${refund.refundId}.` : '',
-      ].filter(Boolean).join(' '))
+      ].filter(Boolean).join(' ')
+      setNotice(message)
+      onResolutionNotice(message)
       setSucceeded(true)
       onResolved()
     } catch (cause) {
@@ -175,12 +180,17 @@ function DisputeRow({ dispute, canResolve, onError, onResolved }) {
     dispute.orderTotal,
     dispute.orderTotalAmount,
   ].find((value) => typeof value === 'string' || typeof value === 'number')
+  const buyerReason = dispute.reasonText || dispute.reason_text
+  const sellerResponse = dispute.sellerResponseText || dispute.seller_response_text
+  const sellerRespondedAt = dispute.sellerRespondedAt || dispute.seller_responded_at
+  const deliveryFee = dispute.deliveryFee ?? dispute.delivery_fee ?? dispute.amounts?.deliveryFee
 
   return (
     <article className="admin-card admin-row">
       <h2>{adminStatusLabel(dispute.status)}</h2>
       <p><a href={`/admin/orders/${encodeURIComponent(orderId || '')}`}>Open order</a> · Filed {formatAdminDate(dispute.created_at || dispute.createdAt)}</p>
-      {dispute.reason_text && <p><strong>Reason:</strong> {dispute.reason_text}</p>}
+      {buyerReason && <p><strong>Buyer's reason:</strong> {buyerReason}</p>}
+      {sellerResponse && <p><strong>Seller's response:</strong> {sellerResponse}{sellerRespondedAt ? ` (${formatAdminDate(sellerRespondedAt)})` : ''}</p>}
       <button className="admin-button" type="button" onClick={toggleEvidence} disabled={evidenceLoading}>
         {evidenceLoading ? 'Loading evidence…' : evidence ? 'Hide evidence' : 'View evidence'}
       </button>
@@ -188,13 +198,18 @@ function DisputeRow({ dispute, canResolve, onError, onResolved }) {
         ? <ul>
           {evidence.map((item) => (
             <li key={item.id}>
-              {item.file_url || item.fileUrl || 'Evidence item'} · {formatAdminDate(item.created_at || item.createdAt)}
+              {item.file_url || item.fileUrl || item.mediaReference || 'Evidence item'}
+              {item.note ? ` · ${item.note}` : ''}
+              {item.uploaded_by || item.uploadedBy || item.submittedBy
+                ? ` · Added by ${item.uploaded_by || item.uploadedBy || item.submittedBy}`
+                : ''}
+              {` · ${formatAdminDate(item.created_at || item.createdAt)}`}
             </li>
           ))}
         </ul>
         : <p role="status">No evidence attached.</p>)}
       {canResolveDispute(canResolve, unresolved) ? (
-        <form className="admin-form admin-inline-confirm" onSubmit={submit}>
+        <form className="admin-form admin-inline-confirm" noValidate onSubmit={submit}>
           <label>Outcome
             <select
               name="outcome"
@@ -227,6 +242,8 @@ function DisputeRow({ dispute, canResolve, onError, onResolved }) {
                 }}
               />
               {refundableHint !== undefined && <small>Available total/refundable amount: {refundableHint}</small>}
+              {deliveryFee !== undefined && <small>Delivery fee: PKR {deliveryFee}</small>}
+              {outcome !== 'seller_favor' && <small>Tick 'Seller at fault' to include the delivery fee in the refund</small>}
             </label>
           )}
           <label>Reason
@@ -242,7 +259,7 @@ function DisputeRow({ dispute, canResolve, onError, onResolved }) {
               }}
             />
           </label>
-          <label>
+          {outcome !== 'seller_favor' && <label>
             <input
               type="checkbox"
               checked={sellerAtFault}
@@ -253,7 +270,7 @@ function DisputeRow({ dispute, canResolve, onError, onResolved }) {
               }}
             />
             Seller at fault
-          </label>
+          </label>}
           <label>Authenticator code
             <input
               name="authenticatorCode"
