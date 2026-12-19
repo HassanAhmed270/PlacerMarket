@@ -464,7 +464,13 @@ test('Admin APIs call the existing protected routes with their exact methods and
   await client.resolveAdminException('exception-1', 'Resolution recorded')
   await client.getAdminDisputes({ status: 'open' })
   await client.getAdminDisputeEvidence('dispute-1')
-  await client.resolveAdminDispute('dispute-1', { resolutionAmountToBuyer: '0' })
+  await client.resolveAdminDispute('dispute-1', {
+    outcome: 'buyer_favor',
+    amount: '4300.00',
+    reason: 'Resolution recorded',
+    sellerAtFault: false,
+    stepUpGrant: 'refund-decide-grant',
+  })
   client.clearAccessToken()
 
   assert.deepEqual(calls.map(({ url, options }) => [url, options.method]), [

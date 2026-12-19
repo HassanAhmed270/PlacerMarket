@@ -18,6 +18,7 @@ import {
   payoutReleaseMessage,
   isRecordedHandoverConflict,
   validateDisputeResolution,
+  normalizeDisputeResolutionAmount,
   validateExceptionResolutionNote,
   validateHandoverForm,
   validateManualRefundReason,
@@ -264,8 +265,64 @@ test('Admin helpers do not write to the console', () => {
   assert.deepEqual(calls, [])
 })
 
-test('Admin dispute resolution form validates the supported decimal and optional note', () => {
-  assert.match(validateDisputeResolution({ amount: '', note: '' }), /Enter 0/)
-  assert.match(validateDisputeResolution({ amount: '0', note: 'x' }), /Resolution note/)
-  assert.equal(validateDisputeResolution({ amount: '1200.50', note: 'Resolution recorded' }), '')
+test('Admin dispute resolution form validates every outcome and required field', () => {
+  for (const amount of ['', '0', '-1', '12.345', 'abc']) {
+    assert.notEqual(validateDisputeResolution({
+      outcome: 'buyer_favor',
+      amount,
+      reason: 'Reviewed the dispute',
+      authenticatorCode: '123456',
+    }), '')
+  }
+  assert.notEqual(validateDisputeResolution({
+    outcome: 'split',
+    amount: '',
+    reason: 'Reviewed the dispute',
+    authenticatorCode: '123456',
+  }), '')
+  for (const amount of ['4300', '4300.5', '4300.50']) {
+    assert.equal(validateDisputeResolution({
+      outcome: 'buyer_favor',
+      amount,
+      reason: 'Reviewed the dispute',
+      authenticatorCode: '123456',
+    }), '')
+  }
+  assert.equal(normalizeDisputeResolutionAmount('4300'), '4300.00')
+  assert.equal(normalizeDisputeResolutionAmount('4300.5'), '4300.50')
+  assert.equal(normalizeDisputeResolutionAmount('4300.50'), '4300.50')
+  assert.equal(normalizeDisputeResolutionAmount('0'), null)
+  assert.equal(normalizeDisputeResolutionAmount('-1'), null)
+  assert.equal(normalizeDisputeResolutionAmount('12.345'), null)
+  assert.equal(normalizeDisputeResolutionAmount('abc'), null)
+  assert.equal(validateDisputeResolution({
+    outcome: 'seller_favor',
+    amount: '',
+    reason: 'Reviewed the dispute',
+    authenticatorCode: '123456',
+  }), '')
+  assert.equal(validateDisputeResolution({
+    outcome: 'buyer_favor',
+    amount: '4300',
+    reason: 'ab',
+    authenticatorCode: '123456',
+  }), 'Reason must be 3 to 300 characters.')
+  assert.equal(validateDisputeResolution({
+    outcome: 'buyer_favor',
+    amount: '4300',
+    reason: 'x'.repeat(300),
+    authenticatorCode: '123456',
+  }), '')
+  assert.notEqual(validateDisputeResolution({
+    outcome: 'buyer_favor',
+    amount: '4300',
+    reason: 'x'.repeat(301),
+    authenticatorCode: '123456',
+  }), '')
+  assert.notEqual(validateDisputeResolution({
+    outcome: 'buyer_favor',
+    amount: '4300',
+    reason: 'Reviewed the dispute',
+    authenticatorCode: '',
+  }), '')
 })
