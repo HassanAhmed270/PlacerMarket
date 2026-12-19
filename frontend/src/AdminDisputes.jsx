@@ -144,7 +144,7 @@ function DisputeRow({ dispute, canResolve, onError, onResolved }) {
       const payload = {
         outcome,
         reason: reason.trim(),
-        sellerAtFault: Boolean(sellerAtFault),
+        sellerAtFault: outcome === 'seller_favor' ? false : Boolean(sellerAtFault),
         stepUpGrant: stepUp.grant,
       }
       if (outcome !== 'seller_favor') {

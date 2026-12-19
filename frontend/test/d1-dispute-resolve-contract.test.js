@@ -24,7 +24,7 @@ test('D1: dispute resolve submit builds the exact new payload after step-up', ()
   assert.match(source, /payload\.amount = normalizeDisputeResolutionAmount\(amount\)/)
   assert.match(source, /outcome,/)
   assert.match(source, /reason: reason\.trim\(\)/)
-  assert.match(source, /sellerAtFault: Boolean\(sellerAtFault\)/)
+  assert.match(source, /sellerAtFault: outcome === 'seller_favor' \? false : Boolean\(sellerAtFault\)/)
   assert.match(source, /stepUpGrant: stepUp\.grant/)
 })
 
