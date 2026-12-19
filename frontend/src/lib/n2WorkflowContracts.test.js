@@ -141,3 +141,11 @@ test('FR-20: dashboard Continue listing opens the selected draft editor', () => 
   assert.match(sellerDashboardSource, /listing\.status === 'draft' \? `\/seller\/listings\?draft=\$\{encodeURIComponent\(listing\.id\)\}#edit-draft`/)
   assert.match(listingSource, /new URLSearchParams\(window\.location\.search\)\.get\('draft'\)/)
 })
+
+test('FR-83c: signed-in non-admin /admin stays authenticated and shows access denied', () => {
+  assert.match(adminAppSource, /error\?\.status === 403 && api\.isAuthenticated\(\)/)
+  assert.match(adminAppSource, /setSessionState\('ready'\)/)
+  assert.doesNotMatch(adminAppSource, /This account cannot use the Admin area/)
+  assert.match(adminAppSource, /You don't have access to this page/)
+  assert.match(adminAppSource, /Back to your home/)
+})

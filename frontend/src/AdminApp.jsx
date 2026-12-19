@@ -87,18 +87,8 @@ export default function AdminApp({ path }) {
       } catch (error) {
         if (!active) return
         if (error?.status === 403 && api.isAuthenticated()) {
-          let logoutMessage = ''
-          try {
-            await api.logout()
-          } catch (logoutError) {
-            logoutMessage = ` Sign-out could not be completed: ${adminErrorMessage(logoutError)}`
-          }
-          if (!active) return
-          api.clearAccessToken()
-          setCurrentAdminId(null)
-          setCurrentRole(null)
-          setSessionState('signed-out')
-          setSessionMessage(`This account cannot use the Admin area.${logoutMessage}`)
+          setSessionState('ready')
+          setSessionMessage('')
           return
         }
         api.clearAccessToken()
@@ -134,18 +124,17 @@ export default function AdminApp({ path }) {
         setCurrentRole(null)
         throw error
       }
-      let logoutMessage = ''
-      try {
-        await api.logout()
-      } catch (logoutError) {
-        logoutMessage = ` Sign-out could not be completed: ${adminErrorMessage(logoutError)}`
+      if (error?.status === 403) {
+        setSessionState('ready')
+        setSessionMessage('')
+        return {
+          allowed: true,
+          message: '',
+        }
       }
-      api.clearAccessToken()
-      setCurrentAdminId(null)
-      setCurrentRole(null)
       return {
         allowed: false,
-        message: `This account cannot use the Admin area.${logoutMessage}`,
+        message: 'Sign in with an Admin account to continue.',
       }
     }
   }
@@ -189,12 +178,16 @@ export default function AdminApp({ path }) {
     const firstAllowedLink = navigationFor({ authenticated: true, role: currentRole }).adminGroups
       .flatMap((group) => group.links)
       .find((link) => canAccess(link.href, { role: currentRole }))
+    const homeHref = currentRole === 'seller' ? '/seller/listings'
+      : currentRole === 'moderator' ? '/admin/listing-review'
+      : '/account'
     return <AdminLayout onLogout={signOut} role={currentRole} path={path}>
       <section className="admin-access-denied">
         <p className="admin-eyebrow">Admin area</p>
         <h1>You don't have access to this page</h1>
         <p>This page isn't available for your account role.</p>
         {firstAllowedLink && <a className="admin-button" href={firstAllowedLink.href}>Open {firstAllowedLink.label}</a>}
+        <p><a className="admin-button" href={homeHref}>Back to your home</a></p>
       </section>
     </AdminLayout>
   }
