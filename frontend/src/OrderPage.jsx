@@ -275,12 +275,23 @@ function OrderPage({ orderId }) {
   const handedOver = ['handed_to_delivery', 'out_for_delivery', 'delivered', 'completed'].includes(summary.status)
   const canCancel = !handedOver && ['reserved', 'payment_pending', 'funded', 'seller_preparing'].includes(summary.status)
   const listingPath = `/listing/${encodeURIComponent(summary.listing.id)}`
+  const disputeOutcome = summary.disputeFiling?.outcome
+  const buyerFavourRefund = ['buyer_favor', 'split'].includes(disputeOutcome)
+  const refundTitle = disputeOutcome === 'split' ? 'Partly refunded' : 'Refunded'
+  const refundCopy = summary.disputeFiling?.decidedAt
+    ? `Refund decided ${formatPakistanDateTime(summary.disputeFiling.decidedAt)}.`
+    : 'This order was refunded.'
+  const canUseDispute = Boolean(summary.disputeFiling?.disputeStatus ||
+    summary.disputeActions?.canAddEvidence || summary.disputeActions?.canWithdraw ||
+    summary.disputeFiling?.canFileDispute)
+  const canUseReview = Boolean(summary.myReview || summary.reviewOfMe?.state === 'visible' ||
+    (!summary.myReview && summary.status === 'completed'))
 
   return (
     <main className="order-page">
       <section className="order-panel" aria-labelledby="order-title">
         <p className="eyebrow">Order status</p>
-        <h1 id="order-title">{statusMessage.title}</h1>
+        <h1 id="order-title">{buyerFavourRefund ? refundTitle : statusMessage.title}</h1>
         {error && <p className="checkout-error" role="alert">{error}</p>}
         <div className="order-listing">
           {summary.listing.imageUrl
@@ -291,7 +302,7 @@ function OrderPage({ orderId }) {
             <p>Order {summary.orderId}</p>
           </div>
         </div>
-        <p className="order-status-copy" role="status">{statusMessage.message}</p>
+        <p className="order-status-copy" role="status">{buyerFavourRefund ? refundCopy : statusMessage.message}</p>
 
         <dl className="order-amounts">
           <div><dt>Item price</dt><dd>{formatPkr(summary.itemPrice)}</dd></div>
@@ -322,7 +333,7 @@ function OrderPage({ orderId }) {
           {canCancel && <button className="button button-secondary" type="button" onClick={cancelOrder} disabled={busy}>
             {summary.status === 'funded' || summary.status === 'seller_preparing' ? 'Cancel and refund' : 'Cancel order'}
           </button>}
-          {summary.disputeFiling?.canFileDispute && (
+          {summary.disputeFiling?.canFileDispute && !buyerFavourRefund && (
             <a className="button button-secondary" href={`/orders/${encodeURIComponent(orderId)}/report-problem`}>
               Report a problem
             </a>
@@ -333,7 +344,7 @@ function OrderPage({ orderId }) {
           <a className="text-button" href="/orders">My orders</a>
         </div>
 
-        <section className="seller-flow-section" aria-labelledby="return-title">
+        {!buyerFavourRefund && <section className="seller-flow-section" aria-labelledby="return-title">
           <h2 id="return-title">Return</h2>
           {returnSuccess && <p className="seller-flow-success" role="status">{returnSuccess}</p>}
           {returnError && <p className="checkout-error" role="alert">{returnError}</p>}
@@ -358,9 +369,9 @@ function OrderPage({ orderId }) {
           )}
           {!summary.returnRequest && summary.status === 'completed' && !summary.returnFiling?.canRequestReturn &&
             <p className="muted-copy">A return can't be requested for this order right now.</p>}
-        </section>
+        </section>}
 
-        <section className="seller-flow-section" aria-labelledby="dispute-title">
+        {canUseDispute && <section className="seller-flow-section" aria-labelledby="dispute-title">
           <h2 id="dispute-title">Dispute</h2>
           {disputeSuccess && <p className="seller-flow-success" role="status">{disputeSuccess}</p>}
           {disputeError && <p className="checkout-error" role="alert">{disputeError}</p>}
@@ -421,7 +432,7 @@ function OrderPage({ orderId }) {
               </ul>
             </div>
           )}
-        </section>
+        </section>}
 
         {summary.deliveryOutcome && ['refused', 'lost'].includes(summary.deliveryOutcome.outcome) && (
           <section className="seller-flow-section" aria-labelledby="delivery-outcome-title">
@@ -430,7 +441,7 @@ function OrderPage({ orderId }) {
           </section>
         )}
 
-        <section className="seller-flow-section" aria-labelledby="review-title">
+        {canUseReview && <section className="seller-flow-section" aria-labelledby="review-title">
           <h2 id="review-title">Review the seller</h2>
           {reviewSuccess && <p className="seller-flow-success" role="status">{reviewSuccess}</p>}
           {reviewError && <p className="checkout-error" role="alert">{reviewError}</p>}
@@ -472,7 +483,7 @@ function OrderPage({ orderId }) {
               {summary.reviewOfMe.body && <p>{summary.reviewOfMe.body}</p>}
             </div>
           )}
-        </section>
+        </section>}
       </section>
     </main>
   )

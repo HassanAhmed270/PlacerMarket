@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-const [accountSource, adminAppSource, listingSource, appSource, authScreenSource] = await Promise.all([
+const [accountSource, adminAppSource, listingSource, appSource, authScreenSource, orderSource] = await Promise.all([
   readFile(new URL('../AccountWorkspace.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../AdminApp.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../ListingWorkspace.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../App.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../AuthScreen.jsx', import.meta.url), 'utf8'),
+  readFile(new URL('../OrderPage.jsx', import.meta.url), 'utf8'),
 ])
 
 test('FR-53: seller application review is routed to Admin, not the buyer account page', () => {
@@ -94,4 +95,18 @@ test('FR-83c: signed-in /login redirects once using a safe replaced destination'
   assert.match(redirectEffect, /postSignInDestination\(window\.location\.search\)/)
   assert.match(redirectEffect, /window\.history\.replaceState/)
   assert.match(redirectEffect, /path !== '\/login'/)
+})
+
+test('FR-43: buyer refund outcomes replace delivered and return sections', () => {
+  assert.match(orderSource, /const buyerFavourRefund = \['buyer_favor', 'split'\]\.includes\(disputeOutcome\)/)
+  assert.match(orderSource, /buyerFavourRefund \? refundTitle : statusMessage\.title/)
+  assert.match(orderSource, /\{!buyerFavourRefund && <section className="seller-flow-section" aria-labelledby="return-title">/)
+  assert.match(orderSource, /summary\.disputeFiling\?\.canFileDispute && !buyerFavourRefund/)
+})
+
+test('FR-43: empty dispute and review sections are gated by available content or actions', () => {
+  assert.match(orderSource, /const canUseDispute =/)
+  assert.match(orderSource, /\{canUseDispute && <section className="seller-flow-section" aria-labelledby="dispute-title">/)
+  assert.match(orderSource, /const canUseReview =/)
+  assert.match(orderSource, /\{canUseReview && <section className="seller-flow-section" aria-labelledby="review-title">/)
 })
