@@ -1,11 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
 import { humanizeError } from '../lib/humanizeError.js'
 import { AUTO_DISMISS_MS, createToast, initialToastState, toastReducer } from '../lib/toastState.js'
+import { ToastContext } from './toastContext.js'
 import './Toast.css'
 
-const ToastContext = createContext(null)
+export { useToast } from './toastContext.js'
 
-function actionForHumanizedError(action, context) {
+function actionForHumanizedError(action) {
   if (!action) return undefined
   if (action === 'Sign in') return { label: action, href: '/login' }
   if (action === 'See similar') return { label: action, href: '/browse' }
@@ -107,7 +108,7 @@ export function ToastProvider({ children }) {
       dispatch({
         type: 'ADD',
         toast: createToast(result.tone, result.title, result.message || '', {
-          action: actionForHumanizedError(result.action, context),
+          action: actionForHumanizedError(result.action),
           duration: result.tone === 'error' ? null : AUTO_DISMISS_MS,
         }),
       })
@@ -124,10 +125,4 @@ export function ToastProvider({ children }) {
       </section>
     </ToastContext.Provider>
   )
-}
-
-export function useToast() {
-  const context = useContext(ToastContext)
-  if (!context) throw new Error('useToast must be used within ToastProvider')
-  return context
 }
