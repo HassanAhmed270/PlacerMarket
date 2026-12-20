@@ -101,7 +101,7 @@ describe('FR-83d: email code routes update attempt limits with PostgreSQL', () =
     const response = await postLoginCode(code.loginAttemptId, '000000');
 
     expect(response.status).toBe(401);
-    expect(response.body).toEqual({ error: 'Email or code is incorrect or expired.' });
+    expect(response.body).toEqual({ error: 'Email or code is incorrect or expired.', code: 'invalid_credentials' });
     await expectAttemptState(code.id, 1, false);
   });
 
@@ -112,13 +112,13 @@ describe('FR-83d: email code routes update attempt limits with PostgreSQL', () =
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       const response = await postLoginCode(code.loginAttemptId, '000000');
       expect(response.status).toBe(401);
-      expect(response.body).toEqual({ error: 'Email or code is incorrect or expired.' });
+      expect(response.body).toEqual({ error: 'Email or code is incorrect or expired.', code: 'invalid_credentials' });
     }
     await expectAttemptState(code.id, maxAttempts, true);
 
     const correctAfterExhaustion = await postLoginCode(code.loginAttemptId, validCode);
     expect(correctAfterExhaustion.status).toBe(401);
-    expect(correctAfterExhaustion.body).toEqual({ error: 'Email or code is incorrect or expired.' });
+    expect(correctAfterExhaustion.body).toEqual({ error: 'Email or code is incorrect or expired.', code: 'invalid_credentials' });
   });
 
   test('FR-83d: correct login codes return an access token and refresh cookie', async () => {
@@ -140,7 +140,7 @@ describe('FR-83d: email code routes update attempt limits with PostgreSQL', () =
     const response = await postVerificationCode('000000');
 
     expect(response.status).toBe(400);
-    expect(response.body).toEqual({ error: 'The verification code is invalid or expired.' });
+    expect(response.body).toEqual({ error: 'The verification code is invalid or expired.', code: 'invalid_credentials' });
     await expectAttemptState(code.id, 1, false);
   });
 
@@ -151,13 +151,13 @@ describe('FR-83d: email code routes update attempt limits with PostgreSQL', () =
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       const response = await postVerificationCode('000000');
       expect(response.status).toBe(400);
-      expect(response.body).toEqual({ error: 'The verification code is invalid or expired.' });
+      expect(response.body).toEqual({ error: 'The verification code is invalid or expired.', code: 'invalid_credentials' });
     }
     await expectAttemptState(code.id, maxAttempts, true);
 
     const correctAfterExhaustion = await postVerificationCode(validCode);
     expect(correctAfterExhaustion.status).toBe(400);
-    expect(correctAfterExhaustion.body).toEqual({ error: 'The verification code is invalid or expired.' });
+    expect(correctAfterExhaustion.body).toEqual({ error: 'The verification code is invalid or expired.', code: 'invalid_credentials' });
   });
 
   test('FR-83d: correct email-verification codes verify the address once', async () => {

@@ -127,7 +127,7 @@ describe('SEC-22: Vercel API origin allowlist', () => {
         .set('X-Forwarded-Proto', 'https')
         .set('Origin', 'https://unlisted-project.vercel.app');
       expect(refused.status).toBe(403);
-      expect(refused.body).toEqual({ error: 'Origin is not allowed' });
+      expect(refused.body).toEqual({ error: 'Origin is not allowed', code: 'not_allowed' });
     } finally {
       loaded.restore();
     }
