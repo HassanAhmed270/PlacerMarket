@@ -5,10 +5,13 @@ import { getBuyDestination, getListingViewState } from './lib/browse.js'
 import { POLL_INTERVALS, schedulePolling } from './lib/polling.js'
 import { getMessageErrorMessage } from './lib/seoValidation.js'
 import { formatPakistanDate } from './lib/pakistanTime.js'
+import { humanizeError } from './lib/humanizeError.js'
+import { useToast } from './components/Toast.jsx'
 
 const ListingReviews = lazy(() => import('./ListingReviews.jsx'))
 
 function PublicListingDetail({ id }) {
+  const toast = useToast()
   const [listing, setListing] = useState(null)
   const [error, setError] = useState('')
   const [statusCode, setStatusCode] = useState(0)
@@ -165,13 +168,22 @@ function PublicListingDetail({ id }) {
         await api.removeFavorite(listing.id)
         setIsFavorite(false)
         setActionMessage('Removed from your favorites.')
+        toast.success('Removed from favorites', '', { action: { label: 'View saved', href: '/favorites' } })
       } else {
         await api.addFavorite(listing.id)
         setIsFavorite(true)
         setActionMessage('Added to your favorites.')
+        toast.success('Added to favorites', '', { action: { label: 'View saved', href: '/favorites' } })
       }
     } catch (cause) {
-      setActionError(cause.message)
+      const result = humanizeError(cause, 'favorite')
+      const code = cause?.payload?.code
+      const inlineValidation = code === 'validation_failed' || cause?.status === 400 || cause?.status === 422
+      if (inlineValidation) setActionError(result.message || result.title)
+      else {
+        setActionError('')
+        toast.fromError(cause, 'favorite')
+      }
     }
   }
 
