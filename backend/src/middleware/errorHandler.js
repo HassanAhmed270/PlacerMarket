@@ -24,11 +24,20 @@ function errorHandler(err, req, res, next) {
   const statusCode = parserStatus || err.statusCode || 500;
   const knownError = !parserStatus && (statusCode < 500 || statusCode === 501);
   const message = knownError
-    ? err.message
+    ? err.name === 'NotFoundError'
+      ? err.message.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi, '[id hidden]')
+      : err.message
     : statusCode === 413 ? 'Request body too large'
       : statusCode === 400 ? 'Invalid request body' : 'Internal server error';
   const body = { error: message };
-  if (statusCode < 500 && typeof err.code === 'string') body.code = err.code;
+  if (statusCode < 500 && typeof err.code === 'string') {
+    body.code = err.entity === 'listing' ? 'listing_not_found'
+      : err.entity === 'order' ? 'order_not_found'
+      : err.code;
+  }
+  if (statusCode < 500 && err.name === 'NotFoundError' && typeof err.entity === 'string') {
+    body.entity = err.entity;
+  }
   if (statusCode < 500 && Array.isArray(err.blockers)) body.blockers = err.blockers;
   if (statusCode >= 500) body.requestId = req.requestId;
   if (err.frCode) body.frCode = err.frCode; // NotYetSpecifiedError

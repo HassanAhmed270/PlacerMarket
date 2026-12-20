@@ -3,6 +3,7 @@ const discovery = require('../modules/discovery.service');
 const { requireAuth } = require('../middleware/auth');
 const { createConfiguredRateLimiters } = require('../middleware/rateLimit');
 const { parseListingUrlKey } = require('../lib/listingUrls');
+const { NotFoundError } = require('../lib/errors');
 
 const limiters = createConfiguredRateLimiters();
 const router = Router();
@@ -45,8 +46,8 @@ router.get('/vocabulary', async (_req, res) => {
 router.get('/listings/:id', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const detail = await discovery.getListingDetail(req.params.id); // FR-25
-  if (!detail) return res.status(404).json({ error: 'Listing not found' });
-  if (detail.removed) return res.status(410).json({ error: 'Listing is no longer available' });
+  if (!detail) throw new NotFoundError('listing', req.params.id);
+  if (detail.removed) return res.status(410).json({ error: 'Listing is no longer available', code: 'listing_unavailable' });
   if (!parseListingUrlKey(req.params.id)?.listingId && req.params.id !== detail.canonicalKey) {
     return res.redirect(301, `/api/discovery/listings/${encodeURIComponent(detail.canonicalKey)}`);
   }
@@ -61,15 +62,15 @@ router.get('/listings/:id/reviews', async (req, res) => {
     limit,
   });
   res.set('Cache-Control', 'no-store');
-  if (result?.notFound) return res.status(404).json({ error: 'Listing not found' });
-  if (result?.removed) return res.status(410).json({ error: 'Listing is no longer available' });
+  if (result?.notFound) throw new NotFoundError('listing', req.params.id);
+  if (result?.removed) return res.status(410).json({ error: 'Listing is no longer available', code: 'listing_unavailable' });
   return res.json(result);
 });
 
 router.get('/listings/:id/status', async (req, res) => {
   const status = await discovery.getListingStatus(req.params.id);
-  if (!status) return res.status(404).json({ error: 'Listing not found' });
-  if (status.removed) return res.status(410).json({ error: 'Listing is no longer available' });
+  if (!status) throw new NotFoundError('listing', req.params.id);
+  if (status.removed) return res.status(410).json({ error: 'Listing is no longer available', code: 'listing_unavailable' });
   res.json(status);
 });
 

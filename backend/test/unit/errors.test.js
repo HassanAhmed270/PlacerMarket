@@ -1,4 +1,7 @@
-const { NotYetSpecifiedError, NotImplementedError, NotFoundError, ValidationError, ForbiddenError } = require('../../src/lib/errors');
+const {
+  NotYetSpecifiedError, NotImplementedError, NotFoundError,
+  ValidationError, ForbiddenError, ConflictError, UnprocessableEntityError,
+} = require('../../src/lib/errors');
 
 describe('lib/errors statusCode mapping (consumed by middleware/errorHandler.js)', () => {
   test('NotYetSpecifiedError is 501 and carries the FR code', () => {
@@ -24,5 +27,35 @@ describe('lib/errors statusCode mapping (consumed by middleware/errorHandler.js)
 
   test('ForbiddenError is 403', () => {
     expect(new ForbiddenError('nope').statusCode).toBe(403);
+  });
+
+  test.each([
+    ['users', () => new ForbiddenError('Login required', 'auth_required'), 403, 'auth_required'],
+    ['auth', () => new ForbiddenError('Authenticator enrollment required', 'step_up_required'), 403, 'step_up_required'],
+    ['listings', () => new NotFoundError('listing', '123e4567-e89b-42d3-a456-426614174000'), 404, 'not_found'],
+    ['discovery', () => new NotFoundError('listing', '123e4567-e89b-42d3-a456-426614174000'), 404, 'not_found'],
+    ['reservations', () => new ConflictError('Listing is already reserved or sold.', 'listing_unavailable'), 409, 'listing_unavailable'],
+    ['payments', () => new ConflictError('Payments disabled', 'payments_disabled'), 409, 'payments_disabled'],
+    ['orders', () => new NotFoundError('order', '123e4567-e89b-42d3-a456-426614174000'), 404, 'not_found'],
+    ['disputes', () => new ValidationError('Complaint window closed', 'dispute_window_closed'), 400, 'dispute_window_closed'],
+    ['media', () => new ValidationError('Unsupported image', 'upload_rejected'), 400, 'upload_rejected'],
+    ['returnRequests', () => new ConflictError('Return window closed', 'dispute_window_closed'), 409, 'dispute_window_closed'],
+    ['reviews', () => new ConflictError('Review window closed', 'dispute_window_closed'), 409, 'dispute_window_closed'],
+    ['payments', () => new ConflictError('Refund denied', 'refund_not_allowed'), 409, 'refund_not_allowed'],
+  ])('%s main failure carries status and code', (_area, create, status, code) => {
+    const err = create();
+    expect(err.statusCode).toBe(status);
+    expect(err.code).toBe(code);
+  });
+
+  test('optional codes preserve default validation and entity metadata', () => {
+    expect(new ValidationError('bad input').code).toBe('validation_failed');
+    expect(new ForbiddenError('nope').code).toBe('not_allowed');
+    expect(new ConflictError('exists').code).toBe('already_exists');
+    expect(new UnprocessableEntityError('bad state').code).toBe('validation_failed');
+    expect(new NotFoundError('listing', '123e4567-e89b-42d3-a456-426614174000')).toMatchObject({
+      code: 'not_found',
+      entity: 'listing',
+    });
   });
 });

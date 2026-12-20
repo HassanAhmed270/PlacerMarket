@@ -54,7 +54,7 @@ async function lockReturnOrder(client, orderId) {
     throw new ConflictError('Returns are available for captured reservation orders only.');
   }
   if (!(await listings.lockListingForMoneyAction(client, context.listing_id))) {
-    throw new ConflictError('The order listing is no longer available.');
+    throw new ConflictError('The order listing is no longer available.', 'listing_unavailable');
   }
   if (!(await users.lockBuyerForMoneyAction(client, context.buyer_id))) {
     throw new ConflictError('The order buyer is no longer available.');
@@ -92,7 +92,7 @@ async function fileReturnRequest(orderId, buyerId, input, {
     }
     const hold = await payout.getReservationOrderHold(client, orderId);
     if (!(await isWithinReturnComplaintWindow(client, order.delivered_at, hold.complaint_window_days))) {
-      throw new ConflictError('The return complaint window has closed.');
+      throw new ConflictError('The return complaint window has closed.', 'dispute_window_closed');
     }
     const { rows: openRows } = await client.query(
       `SELECT id

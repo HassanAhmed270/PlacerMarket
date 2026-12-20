@@ -175,7 +175,7 @@ async function fileDispute(orderId, buyerId, { reasonText, evidenceUrls }, {
     const windowCloses = new Date(order.delivered_at);
     windowCloses.setUTCDate(windowCloses.getUTCDate() + complaintWindowDays);
     if (!disputeAfterPayout && new Date() > windowCloses) {
-      throw new ValidationError(`Complaint window (${complaintWindowDays} days post-delivery) has closed (FR-43)`);
+      throw new ValidationError(`Complaint window (${complaintWindowDays} days post-delivery) has closed (FR-43)`, 'dispute_window_closed');
     }
     const { rows } = await client.query(
       `INSERT INTO disputes (order_id, raised_by, reason_text, status)
@@ -850,7 +850,7 @@ async function resolveDispute(disputeId, {
     throw new ValidationError('sellerAtFault must be a boolean.');
   }
   if (typeof normalizedStepUpGrant !== 'string' || !normalizedStepUpGrant) {
-    throw new ForbiddenError('A valid step-up grant is required.');
+    throw new ForbiddenError('A valid step-up grant is required.', 'step_up_required');
   }
   if (normalizedOutcome === 'seller_favor' && normalizedAmount !== undefined) {
     throw new ValidationError('amount must be omitted for a seller_favor outcome.');

@@ -41,10 +41,10 @@ function verifyPrivateSignature(key, expires, signature, secret = process.env.ME
 /** FR-74: decode an upload, remove metadata by re-encoding, and create watermarked WebP variants. */
 async function transformImage(input, sharpFactory = require('sharp')) {
   const mime = detectedMime(input);
-  if (!mime || input.length > MAX_IMAGE_BYTES) throw new ValidationError('Unsupported image payload');
+  if (!mime || input.length > MAX_IMAGE_BYTES) throw new ValidationError('Unsupported image payload', 'upload_rejected');
   const metadata = await sharpFactory(input, { limitInputPixels: 40_000_000, failOn: 'warning' }).metadata();
   if (!['jpeg', 'png'].includes(metadata.format) || !metadata.width || !metadata.height || metadata.width < 32 || metadata.height < 32) {
-    throw new ValidationError('Image dimensions or format are not supported');
+    throw new ValidationError('Image dimensions or format are not supported', 'upload_rejected');
   }
   const variants = {};
   for (const [name, width] of Object.entries(VARIANTS)) {
@@ -107,16 +107,16 @@ async function cleanupListingObjects(keys) {
 
 /** FR-74: store a private original and enqueue processing for an owned listing slot. */
 async function uploadListingImage({ listingId, sellerId, slot, bytes }) {
-  if (!Buffer.isBuffer(bytes) || bytes.length < 16 || bytes.length > MAX_IMAGE_BYTES) throw new ValidationError('Image must be between 16 bytes and 5 MiB');
+  if (!Buffer.isBuffer(bytes) || bytes.length < 16 || bytes.length > MAX_IMAGE_BYTES) throw new ValidationError('Image must be between 16 bytes and 5 MiB', 'upload_rejected');
   const mime = detectedMime(bytes);
-  if (!mime) throw new ValidationError('Only JPEG and PNG images are accepted');
+  if (!mime) throw new ValidationError('Only JPEG and PNG images are accepted', 'upload_rejected');
   if (!['front', 'back', 'other', 'optional_1', 'optional_2', 'optional_3'].includes(slot)) throw new ValidationError('A valid labeled image slot is required');
   const { rows: listingRows } = await db.query('SELECT seller_id, status FROM listings WHERE id = $1', [listingId]);
   if (!listingRows[0]) throw new NotFoundError('listing', listingId);
   if (listingRows[0].seller_id !== sellerId) throw new ForbiddenError('Not your listing');
   if (!['draft', 'rejected'].includes(listingRows[0].status)) throw new ValidationError('Images can only be added before submission or after rejection');
   const { rows: approved } = await db.query("SELECT is_approved FROM seller_profiles WHERE user_id = $1", [sellerId]);
-  if (!approved[0]?.is_approved) throw new ForbiddenError('Only active approved sellers can upload listing images');
+  if (!approved[0]?.is_approved) throw new ForbiddenError('Only active approved sellers can upload listing images', 'seller_not_approved');
   const originalKey = `${randomBytes(1).toString('hex')}/${randomBytes(32).toString('hex')}/original`;
   await storage.put(bytes, { key: originalKey, contentType: mime });
   try {

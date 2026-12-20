@@ -17,13 +17,13 @@ const { ForbiddenError } = require('../lib/errors');
 async function authenticateRequest(req, res, next) {
   const authorization = req.get('authorization') || '';
   const match = /^Bearer ([^\s]+)$/.exec(authorization);
-  if (!match) return res.status(401).json({ error: 'Login required', requestId: req.requestId });
+  if (!match) return res.status(401).json({ error: 'Login required', code: 'auth_required', requestId: req.requestId });
   let claims;
   try {
     claims = verifyAccessToken(match[1], getJwtConfig());
   } catch (error) {
     if (error instanceof TypeError) {
-      return res.status(401).json({ error: 'Login required', requestId: req.requestId });
+      return res.status(401).json({ error: 'Login required', code: 'auth_required', requestId: req.requestId });
     }
     return next(error);
   }
@@ -32,7 +32,7 @@ async function authenticateRequest(req, res, next) {
       ? await users.getAuthenticationPrincipal(claims.sub, claims.sid)
       : await users.getAuthenticationPrincipal(claims.sub);
     if (!principal || principal.is_suspended) {
-      return res.status(401).json({ error: 'Login required', requestId: req.requestId });
+      return res.status(401).json({ error: 'Login required', code: 'auth_required', requestId: req.requestId });
     }
     req.user = { id: principal.id, role: principal.role };
     if (claims.sid) req.authSessionId = claims.sid;
@@ -44,7 +44,7 @@ async function authenticateRequest(req, res, next) {
         '/api/users/me/authenticator/confirm',
         '/api/users/logout',
       ].includes(path));
-      if (!allowed) return res.status(403).json({ error: 'Authenticator enrollment is required before using this session.' });
+      if (!allowed) return res.status(403).json({ error: 'Authenticator enrollment is required before using this session.', code: 'step_up_required' });
     }
     return next();
   } catch (error) {
@@ -63,7 +63,7 @@ function requirePermission(actionOrFn) {
   const middleware = (req, res, next) => {
     const action = typeof actionOrFn === 'function' ? actionOrFn(req) : actionOrFn;
     if (!req.user || !hasPermission(req.user.role, action)) {
-      return next(new ForbiddenError(`Not permitted: ${action}`));
+      return next(new ForbiddenError(`Not permitted: ${action}`, 'not_allowed'));
     }
     next();
   };

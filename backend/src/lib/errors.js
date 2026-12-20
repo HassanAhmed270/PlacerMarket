@@ -47,38 +47,44 @@ class NotFoundError extends Error {
     super(`${entity} not found: ${id}`);
     this.name = 'NotFoundError';
     this.statusCode = 404;
+    this.code = 'not_found';
+    this.entity = entity;
   }
 }
 
 class ValidationError extends Error {
-  constructor(message) {
+  constructor(message, code = 'validation_failed') {
     super(message);
     this.name = 'ValidationError';
     this.statusCode = 400;
+    this.code = code;
   }
 }
 
 class ForbiddenError extends Error {
-  constructor(message) {
+  constructor(message, code = 'not_allowed') {
     super(message);
     this.name = 'ForbiddenError';
     this.statusCode = 403;
+    this.code = code;
   }
 }
 
 class ConflictError extends Error {
-  constructor(message) {
+  constructor(message, code = 'already_exists') {
     super(message);
     this.name = 'ConflictError';
     this.statusCode = 409;
+    this.code = code;
   }
 }
 
 class UnprocessableEntityError extends Error {
-  constructor(message) {
+  constructor(message, code = 'validation_failed') {
     super(message);
     this.name = 'UnprocessableEntityError';
     this.statusCode = 422;
+    this.code = code;
   }
 }
 

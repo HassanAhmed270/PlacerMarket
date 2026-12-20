@@ -65,7 +65,7 @@ router.post('/register', limiters.signup, async (req, res) => {
     process.env.CHALLENGE_VERIFIER_ADAPTER === 'provider';
   if (challengeRequired || challengeToken) {
     if (!challengeToken) {
-      return res.status(400).json({ error: 'Verification failed. Please try again.' });
+      return res.status(400).json({ error: 'Verification failed. Please try again.', code: 'invalid_credentials' });
     }
     const verifier = req.app.locals.challengeVerifier || createChallengeVerifier({
       adapter: process.env.CHALLENGE_VERIFIER_ADAPTER,
@@ -74,7 +74,7 @@ router.post('/register', limiters.signup, async (req, res) => {
     });
     const verification = await verifier.verify({ token: challengeToken, ip: req.ip });
     if (!verification?.verified) {
-      return res.status(400).json({ error: 'Verification failed. Please try again.' });
+      return res.status(400).json({ error: 'Verification failed. Please try again.', code: 'invalid_credentials' });
     }
   }
   await users.registerUser(input); // SEC-01: only the server hashes passwords.
@@ -88,7 +88,7 @@ router.post('/register', limiters.signup, async (req, res) => {
 
 router.post('/login', limiters.login, async (req, res) => {
   const result = await users.authenticate(validateLogin(req.body), sessionContext(req)); // FR-02 / SEC-16
-  if (!result) return res.status(401).json({ error: 'Email or password is incorrect.' });
+  if (!result) return res.status(401).json({ error: 'Email or password is incorrect.', code: 'invalid_credentials' });
   if (result.session) return sendSession(res, result.session);
   if (result.challengeRequired) {
     if (result.factor === 'email') {
@@ -112,19 +112,19 @@ router.post('/login', limiters.login, async (req, res) => {
       ...(result.loginAttemptId ? { loginAttemptId: result.loginAttemptId } : {}),
     });
   }
-  return res.status(401).json({ error: 'Email or password is incorrect.' });
+  return res.status(401).json({ error: 'Email or password is incorrect.', code: 'invalid_credentials' });
 });
 
 router.post('/login/verify-email-code', limiters.login, async (req, res) => {
   const input = validateLoginCode(req.body);
   const session = await users.completeBuyerLogin(input.loginAttemptId, input.code, input.email, sessionContext(req));
-  if (!session) return res.status(401).json({ error: 'Email or code is incorrect or expired.' });
+  if (!session) return res.status(401).json({ error: 'Email or code is incorrect or expired.', code: 'invalid_credentials' });
   return sendSession(res, session);
 });
 
 router.post('/login/totp', limiters.login, async (req, res) => {
   const session = await users.authenticateStaffWithTotp(validateStaffLogin(req.body), sessionContext(req));
-  if (!session) return res.status(401).json({ error: 'Email, password, or authenticator code is incorrect.' });
+  if (!session) return res.status(401).json({ error: 'Email, password, or authenticator code is incorrect.', code: 'invalid_credentials' });
   return sendSession(res, session);
 });
 
@@ -136,7 +136,7 @@ router.post('/password/forgot', limiters.reset, async (req, res) => {
 router.post('/password/reset', limiters.reset, async (req, res) => {
   const input = validatePasswordReset(req.body);
   const reset = await users.resetPassword(input.token, input.password);
-  if (!reset) return res.status(400).json({ error: 'The reset token is invalid or expired.' });
+  if (!reset) return res.status(400).json({ error: 'The reset token is invalid or expired.', code: 'auth_required' });
   res.status(200).json({ message: 'Password updated. Please sign in again.' });
 });
 
@@ -146,7 +146,7 @@ router.post('/auth/refresh', async (req, res) => {
   const session = token ? await users.refreshSession(token) : null;
   if (!session) {
     clearRefreshCookie(res);
-    return res.status(401).set('Cache-Control', 'private, no-store').json({ error: 'Refresh session is invalid or expired.' });
+    return res.status(401).set('Cache-Control', 'private, no-store').json({ error: 'Refresh session is invalid or expired.', code: 'auth_required' });
   }
   return sendSession(res, session);
 });
@@ -180,7 +180,7 @@ router.post('/email/verification/confirm', async (req, res) => {
     throw new ValidationError('Invalid verification request.');
   }
   const verified = await users.confirmEmailVerification(req.body.email, req.body.code);
-  if (!verified) return res.status(400).json({ error: 'The verification code is invalid or expired.' });
+  if (!verified) return res.status(400).json({ error: 'The verification code is invalid or expired.', code: 'invalid_credentials' });
   res.status(200).json({ message: 'Email address verified.' });
 });
 
@@ -268,7 +268,7 @@ router.post('/auth/step-up', requireAuth, limiters.security, async (req, res) =>
 
 router.post('/me/authenticator/disable', requireAuth, limiters.security, async (req, res) => {
   if (Object.keys(req.body).some((key) => key !== 'stepUpGrant') || typeof req.body.stepUpGrant !== 'string') {
-    throw new ValidationError('A step-up grant is required.');
+    throw new ValidationError('A step-up grant is required.', 'step_up_required');
   }
   await users.disableSellerAuthenticator(req.user.id, req.authSessionId, req.body.stepUpGrant);
   res.status(204).end();
@@ -277,7 +277,7 @@ router.post('/me/authenticator/disable', requireAuth, limiters.security, async (
 router.post('/auth/password/change', requireAuth, limiters.security, async (req, res) => {
   const fields = new Set(['currentPassword', 'newPassword', 'stepUpGrant']);
   if (Object.keys(req.body).some((key) => !fields.has(key)) || typeof req.body.stepUpGrant !== 'string') {
-    throw new ValidationError('Current password, new password, and a step-up grant are required.');
+    throw new ValidationError('Current password, new password, and a step-up grant are required.', 'step_up_required');
   }
   await users.changePasswordWithStepUp(req.user.id, req.authSessionId, {
     currentPassword: passwordForChange(req.body.currentPassword),

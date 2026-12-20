@@ -60,7 +60,8 @@ function createRateLimiter({ category, ipMax, accountMax, windowSeconds, clientP
     try {
       const counts = await client.eval(INCREMENT_LUA, { keys, arguments: [String(windowSeconds)] });
       if (Number(counts[0]) > ipMax || Number(counts[1]) > accountMax) {
-        return res.status(429).json({ error: 'Too many requests. Please try again later.' });
+        if (typeof res.setHeader === 'function') res.setHeader('Retry-After', String(windowSeconds));
+        return res.status(429).json({ error: 'Too many requests. Please try again later.', code: 'rate_limited' });
       }
       return next();
     } catch {
@@ -114,7 +115,8 @@ function createAccountRateLimiter({ category, windows, clientProvider = getShare
     try {
       const result = await client.eval(ACCOUNT_WINDOWS_LUA, { keys, arguments: args });
       if (Number(result[0]) !== 0) {
-        return res.status(429).json({ error: 'Too many requests. Please try again later.' });
+        if (typeof res.setHeader === 'function') res.setHeader('Retry-After', String(windows[0]?.windowSeconds || 60));
+        return res.status(429).json({ error: 'Too many requests. Please try again later.', code: 'rate_limited' });
       }
       return next();
     } catch {

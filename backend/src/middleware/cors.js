@@ -22,7 +22,7 @@ function createCorsMiddleware({ allowedOrigins = parseAllowedOrigins() } = {}) {
   return function corsAllowlist(req, res, next) {
     const origin = req.get('origin');
     if (!origin) return next();
-    if (!allowedOrigins.has(origin)) return res.status(403).json({ error: 'Origin is not allowed' });
+    if (!allowedOrigins.has(origin)) return res.status(403).json({ error: 'Origin is not allowed', code: 'not_allowed' });
 
     res.vary('Origin');
     res.setHeader('Access-Control-Allow-Origin', origin);

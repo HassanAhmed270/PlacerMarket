@@ -407,7 +407,7 @@ async function buyListing(listingId, buyerId, input) {
         throw new ConflictError('Listing is not available for purchase.');
       }
       if (listing.seller_id === buyerId) {
-        throw new ForbiddenError('You cannot buy your own listing.');
+        throw new ForbiddenError('You cannot buy your own listing.', 'not_allowed');
       }
 
       const city = await users.getCityById(address.cityId, client);
@@ -417,7 +417,7 @@ async function buyListing(listingId, buyerId, input) {
         [address.cityId]
       );
       if (!supportedCityRows[0]?.active) {
-        throw new UnprocessableEntityError('Delivery is not available in the selected city.');
+        throw new UnprocessableEntityError('Delivery is not available in the selected city.', 'listing_unavailable');
       }
 
       if (expectedPrice !== undefined) {
@@ -461,7 +461,7 @@ async function buyListing(listingId, buyerId, input) {
          LIMIT 1 FOR UPDATE`,
         [listingId]
       );
-      if (liveRows.length) throw new ConflictError('Listing is already reserved or sold.');
+      if (liveRows.length) throw new ConflictError('Listing is already reserved or sold.', 'listing_unavailable');
 
       const { rows: countRows } = await client.query(
         `SELECT count(*)::int AS count FROM reservations
@@ -536,7 +536,7 @@ async function buyListing(listingId, buyerId, input) {
       'reservations_one_live_or_sold_per_listing',
       'orders_reservation_id_key',
     ].includes(error.constraint)) {
-      throw new ConflictError('Listing is already reserved or sold.');
+      throw new ConflictError('Listing is already reserved or sold.', 'listing_unavailable');
     }
     throw error;
   }
