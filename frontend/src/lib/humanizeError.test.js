@@ -51,8 +51,18 @@ test('FR-83c: network and unknown failures are plain language', () => {
   const network = humanizeError(new TypeError('Failed to fetch'))
   assert.equal(network.title, "We couldn't reach Poshaak")
   assert.equal(network.action, 'Try again')
-  assert.equal(humanizeError({ status: 0, message: 'Request timeout' }).title, "We couldn't reach Poshaak")
+  const timeout = humanizeError({ status: 0, message: 'Request timeout' })
+  assert.equal(timeout.title, "We couldn't reach Poshaak")
+  assert.equal(timeout.tone, 'error')
   assert.equal(humanizeError({ message: 'Unexpected failure' }).title, 'Something went wrong')
+})
+
+test('FR-83c: network, timeout, and 5xx errors persist until dismissed', () => {
+  assert.equal(humanizeError(new TypeError('Failed to fetch')).tone, 'error')
+  assert.equal(humanizeError({ status: 0, message: 'Request timeout' }).tone, 'error')
+  for (const status of [500, 502, 503]) {
+    assert.equal(humanizeError({ status }).tone, 'error')
+  }
 })
 
 test('FR-83c: context overrides codes and 409 status', () => {

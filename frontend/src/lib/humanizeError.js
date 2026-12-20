@@ -76,7 +76,7 @@ export const HUMAN_ERROR_CODES = {
   busy_try_again: {
     title: "We're busy right now",
     message: 'Try again in a moment.',
-    tone: 'warning',
+    tone: 'error',
   },
   not_found: {
     title: "We couldn't find that",
@@ -105,7 +105,7 @@ export const HUMAN_ERROR_CODES = {
   payment_gateway_unavailable: {
     title: "We're busy right now",
     message: 'Try again in a moment.',
-    tone: 'warning',
+    tone: 'error',
   },
 }
 
@@ -243,7 +243,7 @@ export function humanizeError(error, context = '') {
       title: "We couldn't reach Poshaak",
       message: 'Check your internet connection and try again.',
       action: 'Try again',
-      tone: 'warning',
+      tone: 'error',
     }
   }
   return {
