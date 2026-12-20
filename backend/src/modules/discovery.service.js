@@ -683,8 +683,6 @@ async function getFavorites(userId, { limit = 20, cursor } = {}) {
        FROM favorites f
        JOIN listings l ON l.id = f.listing_id
       WHERE f.user_id = $1
-        AND l.status = 'published'
-        AND NOT ${availability.soldPredicateSql('l')}
         ${cursorClause}
       ORDER BY f.created_at DESC, f.listing_id DESC
       LIMIT ${limitParameter}`,

@@ -91,8 +91,38 @@ describe('FR-22 through FR-27 public discovery', () => {
     await expect(discovery.filterListings({})).resolves.not.toContainEqual(
       expect.objectContaining({ id: fixture.listingId })
     );
-    await db.query("UPDATE listings SET status = 'draft' WHERE id = $1", [fixture.listingId]);
-    await expect(discovery.getFavorites(fixture.userId)).resolves.toMatchObject({ items: [] });
+  });
+
+  test('FR-26: sold and removed favorites remain visible with live status and cover image', async () => {
+    const soldId = await createPublishedListing(`Sold favorite ${fixture.suffix}`, 100, new Date());
+    const removedId = await createPublishedListing(`Removed favorite ${fixture.suffix}`, 100, new Date());
+    await db.query(
+      `INSERT INTO listing_images
+         (listing_id, image_url, display_order, slot, processing_state)
+       VALUES ($1, 'https://images.invalid/sold-cover.jpg', 0, 'front', 'ready'),
+              ($2, 'https://images.invalid/removed-cover.jpg', 0, 'front', 'ready')`,
+      [soldId, removedId]
+    );
+    await db.query(
+      'INSERT INTO favorites (user_id, listing_id) VALUES ($1, $2), ($1, $3)',
+      [fixture.userId, soldId, removedId]
+    );
+    await db.query("UPDATE listings SET status = 'sold' WHERE id = $1", [soldId]);
+    await db.query("UPDATE listings SET status = 'removed' WHERE id = $1", [removedId]);
+
+    const favorites = await discovery.getFavorites(fixture.userId);
+    expect(favorites.items.find((row) => row.id === soldId)).toMatchObject({
+      liveStatus: 'sold',
+      sold: true,
+      coverImageUrl: 'https://images.invalid/sold-cover.jpg',
+      imageCount: 1,
+    });
+    expect(favorites.items.find((row) => row.id === removedId)).toMatchObject({
+      liveStatus: 'removed',
+      removed: true,
+      coverImageUrl: 'https://images.invalid/removed-cover.jpg',
+      imageCount: 1,
+    });
   });
 
   test('FR-24/FR-80a: unready-only and image-less listings return null cover and zero count', async () => {
