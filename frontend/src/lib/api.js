@@ -212,6 +212,8 @@ export function createApiClient({
     getSeoRecommendation: (input) => post('listings/seo-recommendation', input, { authenticated: true }),
     createListing: (input) => post('listings', input, { authenticated: true }),
     getMyListings: () => get('listings/mine', { authenticated: true }),
+    updateListing: (id, patch) => send('PATCH', `listings/${encodeURIComponent(id)}`, patch, { authenticated: true }),
+    deleteListing: (id) => send('DELETE', `listings/${encodeURIComponent(id)}`, undefined, { authenticated: true }),
     uploadListingImage: (id, slot, file) => upload(`media/listings/${encodeURIComponent(id)}/images?slot=${encodeURIComponent(slot)}`, file),
     submitListing: (id) => post(`listings/${encodeURIComponent(id)}/submit`, {}, { authenticated: true }),
     submitListingRevision: (id, input) => post(`listings/${encodeURIComponent(id)}/revisions`, input, { authenticated: true }),

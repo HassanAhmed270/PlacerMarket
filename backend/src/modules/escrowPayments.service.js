@@ -497,7 +497,7 @@ async function allocateRefundSplit(
   );
   if (moneyToMinorUnits(reservedRows[0].reserved_amount, 'reservedAmount') + amountMinor >
       moneyToMinorUnits(String(payment.amount), 'capturedAmount')) {
-    throw new ConflictError('Refund amount exceeds the remaining refundable balance.');
+    throw new ConflictError('Refund amount exceeds the remaining refundable balance.', 'refund_not_allowed');
   }
 
   const { rows: priorRefundRows } = await client.query(
@@ -663,7 +663,7 @@ async function requestManualRefund(orderId, actorId, sessionId, input) {
 
     const balance = await getRefundableAmount(client, order, payment);
     const remaining = moneyToMinorUnits(balance.total, 'refundableAmount');
-    if (remaining === 0n) throw new ConflictError('No refundable balance remains.');
+    if (remaining === 0n) throw new ConflictError('No refundable balance remains.', 'refund_not_allowed');
     const amount = input.amount === undefined
       ? balance.total
       : minorUnitsToMoney(moneyToMinorUnits(input.amount, 'amount'));
@@ -740,7 +740,7 @@ async function decideManualRefund(refundId, actorId, sessionId, input, {
     if (refund.status === 'expired') return { conflict: 'expired', expiredRefunds };
     if (refund.status !== 'requested') return { conflict: 'decided', expiredRefunds };
     if (refund.requested_by === actorId) {
-      throw new ForbiddenError('The requester cannot decide their own refund.');
+      throw new ForbiddenError('The requester cannot decide their own refund.', 'refund_not_allowed');
     }
     let payoutStatus = null;
     let paidAfterPayout = false;
@@ -845,7 +845,7 @@ async function decideManualRefund(refundId, actorId, sessionId, input, {
 
   notifyRefundStatusChanges(result.expiredRefunds);
   if (result.refund) emitRefundStatusChange(result.refund);
-  if (result.conflict === 'expired') throw new ConflictError('The manual refund request has expired.');
+  if (result.conflict === 'expired') throw new ConflictError('The manual refund request has expired.', 'refund_not_allowed');
   if (result.conflict === 'decided') throw new ConflictError('The manual refund request has already been decided.');
   return result.response;
 }
@@ -981,7 +981,7 @@ async function createDeliveryLostRefund(client, { orderId, actorId, reason }) {
   await assertNoOpenManualRefund(client, orderId, actorId);
   const balance = await getRefundableAmount(client, order, payment);
   if (moneyToMinorUnits(balance.total, 'refundableAmount') === 0n) {
-    throw new ConflictError('The order has no remaining refundable balance.');
+    throw new ConflictError('The order has no remaining refundable balance.', 'refund_not_allowed');
   }
   const split = await allocateRefundSplit(
     client,
@@ -2025,7 +2025,7 @@ async function createOrReusePayment({ orderId, buyerId }) {
       [orderId]
     );
     if (paymentRows.some((payment) => payment.status === 'succeeded')) {
-      throw new ConflictError('Order payment has already succeeded.');
+      throw new ConflictError('Order payment has already succeeded.', 'payment_pending');
     }
 
     await client.query(

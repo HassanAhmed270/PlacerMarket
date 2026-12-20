@@ -112,6 +112,9 @@ function SellerListings({ onSignOut }) {
   const [uploadState, setUploadState] = useState('')
   const [photoFiles, setPhotoFiles] = useState({})
   const [selectedListing, setSelectedListing] = useState('')
+  const [editingDraft, setEditingDraft] = useState(null)
+  const [deleteDraftId, setDeleteDraftId] = useState('')
+  const [draftDeleteError, setDraftDeleteError] = useState('')
   const [seoPreview, setSeoPreview] = useState(null)
   const [seoChoice, setSeoChoice] = useState('recommended')
   const [seoValidation, setSeoValidation] = useState([])
@@ -173,6 +176,80 @@ function SellerListings({ onSignOut }) {
     setRevisions(Object.fromEntries(history))
   }
 
+  function openDraftEditor(item) {
+    if (item.status !== 'draft') return
+    setEditingDraft({
+      id: item.id,
+      title: item.title || '',
+      mainCategoryId: item.main_category_id || '',
+      subCategoryId: item.sub_category_id || '',
+      sizeOptionId: item.size_option_id || '',
+      condition: item.condition || '',
+      replicaDisclosure: item.replica_disclosure || '',
+      askingPrice: item.asking_price || '',
+      description: item.description || '',
+      embellishmentDetail: item.embellishment_detail || '',
+      seoChoice: item.seo_choice || 'recommended',
+      seoTitle: item.seo_title || '',
+      seoDescription: item.seo_description || '',
+      color: item.color || '',
+      fabricMaterial: item.fabric_material || '',
+      brand: item.brand || '',
+    })
+  }
+
+  async function saveDraft(event) {
+    event.preventDefault()
+    if (!editingDraft) return
+    setBusy(true)
+    setError('')
+    setMessage('')
+    const form = new FormData(event.currentTarget)
+    const patch = {
+      title: String(form.get('title') || ''),
+      mainCategoryId: String(form.get('mainCategoryId') || ''),
+      subCategoryId: String(form.get('subCategoryId') || ''),
+      sizeOptionId: String(form.get('sizeOptionId') || '') || null,
+      condition: String(form.get('condition') || ''),
+      replicaDisclosure: String(form.get('replicaDisclosure') || ''),
+      askingPrice: form.get('askingPrice') ? Number(form.get('askingPrice')) : null,
+      description: String(form.get('description') || ''),
+      embellishmentDetail: String(form.get('embellishmentDetail') || ''),
+      seoChoice: String(form.get('seoChoice') || 'recommended'),
+      seoTitle: String(form.get('seoTitle') || ''),
+      seoDescription: String(form.get('seoDescription') || ''),
+      color: String(form.get('color') || ''),
+      fabricMaterial: String(form.get('fabricMaterial') || ''),
+      brand: String(form.get('brand') || ''),
+    }
+    try {
+      await api.updateListing(editingDraft.id, patch)
+      setMessage('Draft updated.')
+      setEditingDraft(null)
+      await refresh()
+    } catch (cause) {
+      setError(cause.payload?.error || cause.message || 'The draft could not be updated.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function deleteDraft(id) {
+    setBusy(true)
+    setDraftDeleteError('')
+    try {
+      await api.deleteListing(id)
+      setDeleteDraftId('')
+      setEditingDraft((current) => current?.id === id ? null : current)
+      setMessage('Draft deleted.')
+      await refresh()
+    } catch (cause) {
+      setDraftDeleteError(cause.payload?.error || cause.message || 'The draft could not be deleted.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function submitDraft(listingId) {
     setBusy(true)
     setError('')
@@ -201,6 +278,13 @@ function SellerListings({ onSignOut }) {
     })
     return () => { active = false }
   }, [categoryRetry])
+
+  useEffect(() => {
+    const draftId = new URLSearchParams(window.location.search).get('draft')
+    if (!draftId || editingDraft) return
+    const draft = listings.find((item) => item.id === draftId && item.status === 'draft')
+    if (draft) openDraftEditor(draft)
+  }, [listings, editingDraft])
 
   useEffect(() => {
     let active = true
@@ -642,10 +726,46 @@ function SellerListings({ onSignOut }) {
               setRevisionSeoIssues([])
             }}>Edit published content</button>}
             {item.status === 'draft' && <button className="text-button" type="button" disabled={busy} onClick={() => submitDraft(item.id)}>Submit for review</button>}
+            {item.status === 'draft' && <button className="text-button" type="button" disabled={busy} onClick={() => openDraftEditor(item)}>Edit draft</button>}
+            {item.status === 'draft' && <button className="text-button" type="button" disabled={busy} onClick={() => { setDeleteDraftId(item.id); setDraftDeleteError('') }}>Delete draft</button>}
+            {item.status === 'draft' && deleteDraftId === item.id && (
+              <div className="seller-delete-confirm" role="group" aria-label="Confirm draft deletion">
+                <p>Delete this draft permanently?</p>
+                {draftDeleteError && <p className="workspace-error" role="alert">{draftDeleteError}</p>}
+                <button className="button button-secondary" type="button" disabled={busy} onClick={() => deleteDraft(item.id)}>Confirm delete</button>
+                <button className="text-button" type="button" disabled={busy} onClick={() => { setDeleteDraftId(''); setDraftDeleteError('') }}>Cancel</button>
+              </div>
+            )}
             {item.published_at && <a className="text-button" href={`/listing/${encodeURIComponent(item.canonicalKey || item.id)}`}>View live</a>}
             {pending && <button className="text-button" type="button" disabled={busy} onClick={() => withdraw(pending.id)}>Withdraw pending revision</button>}
           </li>
         })}</ul>}
+        {editingDraft && (
+          <form id="edit-draft" className="listing-form" onSubmit={saveDraft}>
+            <h3>Edit draft</h3>
+            <p>Photo management is not available here. Existing photos cannot be changed in this draft editor.</p>
+            <label>Title<input name="title" required maxLength="150" defaultValue={editingDraft.title} /></label>
+            <label>Main category ID<input name="mainCategoryId" required defaultValue={editingDraft.mainCategoryId} /></label>
+            <label>Sub-category ID<input name="subCategoryId" required defaultValue={editingDraft.subCategoryId} /></label>
+            <label>Size option ID<input name="sizeOptionId" defaultValue={editingDraft.sizeOptionId} /></label>
+            <label>Condition<input name="condition" required defaultValue={editingDraft.condition} /></label>
+            <label>Replica disclosure<input name="replicaDisclosure" defaultValue={editingDraft.replicaDisclosure} /></label>
+            <label>Asking price<input name="askingPrice" type="number" min="0.01" step="0.01" required defaultValue={editingDraft.askingPrice} /></label>
+            <label>Description<textarea name="description" defaultValue={editingDraft.description} /></label>
+            <label>Embellishment detail<input name="embellishmentDetail" defaultValue={editingDraft.embellishmentDetail} /></label>
+            <label>Color<input name="color" defaultValue={editingDraft.color} /></label>
+            <label>Fabric<input name="fabricMaterial" defaultValue={editingDraft.fabricMaterial} /></label>
+            <label>Brand<input name="brand" defaultValue={editingDraft.brand} /></label>
+            <fieldset><legend>Search title and description</legend>
+              <label><input type="radio" name="seoChoice" value="recommended" defaultChecked={editingDraft.seoChoice !== 'custom'} /> Use recommendation</label>
+              <label><input type="radio" name="seoChoice" value="custom" defaultChecked={editingDraft.seoChoice === 'custom'} /> Write my own text</label>
+              <label>SEO title<input name="seoTitle" maxLength="60" defaultValue={editingDraft.seoTitle} /></label>
+              <label>SEO description<textarea name="seoDescription" maxLength="155" defaultValue={editingDraft.seoDescription} /></label>
+            </fieldset>
+            <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save draft'}</button>
+            <button className="text-button" type="button" disabled={busy} onClick={() => setEditingDraft(null)}>Cancel</button>
+          </form>
+        )}
         {selectedListing && (() => {
           return <form className="listing-form" onSubmit={createRevision} onChange={updateRevisionSeoValidation}><h3>Change listing details</h3><label>New title<input name="revisionTitle" /></label><label>New price (optional)<input name="revisionPrice" type="number" min="0.01" step="0.01" /></label><label>New description<textarea name="revisionDescription" /></label>
             <fieldset><legend>Search title and description</legend>

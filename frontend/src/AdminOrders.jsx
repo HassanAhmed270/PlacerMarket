@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './lib/api.js'
 import {
   adminErrorMessage,
@@ -22,6 +22,24 @@ const ORDER_STATUSES = [
   'funded', 'handed_to_delivery', 'out_for_delivery', 'delivered', 'held',
   'completed', 'cancelled', 'refused_at_door', 'return_requested', 'returned',
 ]
+
+function useAdminFormError(onError) {
+  const [error, setError] = useState('')
+  const errorRef = useRef(null)
+  function clearError() {
+    setError('')
+    onError('')
+  }
+  function showError(message) {
+    setError(message)
+    onError(message)
+    window.requestAnimationFrame(() => {
+      errorRef.current?.scrollIntoView({ block: 'nearest' })
+      errorRef.current?.focus()
+    })
+  }
+  return { error, errorRef, clearError, showError }
+}
 
 export default function AdminOrders({ orderId = '' }) {
   return orderId ? <AdminOrderDetail orderId={orderId} /> : <AdminOrderList />
@@ -151,6 +169,11 @@ function AdminOrderDetail({ orderId }) {
     markDelivered: true,
     releasePayout: true,
   }), [order])
+  const succeededRefundItemAmount = (order?.refunds || [])
+    .filter((refund) => refund.status === 'succeeded')
+    .reduce((total, refund) => total + Number(refund.itemAmount || refund.item_amount || refund.amount || 0), 0)
+  const itemPrice = Number(order?.amounts?.itemPrice || 0)
+  const fullyRefunded = itemPrice > 0 && succeededRefundItemAmount >= itemPrice
 
   if (loading && !order) return <p className="admin-loading" role="status">Loading order…</p>
   if (error && !order) return <p className="admin-error" role="alert">{error}</p>
@@ -202,6 +225,10 @@ function AdminOrderDetail({ orderId }) {
           <div><dt>Total</dt><dd>{formatAdminAmount(order.amounts?.total, order.payment?.currency || order.currency)}</dd></div>
           <div><dt>Refunds</dt><dd>{order.refunds?.length ? order.refunds.map((refund) => `${refund.status || 'Refund'} ${refund.amount || ''}`).join('; ') : 'None recorded'}</dd></div>
         </dl>
+        {succeededRefundItemAmount > 0 && (
+          <p>Refunded PKR {succeededRefundItemAmount} of PKR {order.amounts?.itemPrice || '0'} item price</p>
+        )}
+        {fullyRefunded && <p>Fully refunded. No seller payout is due.</p>}
       </section>
 
       <section className="admin-card">
@@ -231,8 +258,8 @@ function AdminOrderDetail({ orderId }) {
         <dl className="admin-data-grid">
           <div><dt>State</dt><dd>{adminStatusLabel(order.payoutHold?.state)}</dd></div>
           <div><dt>Hold started</dt><dd>{formatAdminDate(order.payoutHold?.holdStartedAt)}</dd></div>
-          <div><dt>Hold window</dt><dd>{order.payoutHold?.holdWindowDays ?? '—'} days</dd></div>
-          <div><dt>Complaint window</dt><dd>{order.payoutHold?.complaintWindowDays ?? '—'} days</dd></div>
+          <div><dt>Hold window</dt><dd>{order.payoutHold?.holdWindowDays == null ? '—' : `${order.payoutHold.holdWindowDays} ${order.payoutHold.holdWindowDays === 1 ? 'day' : 'days'}`}</dd></div>
+          <div><dt>Complaint window</dt><dd>{order.payoutHold?.complaintWindowDays == null ? '—' : `${order.payoutHold.complaintWindowDays} ${order.payoutHold.complaintWindowDays === 1 ? 'day' : 'days'}`}</dd></div>
           <div><dt>Earliest release</dt><dd>{formatAdminDate(order.payoutHold?.earliestReleaseAt)}</dd></div>
         </dl>
         <p>{eligibility.payout.hint || payoutReleaseMessage(order.payoutHold)}</p>
@@ -285,6 +312,7 @@ function AdminOrderDetail({ orderId }) {
 function HandoverForm({ order, onSuccess, onError, onNotice }) {
   const [pending, setPending] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
+  const formError = useAdminFormError(onError)
 
   async function submit(event) {
     event.preventDefault()
@@ -297,15 +325,15 @@ function HandoverForm({ order, onSuccess, onError, onNotice }) {
     }
     const validation = validateHandoverForm(input)
     if (validation) {
-      onError(validation)
+      formError.showError(validation)
       return
     }
     if (!confirmed) {
-      onError('Confirm that the handover information is accurate.')
+      formError.showError('Confirm that the handover information is accurate.')
       return
     }
     setPending(true)
-    onError('')
+    formError.clearError()
     onNotice('')
     try {
       await api.recordAdminHandover(order.orderId, {
@@ -320,9 +348,9 @@ function HandoverForm({ order, onSuccess, onError, onNotice }) {
       const message = adminHandoverErrorMessage(cause)
       if (isRecordedHandoverConflict(cause)) {
         const refreshed = await onSuccess()
-        onError(refreshed ? message : `${message} The order details could not be refreshed.`)
+        formError.showError(refreshed ? message : `${message} The order details could not be refreshed.`)
       } else {
-        onError(message)
+        formError.showError(message)
       }
     } finally {
       setPending(false)
@@ -332,17 +360,19 @@ function HandoverForm({ order, onSuccess, onError, onNotice }) {
   return (
     <section className="admin-card">
       <h2>Record handover</h2>
-      <form className="admin-form" onSubmit={submit}>
+      <form className="admin-form" noValidate onSubmit={submit}>
         <label>Courier pickup time (PKT)
-          <input name="courierPickupAt" type="datetime-local" required />
+          <input name="courierPickupAt" type="datetime-local" required onChange={formError.clearError} />
+          <small>Enter Pakistan time (PKT). Not before funding ({formatAdminDate(order.fundedAt)}), not in the future.</small>
         </label>
         <label>Handover confirmation note
-          <textarea name="handoverConfirmationNote" required minLength="3" maxLength="500" />
+          <textarea name="handoverConfirmationNote" required minLength="3" maxLength="500" onChange={formError.clearError} />
         </label>
         <label>Tracking number (optional)
-          <input name="trackingNumber" maxLength="100" />
+          <input name="trackingNumber" maxLength="100" onChange={formError.clearError} />
         </label>
-        <label><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I confirm this handover information is accurate.</label>
+        <label><input type="checkbox" checked={confirmed} onChange={(event) => { setConfirmed(event.target.checked); formError.clearError() }} /> I confirm this handover information is accurate.</label>
+        {formError.error && <p ref={formError.errorRef} tabIndex="-1" className="admin-error" role="alert">{formError.error}</p>}
         <button className="admin-button admin-button-primary" type="submit" disabled={pending || !confirmed}>
           {pending ? 'Recording…' : 'Record handover'}
         </button>
@@ -354,27 +384,28 @@ function HandoverForm({ order, onSuccess, onError, onNotice }) {
 function DeliveredForm({ order, onSuccess, onError, onNotice }) {
   const [pending, setPending] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
+  const formError = useAdminFormError(onError)
 
   async function submit(event) {
     event.preventDefault()
     const note = String(new FormData(event.currentTarget).get('note') || '').trim()
     if (note.length < 1 || note.length > 500) {
-      onError('Delivery note must be 1 to 500 characters.')
+      formError.showError('Delivery note must be 1 to 500 characters.')
       return
     }
     if (!confirmed) {
-      onError('Confirm that delivery has been verified.')
+      formError.showError('Confirm that delivery has been verified.')
       return
     }
     setPending(true)
-    onError('')
+    formError.clearError()
     onNotice('')
     try {
       await api.markAdminOrderDelivered(order.orderId, { note })
       onNotice('Delivery recorded. Order details were refreshed from the server.')
       await onSuccess()
     } catch (cause) {
-      onError(adminErrorMessage(cause))
+      formError.showError(adminErrorMessage(cause))
     } finally {
       setPending(false)
     }
@@ -383,9 +414,10 @@ function DeliveredForm({ order, onSuccess, onError, onNotice }) {
   return (
     <section className="admin-card">
       <h2>Mark delivered</h2>
-      <form className="admin-form" onSubmit={submit}>
-        <label>Delivery note<textarea name="note" required minLength="1" maxLength="500" /></label>
-        <label><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I confirm the delivery status is accurate.</label>
+      <form className="admin-form" noValidate onSubmit={submit}>
+        <label>Delivery note<textarea name="note" required minLength="1" maxLength="500" onChange={formError.clearError} /></label>
+        <label><input type="checkbox" checked={confirmed} onChange={(event) => { setConfirmed(event.target.checked); formError.clearError() }} /> I confirm the delivery status is accurate.</label>
+        {formError.error && <p ref={formError.errorRef} tabIndex="-1" className="admin-error" role="alert">{formError.error}</p>}
         <button className="admin-button admin-button-primary" type="submit" disabled={pending || !confirmed}>
           {pending ? 'Recording…' : 'Mark delivered'}
         </button>
@@ -397,6 +429,7 @@ function DeliveredForm({ order, onSuccess, onError, onNotice }) {
 function PayoutForm({ order, onSuccess, onError }) {
   const [pending, setPending] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
+  const formError = useAdminFormError(onError)
 
   async function submit(event) {
     event.preventDefault()
@@ -407,15 +440,15 @@ function PayoutForm({ order, onSuccess, onError }) {
     }
     const validation = validatePayoutForm(input)
     if (validation) {
-      onError(validation)
+      formError.showError(validation)
       return
     }
     if (!confirmed) {
-      onError('Confirm that this manual payout has been made.')
+      formError.showError('Confirm that this manual payout has been made.')
       return
     }
     setPending(true)
-    onError('')
+    formError.clearError()
     try {
       const result = await api.releaseAdminOrderPayout(order.orderId, {
         payoutReference: input.payoutReference.trim(),
@@ -423,7 +456,7 @@ function PayoutForm({ order, onSuccess, onError }) {
       })
       await onSuccess(result)
     } catch (cause) {
-      onError(adminErrorMessage(cause))
+      formError.showError(adminErrorMessage(cause))
     } finally {
       setPending(false)
     }
@@ -433,10 +466,11 @@ function PayoutForm({ order, onSuccess, onError }) {
     <section className="admin-card">
       <h2>Release payout</h2>
       <p className="admin-warning">This records a manual payout and cannot be undone. Confirm the transfer has already been made before continuing.</p>
-      <form className="admin-form" onSubmit={submit}>
-        <label>Payout reference<input name="payoutReference" required minLength="3" maxLength="100" /></label>
-        <label>Note<textarea name="note" required minLength="3" maxLength="500" /></label>
-        <label><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I confirm this manual payout is complete and the reference is correct.</label>
+      <form className="admin-form" noValidate onSubmit={submit}>
+        <label>Payout reference<input name="payoutReference" required minLength="3" maxLength="100" onChange={formError.clearError} /></label>
+        <label>Note<textarea name="note" required minLength="3" maxLength="500" onChange={formError.clearError} /></label>
+        <label><input type="checkbox" checked={confirmed} onChange={(event) => { setConfirmed(event.target.checked); formError.clearError() }} /> I confirm this manual payout is complete and the reference is correct.</label>
+        {formError.error && <p ref={formError.errorRef} tabIndex="-1" className="admin-error" role="alert">{formError.error}</p>}
         <button className="admin-button admin-button-primary" type="submit" disabled={pending || !confirmed}>
           {pending ? 'Recording payout…' : 'Record payout release'}
         </button>
@@ -448,27 +482,28 @@ function PayoutForm({ order, onSuccess, onError }) {
 function RefusedDeliveryForm({ order, onSuccess, onError, onNotice }) {
   const [pending, setPending] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
+  const formError = useAdminFormError(onError)
 
   async function submit(event) {
     event.preventDefault()
     const note = String(new FormData(event.currentTarget).get('note') || '').trim()
     if (note.length < 3 || note.length > 300) {
-      onError('A note of 3 to 300 characters is required.')
+      formError.showError('A note of 3 to 300 characters is required.')
       return
     }
     if (!confirmed) {
-      onError('Confirm that the refused delivery record is accurate.')
+      formError.showError('Confirm that the refused delivery record is accurate.')
       return
     }
     setPending(true)
-    onError('')
+    formError.clearError()
     onNotice('')
     try {
       await api.recordAdminRefusedDelivery(order.orderId, { note })
       onNotice('Refused delivery recorded. Order details were refreshed.')
       await onSuccess()
     } catch (cause) {
-      onError(adminErrorMessage(cause))
+      formError.showError(adminErrorMessage(cause))
     } finally {
       setPending(false)
     }
@@ -477,9 +512,10 @@ function RefusedDeliveryForm({ order, onSuccess, onError, onNotice }) {
   return (
     <section className="admin-card">
       <h2>Record refused delivery</h2>
-      <form className="admin-form" onSubmit={submit}>
-        <label>Note<textarea name="note" required minLength="3" maxLength="300" /></label>
-        <label><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I confirm this refused-delivery record is accurate.</label>
+      <form className="admin-form" noValidate onSubmit={submit}>
+        <label>Note<textarea name="note" required minLength="3" maxLength="300" onChange={formError.clearError} /></label>
+        <label><input type="checkbox" checked={confirmed} onChange={(event) => { setConfirmed(event.target.checked); formError.clearError() }} /> I confirm this refused-delivery record is accurate.</label>
+        {formError.error && <p ref={formError.errorRef} tabIndex="-1" className="admin-error" role="alert">{formError.error}</p>}
         <button className="admin-button admin-button-primary" type="submit" disabled={pending || !confirmed}>
           {pending ? 'Recording…' : 'Record refused delivery'}
         </button>
@@ -492,24 +528,25 @@ function LostDeliveryForm({ order, onSuccess, onError, onNotice }) {
   const [pending, setPending] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
   const [authenticatorCode, setAuthenticatorCode] = useState('')
+  const formError = useAdminFormError(onError)
 
   async function submit(event) {
     event.preventDefault()
     const reason = String(new FormData(event.currentTarget).get('reason') || '').trim()
     if (reason.length < 3 || reason.length > 300) {
-      onError('A reason of 3 to 300 characters is required.')
+      formError.showError('A reason of 3 to 300 characters is required.')
       return
     }
     if (!authenticatorCode.trim()) {
-      onError('Enter your authenticator code.')
+      formError.showError('Enter your authenticator code.')
       return
     }
     if (!confirmed) {
-      onError('Confirm that the lost-delivery action is accurate.')
+      formError.showError('Confirm that the lost-delivery action is accurate.')
       return
     }
     setPending(true)
-    onError('')
+    formError.clearError()
     onNotice('')
     try {
       const stepUp = await api.createStepUpGrant('refund.decide', authenticatorCode.trim())
@@ -519,7 +556,7 @@ function LostDeliveryForm({ order, onSuccess, onError, onNotice }) {
       setAuthenticatorCode('')
       setConfirmed(false)
     } catch (cause) {
-      onError(adminErrorMessage(cause))
+      formError.showError(adminErrorMessage(cause))
     } finally {
       setPending(false)
       setAuthenticatorCode('')
@@ -530,12 +567,13 @@ function LostDeliveryForm({ order, onSuccess, onError, onNotice }) {
     <section className="admin-card">
       <h2>Mark delivery lost</h2>
       <p className="admin-warning">This refunds the buyer in full and fails any payout that has not been paid. A payout that was already paid is not changed.</p>
-      <form className="admin-form" onSubmit={submit}>
-        <label>Reason<textarea name="reason" required minLength="3" maxLength="300" /></label>
-        <label><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I confirm this lost-delivery action.</label>
+      <form className="admin-form" noValidate onSubmit={submit}>
+        <label>Reason<textarea name="reason" required minLength="3" maxLength="300" onChange={formError.clearError} /></label>
+        <label><input type="checkbox" checked={confirmed} onChange={(event) => { setConfirmed(event.target.checked); formError.clearError() }} /> I confirm this lost-delivery action.</label>
         <label>Authenticator code
-          <input value={authenticatorCode} onChange={(event) => setAuthenticatorCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" required />
+          <input value={authenticatorCode} onChange={(event) => { setAuthenticatorCode(event.target.value); formError.clearError() }} inputMode="numeric" autoComplete="one-time-code" required />
         </label>
+        {formError.error && <p ref={formError.errorRef} tabIndex="-1" className="admin-error" role="alert">{formError.error}</p>}
         <button className="admin-button admin-button-primary" type="submit" disabled={pending || !confirmed}>
           {pending ? 'Submitting…' : 'Mark delivery lost'}
         </button>
@@ -548,6 +586,7 @@ function ChargebackRecordForm({ order, onSuccess, onError, onNotice }) {
   const [pending, setPending] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
   const [authenticatorCode, setAuthenticatorCode] = useState('')
+  const formError = useAdminFormError(onError)
 
   async function submit(event) {
     event.preventDefault()
@@ -559,19 +598,19 @@ function ChargebackRecordForm({ order, onSuccess, onError, onNotice }) {
     }
     const validation = validateChargebackRecordForm(input)
     if (validation) {
-      onError(validation)
+      formError.showError(validation)
       return
     }
     if (!authenticatorCode.trim()) {
-      onError('Enter your authenticator code.')
+      formError.showError('Enter your authenticator code.')
       return
     }
     if (!confirmed) {
-      onError('Confirm that the chargeback record is accurate.')
+      formError.showError('Confirm that the chargeback record is accurate.')
       return
     }
     setPending(true)
-    onError('')
+    formError.clearError()
     onNotice('')
     try {
       const stepUp = await api.createStepUpGrant('refund.decide', authenticatorCode.trim())
@@ -581,7 +620,7 @@ function ChargebackRecordForm({ order, onSuccess, onError, onNotice }) {
       setAuthenticatorCode('')
       setConfirmed(false)
     } catch (cause) {
-      onError(adminErrorMessage(cause))
+      formError.showError(adminErrorMessage(cause))
     } finally {
       setPending(false)
       setAuthenticatorCode('')
@@ -591,14 +630,15 @@ function ChargebackRecordForm({ order, onSuccess, onError, onNotice }) {
   return (
     <section className="admin-card">
       <h2>Record chargeback</h2>
-      <form className="admin-form" onSubmit={submit}>
-        <label>Amount<input name="amount" inputMode="decimal" required /></label>
-        <label>Reference<input name="reference" required minLength="3" maxLength="100" /></label>
-        <label>Note<textarea name="note" required minLength="3" maxLength="300" /></label>
-        <label><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I confirm this chargeback record is accurate.</label>
+      <form className="admin-form" noValidate onSubmit={submit}>
+        <label>Amount<input name="amount" inputMode="decimal" required onChange={formError.clearError} /></label>
+        <label>Reference<input name="reference" required minLength="3" maxLength="100" onChange={formError.clearError} /></label>
+        <label>Note<textarea name="note" required minLength="3" maxLength="300" onChange={formError.clearError} /></label>
+        <label><input type="checkbox" checked={confirmed} onChange={(event) => { setConfirmed(event.target.checked); formError.clearError() }} /> I confirm this chargeback record is accurate.</label>
         <label>Authenticator code
-          <input value={authenticatorCode} onChange={(event) => setAuthenticatorCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" required />
+          <input value={authenticatorCode} onChange={(event) => { setAuthenticatorCode(event.target.value); formError.clearError() }} inputMode="numeric" autoComplete="one-time-code" required />
         </label>
+        {formError.error && <p ref={formError.errorRef} tabIndex="-1" className="admin-error" role="alert">{formError.error}</p>}
         <button className="admin-button admin-button-primary" type="submit" disabled={pending || !confirmed}>
           {pending ? 'Submitting…' : 'Record chargeback'}
         </button>

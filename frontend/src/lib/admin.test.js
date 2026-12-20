@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { spawnSync } from 'node:child_process'
 import {
   adminErrorMessage,
   adminHandoverErrorMessage,
@@ -18,6 +19,7 @@ import {
   payoutReleaseMessage,
   isRecordedHandoverConflict,
   validateDisputeResolution,
+  normalizeDisputeResolutionAmount,
   validateExceptionResolutionNote,
   validateHandoverForm,
   validateManualRefundReason,
@@ -122,6 +124,34 @@ test('FR-72: handover form rejects future times, empty notes, and notes over 500
   assert.match(validateHandoverForm({ ...base, handoverConfirmationNote: '' }, now), /3 to 500/)
   assert.match(validateHandoverForm({ ...base, handoverConfirmationNote: 'x'.repeat(501) }, now), /3 to 500/)
   assert.equal(validateHandoverForm(base, now), '')
+})
+
+test('FR-79g: handover datetime-local validation is identical in browser timezones', () => {
+  const script = `
+    import('./src/lib/admin.js').then(({ validateHandoverForm }) => {
+      const fundedAt = '2026-12-19T01:52:00.000Z'
+      const now = Date.parse('2026-12-19T02:05:00.000Z')
+      const note = 'Courier collected the parcel'
+      const cases = [
+        validateHandoverForm({ courierPickupAt: '2026-12-19T06:58', handoverConfirmationNote: note, fundedAt }, now),
+        validateHandoverForm({ courierPickupAt: '2026-12-19T07:06', handoverConfirmationNote: note, fundedAt }, now),
+        validateHandoverForm({ courierPickupAt: '2026-12-19T06:51', handoverConfirmationNote: note, fundedAt }, now),
+        validateHandoverForm({ courierPickupAt: '2026-12-19T24:00', handoverConfirmationNote: note, fundedAt }, now),
+      ]
+      process.stdout.write(JSON.stringify(cases))
+    })
+  `
+  const results = ['America/Los_Angeles', 'Asia/Karachi'].map((timezone) => {
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: new URL('../../', import.meta.url),
+      env: { ...process.env, TZ: timezone },
+      encoding: 'utf8',
+    })
+    assert.equal(child.status, 0, child.stderr)
+    return JSON.parse(child.stdout)
+  })
+  assert.deepEqual(results[0], results[1])
+  assert.deepEqual(results[0], ['', 'Courier pickup time cannot be in the future.', 'Courier pickup time cannot be before the order was funded.', 'Enter a valid courier pickup time.'])
 })
 
 test('FR-65: payout reference and note enforce backend length limits', () => {
@@ -264,8 +294,64 @@ test('Admin helpers do not write to the console', () => {
   assert.deepEqual(calls, [])
 })
 
-test('Admin dispute resolution form validates the supported decimal and optional note', () => {
-  assert.match(validateDisputeResolution({ amount: '', note: '' }), /Enter 0/)
-  assert.match(validateDisputeResolution({ amount: '0', note: 'x' }), /Resolution note/)
-  assert.equal(validateDisputeResolution({ amount: '1200.50', note: 'Resolution recorded' }), '')
+test('Admin dispute resolution form validates every outcome and required field', () => {
+  for (const amount of ['', '0', '-1', '12.345', 'abc']) {
+    assert.notEqual(validateDisputeResolution({
+      outcome: 'buyer_favor',
+      amount,
+      reason: 'Reviewed the dispute',
+      authenticatorCode: '123456',
+    }), '')
+  }
+  assert.notEqual(validateDisputeResolution({
+    outcome: 'split',
+    amount: '',
+    reason: 'Reviewed the dispute',
+    authenticatorCode: '123456',
+  }), '')
+  for (const amount of ['4300', '4300.5', '4300.50']) {
+    assert.equal(validateDisputeResolution({
+      outcome: 'buyer_favor',
+      amount,
+      reason: 'Reviewed the dispute',
+      authenticatorCode: '123456',
+    }), '')
+  }
+  assert.equal(normalizeDisputeResolutionAmount('4300'), '4300.00')
+  assert.equal(normalizeDisputeResolutionAmount('4300.5'), '4300.50')
+  assert.equal(normalizeDisputeResolutionAmount('4300.50'), '4300.50')
+  assert.equal(normalizeDisputeResolutionAmount('0'), null)
+  assert.equal(normalizeDisputeResolutionAmount('-1'), null)
+  assert.equal(normalizeDisputeResolutionAmount('12.345'), null)
+  assert.equal(normalizeDisputeResolutionAmount('abc'), null)
+  assert.equal(validateDisputeResolution({
+    outcome: 'seller_favor',
+    amount: '',
+    reason: 'Reviewed the dispute',
+    authenticatorCode: '123456',
+  }), '')
+  assert.equal(validateDisputeResolution({
+    outcome: 'buyer_favor',
+    amount: '4300',
+    reason: 'ab',
+    authenticatorCode: '123456',
+  }), 'Reason must be 3 to 300 characters.')
+  assert.equal(validateDisputeResolution({
+    outcome: 'buyer_favor',
+    amount: '4300',
+    reason: 'x'.repeat(300),
+    authenticatorCode: '123456',
+  }), '')
+  assert.notEqual(validateDisputeResolution({
+    outcome: 'buyer_favor',
+    amount: '4300',
+    reason: 'x'.repeat(301),
+    authenticatorCode: '123456',
+  }), '')
+  assert.notEqual(validateDisputeResolution({
+    outcome: 'buyer_favor',
+    amount: '4300',
+    reason: 'Reviewed the dispute',
+    authenticatorCode: '',
+  }), '')
 })

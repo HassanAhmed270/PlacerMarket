@@ -55,7 +55,10 @@ describe('Redis request limits', () => {
     }));
     expect(outcomes.filter((item) => item.status === 200)).toHaveLength(3);
     expect(outcomes.filter((item) => item.status === 429)).toHaveLength(5);
-    expect(outcomes.filter((item) => item.status === 429).every((item) => item.body.error === 'Too many requests. Please try again later.')).toBe(true);
+    expect(outcomes.filter((item) => item.status === 429).every((item) =>
+      item.body.error === 'Too many requests. Please try again later.' &&
+      item.body.code === 'rate_limited'
+    )).toBe(true);
   });
 
   test('Redis failures fail closed with service unavailable', async () => {

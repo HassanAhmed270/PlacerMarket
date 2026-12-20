@@ -2,12 +2,18 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-const [accountSource, adminAppSource, listingSource, appSource, authScreenSource] = await Promise.all([
+const [accountSource, adminAppSource, listingSource, appSource, authScreenSource, orderSource, apiSource, backendListingSource, sellerDashboardSource, adminDisputesSource, adminOrdersSource] = await Promise.all([
   readFile(new URL('../AccountWorkspace.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../AdminApp.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../ListingWorkspace.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../App.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../AuthScreen.jsx', import.meta.url), 'utf8'),
+  readFile(new URL('../OrderPage.jsx', import.meta.url), 'utf8'),
+  readFile(new URL('./api.js', import.meta.url), 'utf8'),
+  readFile(new URL('../../../backend/src/modules/listings.service.js', import.meta.url), 'utf8'),
+  readFile(new URL('../SellerDashboard.jsx', import.meta.url), 'utf8'),
+  readFile(new URL('../AdminDisputes.jsx', import.meta.url), 'utf8'),
+  readFile(new URL('../AdminOrders.jsx', import.meta.url), 'utf8'),
 ])
 
 test('FR-53: seller application review is routed to Admin, not the buyer account page', () => {
@@ -94,4 +100,75 @@ test('FR-83c: signed-in /login redirects once using a safe replaced destination'
   assert.match(redirectEffect, /postSignInDestination\(window\.location\.search\)/)
   assert.match(redirectEffect, /window\.history\.replaceState/)
   assert.match(redirectEffect, /path !== '\/login'/)
+})
+
+test('FR-43: buyer refund outcomes replace delivered and return sections', () => {
+  assert.match(orderSource, /const buyerFavourRefund = \['buyer_favor', 'split'\]\.includes\(disputeOutcome\)/)
+  assert.match(orderSource, /buyerFavourRefund \? refundTitle : statusMessage\.title/)
+  assert.match(orderSource, /\{!buyerFavourRefund && <section className="seller-flow-section" aria-labelledby="return-title">/)
+  assert.match(orderSource, /summary\.disputeFiling\?\.canFileDispute && !buyerFavourRefund/)
+})
+
+test('FR-43: empty dispute and review sections are gated by available content or actions', () => {
+  assert.match(orderSource, /const canUseDispute =/)
+  assert.match(orderSource, /\{canUseDispute && <section className="seller-flow-section" aria-labelledby="dispute-title">/)
+  assert.match(orderSource, /const canUseReview =/)
+  assert.match(orderSource, /\{canUseReview && <section className="seller-flow-section" aria-labelledby="review-title">/)
+})
+
+test('FR-20, FR-90: draft listing update and delete API contracts use PATCH and DELETE', () => {
+  assert.match(apiSource, /updateListing:\s*\(id,\s*patch\)\s*=>\s*send\('PATCH',\s*`listings\/\$\{encodeURIComponent\(id\)\}`, patch/)
+  assert.match(apiSource, /deleteListing:\s*\(id\)\s*=>\s*send\('DELETE',\s*`listings\/\$\{encodeURIComponent\(id\)\}`/)
+})
+
+test('FR-20, FR-90: seller UI exposes edit and delete only for draft listings', () => {
+  assert.match(listingSource, /item\.status === 'draft' && <button[\s\S]*Edit draft/)
+  assert.match(listingSource, /item\.status === 'draft' && <button[\s\S]*Delete draft/)
+  assert.match(listingSource, /deleteDraftId === item\.id/)
+  assert.match(listingSource, /Confirm delete/)
+})
+
+test('FR-20: draft editor fields match backend editable and managed constants', () => {
+  for (const field of ['title', 'mainCategoryId', 'subCategoryId', 'sizeOptionId', 'condition', 'replicaDisclosure', 'askingPrice', 'description', 'embellishmentDetail', 'seoChoice', 'seoTitle', 'seoDescription']) {
+    assert.match(backendListingSource, new RegExp(`\\['${field}'`))
+    assert.ok(listingSource.includes(`name="${field}"`) || listingSource.includes(`name="${field === 'askingPrice' ? 'askingPrice' : field}"`))
+  }
+  for (const field of ['color', 'fabricMaterial', 'brand']) {
+    assert.ok(listingSource.includes(`name="${field}"`))
+  }
+  assert.match(backendListingSource, /MANAGED_ATTRIBUTE_INPUTS = Object\.freeze/)
+})
+
+test('FR-20: dashboard Continue listing opens the selected draft editor', () => {
+  assert.match(sellerDashboardSource, /listing\.status === 'draft' \? `\/seller\/listings\?draft=\$\{encodeURIComponent\(listing\.id\)\}#edit-draft`/)
+  assert.match(listingSource, /new URLSearchParams\(window\.location\.search\)\.get\('draft'\)/)
+})
+
+test('FR-83c: signed-in non-admin /admin stays authenticated and shows access denied', () => {
+  assert.match(adminAppSource, /error\?\.status === 403 && api\.isAuthenticated\(\)/)
+  assert.match(adminAppSource, /setSessionState\('ready'\)/)
+  assert.doesNotMatch(adminAppSource, /This account cannot use the Admin area/)
+  assert.match(adminAppSource, /You don't have access to this page/)
+  assert.match(adminAppSource, /Back to your home/)
+})
+
+test('FR-44, FR-45: Admin dispute cards support both reasons, seller response, evidence, and page-level success', () => {
+  assert.match(adminDisputesSource, /reasonText \|\| dispute\.reason_text/)
+  assert.match(adminDisputesSource, /sellerResponseText \|\| dispute\.seller_response_text/)
+  assert.match(adminDisputesSource, /uploaded_by/)
+  assert.match(adminDisputesSource, /resolutionNotice/)
+  assert.match(adminDisputesSource, /<form className="admin-form admin-inline-confirm" noValidate/)
+  assert.match(adminDisputesSource, /outcome !== 'seller_favor' && <label/)
+  assert.match(adminDisputesSource, /Tick 'Seller at fault' to include the delivery fee in the refund/)
+})
+
+test('FR-68: refunded Admin orders show item refund and full-refund payout status', () => {
+  assert.match(adminOrdersSource, /Refunded PKR/)
+  assert.match(adminOrdersSource, /Fully refunded\. No seller payout is due/)
+  assert.match(adminOrdersSource, /refund\.status === 'succeeded'/)
+})
+
+test('FR-65: hold window and complaint window use singular day grammar', () => {
+  assert.match(adminOrdersSource, /holdWindowDays === 1 \? 'day' : 'days'/)
+  assert.match(adminOrdersSource, /complaintWindowDays === 1 \? 'day' : 'days'/)
 })

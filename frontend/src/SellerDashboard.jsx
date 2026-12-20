@@ -116,7 +116,7 @@ export default function SellerDashboard() {
         {listings.slice(0, 5).map((listing) => <article className="seller-dashboard-listing" key={listing.id}>
           <div><h3>{listing.title}</h3><span className={`seller-status seller-status-${listing.status}`}>{sellerStatusLabel(listing.status)}</span></div>
           <p>{formatSellerPrice(listing.asking_price)}</p>
-          <a href="/seller/listings">{listing.status === 'draft' ? 'Continue listing' : listing.published_at ? 'View listing' : 'Open listings'}</a>
+          <a href={listing.status === 'draft' ? `/seller/listings?draft=${encodeURIComponent(listing.id)}#edit-draft` : '/seller/listings'}>{listing.status === 'draft' ? 'Continue listing' : listing.published_at ? 'View listing' : 'Open listings'}</a>
         </article>)}
       </div>}
     </>}

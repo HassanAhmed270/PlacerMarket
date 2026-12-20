@@ -1,6 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from './lib/api.js'
-import { adminErrorMessage, adminStatusLabel, formatAdminDate, validateDisputeResolution, canResolveDispute } from './lib/admin.js'
+import {
+  adminErrorMessage,
+  adminStatusLabel,
+  formatAdminDate,
+  normalizeDisputeResolutionAmount,
+  validateDisputeResolution,
+  canResolveDispute,
+} from './lib/admin.js'
 
 const DISPUTE_STATUSES = ['open', 'seller_responded', 'resolved_refund', 'resolved_release']
 
@@ -10,6 +17,7 @@ export default function AdminDisputes({ canResolve = true }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+  const [resolutionNotice, setResolutionNotice] = useState('')
 
   useEffect(() => {
     let active = true
@@ -49,6 +57,7 @@ export default function AdminDisputes({ canResolve = true }) {
         </div>
       </div>
       <p>Evidence links are shown as text and are not opened automatically.</p>
+      {resolutionNotice && <p className="admin-notice" role="status">{resolutionNotice}</p>}
       {error && <p className="admin-error" role="alert">{error}</p>}
       {loading ? <p role="status">Loading disputes…</p> : disputes.length === 0
         ? <p role="status">No disputes found.</p>
@@ -60,6 +69,7 @@ export default function AdminDisputes({ canResolve = true }) {
               canResolve={canResolve}
               onError={setError}
               onResolved={reloadDisputes}
+              onResolutionNotice={setResolutionNotice}
             />
           ))}
         </div>}
@@ -67,13 +77,34 @@ export default function AdminDisputes({ canResolve = true }) {
   )
 }
 
-function DisputeRow({ dispute, canResolve, onError, onResolved }) {
+function DisputeRow({ dispute, canResolve, onError, onResolved, onResolutionNotice }) {
   const [evidence, setEvidence] = useState(null)
   const [evidenceLoading, setEvidenceLoading] = useState(false)
   const [pending, setPending] = useState(false)
+  const [succeeded, setSucceeded] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
+  const [outcome, setOutcome] = useState('')
+  const [amount, setAmount] = useState('')
+  const [reason, setReason] = useState('')
+  const [sellerAtFault, setSellerAtFault] = useState(false)
+  const [authenticatorCode, setAuthenticatorCode] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const errorRef = useRef(null)
   const unresolved = ['open', 'seller_responded'].includes(dispute.status)
   const orderId = dispute.order_id || dispute.orderId
+
+  function clearEditError() {
+    if (error) setError('')
+  }
+
+  function showInlineError(message) {
+    setError(message)
+    window.requestAnimationFrame(() => {
+      errorRef.current?.scrollIntoView({ block: 'nearest' })
+      errorRef.current?.focus()
+    })
+  }
 
   async function toggleEvidence() {
     if (evidence) {
@@ -94,40 +125,72 @@ function DisputeRow({ dispute, canResolve, onError, onResolved }) {
 
   async function submit(event) {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const input = {
-      amount: String(form.get('resolutionAmountToBuyer') || ''),
-      note: String(form.get('resolutionNote') || ''),
-    }
-    const validation = validateDisputeResolution(input)
+    const validation = validateDisputeResolution({
+      outcome,
+      amount,
+      reason,
+      authenticatorCode,
+    })
     if (validation) {
-      onError(validation)
+      showInlineError(validation)
       return
     }
     if (!confirmed) {
-      onError('Confirm that the dispute resolution is accurate.')
+      showInlineError('Confirm that the dispute resolution is accurate.')
       return
     }
     setPending(true)
-    onError('')
+    setError('')
+    setNotice('')
     try {
-      await api.resolveAdminDispute(dispute.id, {
-        resolutionAmountToBuyer: input.amount.trim(),
-        ...(input.note.trim() ? { resolutionNote: input.note.trim() } : {}),
-      })
+      const stepUp = await api.createStepUpGrant('refund.decide', authenticatorCode.trim())
+      const payload = {
+        outcome,
+        reason: reason.trim(),
+        sellerAtFault: outcome === 'seller_favor' ? false : Boolean(sellerAtFault),
+        stepUpGrant: stepUp.grant,
+      }
+      if (outcome !== 'seller_favor') {
+        payload.amount = normalizeDisputeResolutionAmount(amount)
+      }
+      const result = await api.resolveAdminDispute(dispute.id, payload)
+      const refund = result?.refund
+      const outcomeLabel = outcome === 'buyer_favor'
+        ? 'Resolved for the buyer'
+        : outcome === 'split' ? 'Dispute split' : 'Resolved for the seller'
+      const message = [
+        `${outcomeLabel}.`,
+        refund?.amount ? `Refund amount: PKR ${refund.amount}.` : '',
+        refund?.refundId ? `Refund ID: ${refund.refundId}.` : '',
+      ].filter(Boolean).join(' ')
+      setNotice(message)
+      onResolutionNotice(message)
+      setSucceeded(true)
       onResolved()
     } catch (cause) {
-      onError(adminErrorMessage(cause))
+      showInlineError(adminErrorMessage(cause))
     } finally {
       setPending(false)
     }
   }
 
+  const refundableHint = [
+    dispute.refundableAmount,
+    dispute.refundableBalance,
+    dispute.orderTotal,
+    dispute.orderTotalAmount,
+  ].find((value) => typeof value === 'string' || typeof value === 'number')
+  const buyerReason = dispute.reasonText || dispute.reason_text
+  const sellerResponse = dispute.sellerResponseText || dispute.seller_response_text
+  const sellerRespondedAt = dispute.sellerRespondedAt || dispute.seller_responded_at
+  const deliveryFee = dispute.deliveryFee ?? dispute.delivery_fee ?? dispute.amounts?.deliveryFee
+
   return (
     <article className="admin-card admin-row">
       <h2>{adminStatusLabel(dispute.status)}</h2>
       <p><a href={`/admin/orders/${encodeURIComponent(orderId || '')}`}>Open order</a> · Filed {formatAdminDate(dispute.created_at || dispute.createdAt)}</p>
-      {dispute.reason_text && <p><strong>Reason:</strong> {dispute.reason_text}</p>}
+      {buyerReason && <p><strong>Buyer's reason:</strong> {buyerReason}</p>}
+      {sellerResponse && <p><strong>Seller's response:</strong> {sellerResponse}{sellerRespondedAt ? ` (${formatAdminDate(sellerRespondedAt)})` : ''}</p>}
       <button className="admin-button" type="button" onClick={toggleEvidence} disabled={evidenceLoading}>
         {evidenceLoading ? 'Loading evidence…' : evidence ? 'Hide evidence' : 'View evidence'}
       </button>
@@ -135,20 +198,102 @@ function DisputeRow({ dispute, canResolve, onError, onResolved }) {
         ? <ul>
           {evidence.map((item) => (
             <li key={item.id}>
-              {item.file_url || item.fileUrl || 'Evidence item'} · {formatAdminDate(item.created_at || item.createdAt)}
+              {item.file_url || item.fileUrl || item.mediaReference || 'Evidence item'}
+              {item.note ? ` · ${item.note}` : ''}
+              {item.uploaded_by || item.uploadedBy || item.submittedBy
+                ? ` · Added by ${item.uploaded_by || item.uploadedBy || item.submittedBy}`
+                : ''}
+              {` · ${formatAdminDate(item.created_at || item.createdAt)}`}
             </li>
           ))}
         </ul>
         : <p role="status">No evidence attached.</p>)}
       {canResolveDispute(canResolve, unresolved) ? (
-        <form className="admin-form admin-inline-confirm" onSubmit={submit}>
-          <p>This records the decision only and moves no money. Resolving for the seller lets an Admin release the manual payout from the order page. Resolving for the buyer creates a &quot;refund required&quot; exception that must be handled manually under Exceptions.</p>
-          <label>Resolution amount to buyer
-            <input name="resolutionAmountToBuyer" inputMode="decimal" required placeholder="0 or full item price" />
+        <form className="admin-form admin-inline-confirm" noValidate onSubmit={submit}>
+          <label>Outcome
+            <select
+              name="outcome"
+              value={outcome}
+              required
+              disabled={pending || succeeded}
+              onChange={(event) => {
+                setOutcome(event.target.value)
+                clearEditError()
+                if (event.target.value === 'seller_favor') setAmount('')
+              }}
+            >
+              <option value="">Choose an outcome</option>
+              <option value="buyer_favor">Resolve for the buyer (refund)</option>
+              <option value="split">Split</option>
+              <option value="seller_favor">Resolve for the seller (no refund)</option>
+            </select>
           </label>
-          <label>Resolution note (optional)<textarea name="resolutionNote" maxLength="500" /></label>
-          <label><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I confirm this resolution is accurate.</label>
-          <button className="admin-button admin-button-primary" type="submit" disabled={pending || !confirmed}>
+          {outcome !== 'seller_favor' && (
+            <label>Amount to buyer (PKR)
+              <input
+                name="amount"
+                inputMode="decimal"
+                required
+                value={amount}
+                disabled={pending || succeeded}
+                onChange={(event) => {
+                  setAmount(event.target.value)
+                  clearEditError()
+                }}
+              />
+              {refundableHint !== undefined && <small>Available total/refundable amount: {refundableHint}</small>}
+              {deliveryFee !== undefined && <small>Delivery fee: PKR {deliveryFee}</small>}
+              {outcome !== 'seller_favor' && <small>Tick 'Seller at fault' to include the delivery fee in the refund</small>}
+            </label>
+          )}
+          <label>Reason
+            <textarea
+              name="reason"
+              maxLength="300"
+              required
+              value={reason}
+              disabled={pending || succeeded}
+              onChange={(event) => {
+                setReason(event.target.value)
+                clearEditError()
+              }}
+            />
+          </label>
+          {outcome !== 'seller_favor' && <label>
+            <input
+              type="checkbox"
+              checked={sellerAtFault}
+              disabled={pending || succeeded}
+              onChange={(event) => {
+                setSellerAtFault(event.target.checked)
+                clearEditError()
+              }}
+            />
+            Seller at fault
+          </label>}
+          <label>Authenticator code
+            <input
+              name="authenticatorCode"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              required
+              value={authenticatorCode}
+              disabled={pending || succeeded}
+              onChange={(event) => {
+                setAuthenticatorCode(event.target.value)
+                clearEditError()
+              }}
+            />
+          </label>
+          <p>
+            {outcome === 'seller_favor'
+              ? 'No refund. An Admin can release the payout from the order page once the hold ends.'
+              : 'Issues a refund to the buyer through the payment provider. This cannot be undone.'}
+          </p>
+          <label><input type="checkbox" checked={confirmed} disabled={pending || succeeded} onChange={(event) => { setConfirmed(event.target.checked); clearEditError() }} /> I confirm this resolution is accurate.</label>
+          {error && <p ref={errorRef} tabIndex="-1" className="admin-error" role="alert">{error}</p>}
+          {notice && <p className="admin-notice" role="status">{notice}</p>}
+          <button className="admin-button admin-button-primary" type="submit" disabled={pending || succeeded || !confirmed}>
             {pending ? 'Resolving…' : 'Resolve dispute'}
           </button>
         </form>

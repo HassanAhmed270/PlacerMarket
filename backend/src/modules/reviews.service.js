@@ -117,7 +117,7 @@ async function submitReview(orderId, reviewerId, input) {
         [businessDate, order.delivered_at, reviewWindowDays]
       );
       if (!windowRows[0]?.in_window) {
-        throw new ConflictError('The review window has closed.');
+        throw new ConflictError('The review window has closed.', 'dispute_window_closed');
       }
 
       const direction = buyerToSeller ? 'buyer_to_seller' : 'seller_to_buyer';

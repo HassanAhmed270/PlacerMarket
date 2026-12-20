@@ -118,7 +118,7 @@ async function transitionListingToReview(listingId, sellerId, expectedStatus) {
 /** FR-08: seller listing operations require a currently approved, active seller. */
 async function assertApprovedSeller(sellerId) {
   if (!(await users.isApprovedSeller(sellerId))) {
-    throw new ForbiddenError('Only active approved sellers can manage listings (FR-08)');
+    throw new ForbiddenError('Only active approved sellers can manage listings (FR-08)', 'seller_not_approved');
   }
 }
 
@@ -650,7 +650,7 @@ async function approveListing(listingId, reviewerId) {
     const requiresEmailVerification = await users.isIdVerificationRequired(listing.asking_price); // FR-08a
     if (requiresEmailVerification && !(await users.isEmailVerified(listing.seller_id))) {
       throw new ForbiddenError(
-        'Listing crosses the high-value threshold and cannot be published until the seller email is verified (FR-08a)'
+        'Listing crosses the high-value threshold and cannot be published until the seller email is verified (FR-08a)', 'email_not_verified'
       );
     }
 

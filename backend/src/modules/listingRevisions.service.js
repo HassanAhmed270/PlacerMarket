@@ -153,7 +153,7 @@ async function submitListingRevision(listingId, sellerId, patch) {
         throw new ValidationError('Only previously published, available or paused listings can be revised');
       }
       const { rows: profile } = await client.query('SELECT is_approved FROM seller_profiles WHERE user_id = $1', [sellerId]);
-      if (!profile[0]?.is_approved) throw new ForbiddenError('Only active approved sellers can submit revisions');
+      if (!profile[0]?.is_approved) throw new ForbiddenError('Only active approved sellers can submit revisions', 'seller_not_approved');
       const { rows: open } = await client.query(
         "SELECT id FROM listing_revisions WHERE listing_id = $1 AND status = 'pending_review' FOR UPDATE", [listingId]
       );
@@ -203,7 +203,7 @@ async function submitListingRevision(listingId, sellerId, patch) {
       if (priceOnlyEdit && await isImmediatePriceDecrease(client, listing.asking_price, proposed.askingPrice)) {
         const requiresEmail = await users.isIdVerificationRequired(proposed.askingPrice);
         if (requiresEmail && !(await users.isEmailVerified(sellerId))) {
-          throw new ForbiddenError('Listing crosses the high-value threshold and cannot be published until the seller email is verified');
+          throw new ForbiddenError('Listing crosses the high-value threshold and cannot be published until the seller email is verified', 'email_not_verified');
         }
         const { rows: inserted } = await client.query(
           `INSERT INTO listing_revisions
@@ -343,7 +343,7 @@ async function approveListingRevision(revisionId, reviewerId) {
     const measurements = validateMeasurements(definitions, saved.rows.map((item) => ({ fieldDefId: item.field_def_id, value: item.value })));
     const requiresEmail = await users.isIdVerificationRequired(revision.proposed_asking_price);
     if (requiresEmail && !(await users.isEmailVerified(revision.seller_id))) {
-      throw new ForbiddenError('Listing crosses the high-value threshold and cannot be published until the seller email is verified');
+      throw new ForbiddenError('Listing crosses the high-value threshold and cannot be published until the seller email is verified', 'email_not_verified');
     }
     const { rows: updatedListings } = await client.query(
       `UPDATE listings SET condition = $1, replica_disclosure = $2, title = $3, description = $4,

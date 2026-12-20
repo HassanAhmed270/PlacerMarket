@@ -39,11 +39,15 @@ export function buildAdminOrderQuery({ status = '', before = '', limit = 20 } = 
 }
 
 export function validateHandoverForm({ courierPickupAt, handoverConfirmationNote, trackingNumber = '', fundedAt }, now = Date.now()) {
-  if (!courierPickupAt || !Number.isFinite(Date.parse(courierPickupAt))) {
+  const pickupIso = typeof courierPickupAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(courierPickupAt)
+    ? pakistanDateTimeInputToIso(courierPickupAt)
+    : courierPickupAt
+  if (!pickupIso || !Number.isFinite(Date.parse(pickupIso))) {
     return 'Enter a valid courier pickup time.'
   }
-  const pickupTime = Date.parse(courierPickupAt)
-  if (pickupTime > now) return 'Courier pickup time cannot be in the future.'
+  const pickupTime = Date.parse(pickupIso)
+  const nowTime = typeof now === 'string' ? Date.parse(now) : now
+  if (!Number.isFinite(nowTime) || pickupTime > nowTime) return 'Courier pickup time cannot be in the future.'
   const fundingTime = Date.parse(fundedAt)
   if (!fundedAt || !Number.isFinite(fundingTime)) return 'Order funding time is unavailable.'
   if (pickupTime < fundingTime) return 'Courier pickup time cannot be before the order was funded.'
@@ -82,12 +86,43 @@ export function validateSellerApplicationDecision({ decision, reason = '', confi
   return ''
 }
 
-export function validateDisputeResolution({ amount, note }) {
-  if (typeof amount !== 'string' || !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(amount.trim())) {
-    return 'Enter 0 for full release or the full item price for a refund.'
+export function normalizeDisputeResolutionAmount(amount) {
+  if (typeof amount !== 'string') return null
+  const trimmed = amount.trim()
+  if (!/^(?:[1-9]\d*)(?:\.\d{1,2})?$/.test(trimmed)) return null
+  const [whole, fraction = ''] = trimmed.split('.')
+  return `${whole}.${fraction.padEnd(2, '0')}`
+}
+
+export function validateDisputeResolution({
+  outcome,
+  amount,
+  reason,
+  authenticatorCode,
+  note,
+} = {}) {
+  if (!outcome) {
+    if (typeof amount !== 'string' || !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(amount.trim())) {
+      return 'Enter 0 for full release or the full item price for a refund.'
+    }
+    if (note && (note.trim().length < 3 || note.trim().length > 500)) {
+      return 'Resolution note must be 3 to 500 characters when provided.'
+    }
+    return ''
   }
-  if (note && (note.trim().length < 3 || note.trim().length > 500)) {
-    return 'Resolution note must be 3 to 500 characters when provided.'
+  if (!['buyer_favor', 'seller_favor', 'split'].includes(outcome)) {
+    return 'Choose an outcome for this dispute.'
+  }
+  if (outcome !== 'seller_favor') {
+    if (!normalizeDisputeResolutionAmount(amount)) {
+      return 'Enter a positive amount with no more than two decimal places.'
+    }
+  }
+  if (typeof reason !== 'string' || reason.trim().length < 3 || reason.trim().length > 300) {
+    return 'Reason must be 3 to 300 characters.'
+  }
+  if (typeof authenticatorCode !== 'string' || !authenticatorCode.trim()) {
+    return 'Enter your authenticator code.'
   }
   return ''
 }

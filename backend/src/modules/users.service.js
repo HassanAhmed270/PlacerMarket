@@ -757,7 +757,7 @@ async function verifyStepUpFactor(client, userId, code) {
 
 /** FR-83f: grants are short-lived, one-use and bound to the current session and action. */
 async function createStepUpGrant(userId, sessionId, action, code) {
-  if (!STEP_UP_ACTIONS.includes(action) || typeof sessionId !== 'string' || !sessionId) throw new ValidationError('A supported action and active session are required.');
+  if (!STEP_UP_ACTIONS.includes(action) || typeof sessionId !== 'string' || !sessionId) throw new ValidationError('A supported action and active session are required.', 'step_up_required');
   const rawGrant = randomBytes(32).toString('base64url');
   const ttl = getSecurityLimits().STEP_UP_GRANT_TTL_SECONDS;
   const inserted = await db.withTransaction(async (client) => {
@@ -780,14 +780,14 @@ async function createStepUpGrant(userId, sessionId, action, code) {
 
 /** FR-83f: consume a one-use action-bound grant within the caller's transaction. */
 async function consumeStepUpGrantWithClient(client, userId, sessionId, action, rawGrant) {
-  if (typeof rawGrant !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(rawGrant)) throw new ForbiddenError('A valid step-up grant is required.');
+  if (typeof rawGrant !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(rawGrant)) throw new ForbiddenError('A valid step-up grant is required.', 'step_up_required');
   const { rows } = await client.query(
     `UPDATE step_up_grants SET consumed_at = now()
       WHERE token_hash = $1 AND user_id = $2 AND session_id = $3 AND action = $4
         AND consumed_at IS NULL AND expires_at > now() RETURNING id`,
     [tokenDigest(rawGrant), userId, sessionId, action]
   );
-  if (rows.length !== 1) throw new ForbiddenError('A valid step-up grant is required.');
+  if (rows.length !== 1) throw new ForbiddenError('A valid step-up grant is required.', 'step_up_required');
 }
 
 /** FR-83f: consume an action-bound grant atomically. */

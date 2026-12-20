@@ -43,7 +43,7 @@ describe('FR-83d, SEC-16: email verification route boundaries', () => {
     const result = await request(app).post('/users/email/verification/confirm')
       .send({ email: 'buyer@example.test', code: '000001' });
     expect(result.status).toBe(400);
-    expect(result.body).toEqual({ error: 'The verification code is invalid or expired.' });
+    expect(result.body).toEqual({ error: 'The verification code is invalid or expired.', code: 'invalid_credentials' });
     expect(users.confirmEmailVerification).toHaveBeenCalledWith('buyer@example.test', '000001');
   });
 });

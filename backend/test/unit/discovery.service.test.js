@@ -40,6 +40,25 @@ describe('discovery.service public listings and favorites', () => {
     });
   });
 
+  test('FR-24/FR-26/FR-80a: card image fields are mapped and filter listing reads stay single-query', async () => {
+    db.read.mockResolvedValueOnce({ rows: [{
+      id: listingId,
+      cover_image_url: 'https://images.invalid/cover.jpg',
+      image_count: 3,
+      title: 'Photo listing',
+    }] });
+
+    const items = await discovery.filterListings({});
+
+    expect(items).toEqual([{
+      id: listingId,
+      title: 'Photo listing',
+      coverImageUrl: 'https://images.invalid/cover.jpg',
+      imageCount: 3,
+    }]);
+    expect(db.read).toHaveBeenCalledTimes(1);
+  });
+
   test('FR-25, FR-27a: published detail includes price, live status, and only rating and join date for seller', async () => {
     db.read.mockResolvedValueOnce({ rows: [{
       id: listingId, seller_id: sellerId, status: 'published', title: 'Public item',

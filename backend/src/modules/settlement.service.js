@@ -292,7 +292,7 @@ async function adjustCommissionPercent(newPercent, adminId, {
 } = {}) {
   const { percentString } = parseCommissionPercent(newPercent);
   if (typeof consumeStepUpGrantWithClient !== 'function') {
-    throw new ForbiddenError('A valid step-up grant is required.');
+    throw new ForbiddenError('A valid step-up grant is required.', 'step_up_required');
   }
   return db.withTransaction(async (client) => {
     await consumeStepUpGrantWithClient(client, adminId, sessionId, 'commission.update', stepUpGrant);

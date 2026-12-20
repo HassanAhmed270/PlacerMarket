@@ -217,7 +217,7 @@ describe('registration and reset challenge tokens', () => {
         '198.51.100.10',
       );
       expect(rejected.status).toBe(400);
-      expect(rejected.body).toEqual({ error: 'Verification failed. Please try again.' });
+      expect(rejected.body).toEqual({ error: 'Verification failed. Please try again.', code: 'invalid_credentials' });
       expect(register).not.toHaveBeenCalled();
       expect(verification).not.toHaveBeenCalled();
       expect(verify).toHaveBeenCalledWith({ token: failedToken, ip: '198.51.100.10' });
@@ -225,7 +225,7 @@ describe('registration and reset challenge tokens', () => {
       verify.mockClear();
       const missing = await postRegistration(registrationBody(), '198.51.100.11');
       expect(missing.status).toBe(400);
-      expect(missing.body).toEqual({ error: 'Verification failed. Please try again.' });
+      expect(missing.body).toEqual({ error: 'Verification failed. Please try again.', code: 'invalid_credentials' });
       expect(verify).not.toHaveBeenCalled();
       expect(register).not.toHaveBeenCalled();
       expect(verification).not.toHaveBeenCalled();
@@ -235,7 +235,7 @@ describe('registration and reset challenge tokens', () => {
         '198.51.100.12',
       );
       expect(unsupported.status).toBe(400);
-      expect(unsupported.body).toEqual({ error: 'Request contains unsupported fields' });
+      expect(unsupported.body).toEqual({ error: 'Request contains unsupported fields', code: 'validation_failed' });
       expect(verify).not.toHaveBeenCalled();
 
       const invalidTokens = [
