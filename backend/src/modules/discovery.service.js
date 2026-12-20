@@ -18,7 +18,15 @@ const PUBLIC_LISTING_COLUMNS = `l.id, l.main_category_id, l.sub_category_id, l.c
   l.fabric_id, l.brand_id, l.color_id, l.slug, l.short_id,
   l.embellishment_detail, l.created_at, l.updated_at,
   l.size_option_id AS "sizeOptionId",
-  (SELECT size_option.label FROM size_options size_option WHERE size_option.id = l.size_option_id) AS size`;
+  (SELECT size_option.label FROM size_options size_option WHERE size_option.id = l.size_option_id) AS size,
+  (SELECT image.image_url
+   FROM listing_images image
+   WHERE image.listing_id = l.id AND image.processing_state = 'ready'
+   ORDER BY image.display_order, image.id
+   LIMIT 1) AS cover_image_url,
+  (SELECT COUNT(*)
+   FROM listing_images image
+   WHERE image.listing_id = l.id AND image.processing_state = 'ready')::integer AS image_count`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SEARCH_DEFAULT_LIMIT = 20;
 const SEARCH_MAX_LIMIT = 50;
@@ -27,6 +35,15 @@ const SEARCH_MAX_TERMS = 5;
 const SEARCH_MAX_FILTERS = 8;
 const SEARCH_MAX_SIZE_OPTIONS = 10;
 const SEARCH_SINGLE_FLIGHT = new Map();
+
+function mapCardListingRow(row) {
+  const { cover_image_url: coverImageUrl, image_count: imageCount, ...listing } = row;
+  return {
+    ...listing,
+    coverImageUrl: coverImageUrl || null,
+    imageCount: Number.isInteger(imageCount) ? imageCount : Number(imageCount || 0),
+  };
+}
 
 function pageValue(value, fallback, maximum) {
   const parsed = Number(value ?? fallback);
@@ -357,19 +374,29 @@ async function executeSearchQuery({ query, filters, sort, limit, cursor }) {
             s.published_at,
             s.search_text,
             CASE WHEN (s.reserved_until > now() OR s.is_reserved) THEN 'reserved' ELSE 'available' END AS live_status,
-            l.status
+            l.status,
+            (SELECT image.image_url
+             FROM listing_images image
+             WHERE image.listing_id = l.id AND image.processing_state = 'ready'
+             ORDER BY image.display_order, image.id
+             LIMIT 1) AS cover_image_url,
+            (SELECT COUNT(*)
+             FROM listing_images image
+             WHERE image.listing_id = l.id AND image.processing_state = 'ready')::integer AS image_count
      FROM listing_search s
      JOIN listings l ON l.id = s.listing_id
      LEFT JOIN users seller ON seller.id = l.seller_id
      LEFT JOIN cities city ON city.id = seller.city_id
      LEFT JOIN size_options size_option ON size_option.id = s.size_option_id
-     WHERE ${where.join(' AND ')}
+     WHERE l.status = 'published' AND ${where.join(' AND ')}
      ${orderBy}
      LIMIT $${params.length + 1}`,
     [...params, resolvedLimit + 1]
   );
-  const items = rows.rows.map((row) => ({
-    ...row,
+  const items = rows.rows.map((row) => {
+    const { cover_image_url: _coverImageUrl, image_count: _imageCount, ...listing } = row;
+    return {
+    ...listing,
     asking_price: String(row.asking_price ?? '0.00'),
     reserved: Boolean(row.reserved),
     liveStatus: row.reserved ? 'reserved' : 'available',
@@ -378,7 +405,10 @@ async function executeSearchQuery({ query, filters, sort, limit, cursor }) {
     status: 'published',
     seller_city: row.seller_city || null,
     relevance: queryText ? Math.max(0, 1) : 0,
-  }));
+    coverImageUrl: row.cover_image_url || null,
+    imageCount: Number.isInteger(row.image_count) ? row.image_count : Number(row.image_count || 0),
+    };
+  });
   const hasNextPage = items.length > resolvedLimit;
   const pageItems = hasNextPage ? items.slice(0, resolvedLimit) : items;
   const nextCursor = hasNextPage ? buildSearchCursor(normalizedSort, pageItems[pageItems.length - 1]) : null;
@@ -509,7 +539,7 @@ async function filterListings({
      JOIN users u ON u.id = l.seller_id
      WHERE ${clauses.join(' AND ')} ORDER BY l.created_at DESC`, params
   );
-  return rows;
+  return rows.map(mapCardListingRow);
 }
 
 /** FR-25: return published listing details, approved photos, and the permitted seller summary. */
@@ -533,7 +563,7 @@ async function getListingDetail(listingKey) {
   if (liveStatus === 'removed') return { ...liveStatusFields(liveStatus) };
   const {
     seller_id: sellerId, status: _status, has_reservation: _hasReservation,
-    has_sold: _hasSold, ...listing
+    has_sold: _hasSold, cover_image_url: _coverImageUrl, image_count: _imageCount, ...listing
   } = row;
   const [seller, images, itemRating] = await Promise.all([
     getSellerPublicCard(sellerId),
@@ -602,7 +632,7 @@ async function getSimilarListings(listing) {
   return rows.map((row) => {
     const { has_reservation: hasReservation, ...item } = row;
     const liveStatus = hasReservation ? 'reserved' : 'available';
-    return { ...item, ...liveStatusFields(liveStatus) };
+    return { ...mapCardListingRow(item), ...liveStatusFields(liveStatus) };
   });
 }
 
@@ -652,7 +682,10 @@ async function getFavorites(userId, { limit = 20, cursor } = {}) {
             ${availability.soldPredicateSql('l')} AS has_sold
        FROM favorites f
        JOIN listings l ON l.id = f.listing_id
-      WHERE f.user_id = $1 ${cursorClause}
+      WHERE f.user_id = $1
+        AND l.status = 'published'
+        AND NOT ${availability.soldPredicateSql('l')}
+        ${cursorClause}
       ORDER BY f.created_at DESC, f.listing_id DESC
       LIMIT ${limitParameter}`,
     decodedCursor
@@ -666,7 +699,7 @@ async function getFavorites(userId, { limit = 20, cursor } = {}) {
       ...item
     } = row;
     return {
-      ...item,
+      ...mapCardListingRow(item),
       ...liveStatusFields(getLiveStatus({
         status, has_reservation: hasReservation, has_sold: hasSold,
       })),

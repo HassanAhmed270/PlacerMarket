@@ -45,6 +45,77 @@ function authenticateAsFixtureSeller() {
 }
 
 describe('FR-22 through FR-27 public discovery', () => {
+  test('FR-24/FR-26/FR-80a: card cover images use the lowest ready display order', async () => {
+    await db.query("UPDATE listings SET status = 'published' WHERE id = $1", [fixture.listingId]);
+    await db.query(
+      `INSERT INTO listing_images
+         (listing_id, image_url, display_order, slot, processing_state)
+       VALUES ($1, 'https://images.invalid/cover-low.jpg', 0, 'front', 'ready'),
+              ($1, 'https://images.invalid/cover-high.jpg', 2, 'back', 'ready'),
+              ($1, 'https://images.invalid/cover-middle.jpg', 1, 'other', 'ready'),
+              ($1, 'https://images.invalid/not-ready.jpg', -1, 'optional_1', 'pending')`,
+      [fixture.listingId]
+    );
+    await db.query('SELECT 1');
+    const { rows: indexed } = await db.query(
+      'SELECT search_version FROM listings WHERE id = $1',
+      [fixture.listingId]
+    );
+    await listingSearch.processListingSearchJob({
+      listingId: fixture.listingId,
+      searchVersion: indexed[0].search_version,
+    });
+
+    const filtered = await discovery.filterListings({});
+    expect(filtered.find((row) => row.id === fixture.listingId)).toMatchObject({
+      coverImageUrl: 'https://images.invalid/cover-low.jpg',
+      imageCount: 3,
+    });
+    const searched = await discovery.searchListings({ q: `Fixture listing ${fixture.suffix}` });
+    expect(searched.items.find((row) => row.id === fixture.listingId)).toMatchObject({
+      coverImageUrl: 'https://images.invalid/cover-low.jpg',
+      imageCount: 3,
+    });
+
+    await db.query(
+      'INSERT INTO favorites (user_id, listing_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [fixture.userId, fixture.listingId]
+    );
+    const favorites = await discovery.getFavorites(fixture.userId);
+    expect(favorites.items.find((row) => row.id === fixture.listingId)).toMatchObject({
+      coverImageUrl: 'https://images.invalid/cover-low.jpg',
+      imageCount: 3,
+    });
+
+    await db.query("UPDATE listings SET status = 'sold' WHERE id = $1", [fixture.listingId]);
+    await expect(discovery.filterListings({})).resolves.not.toContainEqual(
+      expect.objectContaining({ id: fixture.listingId })
+    );
+    await db.query("UPDATE listings SET status = 'draft' WHERE id = $1", [fixture.listingId]);
+    await expect(discovery.getFavorites(fixture.userId)).resolves.toMatchObject({ items: [] });
+  });
+
+  test('FR-24/FR-80a: unready-only and image-less listings return null cover and zero count', async () => {
+    const pendingOnlyId = await createPublishedListing(`Pending cover ${fixture.suffix}`, 100, new Date());
+    const noImageId = await createPublishedListing(`No cover ${fixture.suffix}`, 100, new Date());
+    await db.query(
+      `INSERT INTO listing_images
+         (listing_id, image_url, display_order, slot, processing_state)
+       VALUES ($1, 'https://images.invalid/pending-only.jpg', 0, 'front', 'pending')`,
+      [pendingOnlyId]
+    );
+
+    const filtered = await discovery.filterListings({});
+    expect(filtered.find((row) => row.id === pendingOnlyId)).toMatchObject({
+      coverImageUrl: null,
+      imageCount: 0,
+    });
+    expect(filtered.find((row) => row.id === noImageId)).toMatchObject({
+      coverImageUrl: null,
+      imageCount: 0,
+    });
+  });
+
   test('FR-63: discovery uses database time for new reservations and sold wins over reserved', async () => {
     await db.query("UPDATE listings SET status = 'published' WHERE id = $1", [fixture.listingId]);
     const { rows } = await db.query(
