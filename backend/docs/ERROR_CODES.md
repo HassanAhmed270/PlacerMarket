@@ -20,6 +20,8 @@
 | `reservation_expired` | A reservation or manual refund request has expired. | The reservation or request is no longer valid. |
 | `dispute_window_closed` | The dispute, return, or review complaint window has closed. | The time allowed for this action has ended. |
 | `refund_not_allowed` | A refund exceeds the refundable balance or is not eligible. | A refund cannot be issued for this request. |
+| `delivery_unavailable` | Delivery is not available for the selected city or address. | Delivery cannot be arranged for this location. |
+| `link_expired` | A password-reset or account link is invalid or expired. | The link is no longer valid; request a new one. |
 
 Additional stable codes used by adapter and infrastructure paths:
 

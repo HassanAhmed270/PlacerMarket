@@ -136,7 +136,7 @@ router.post('/password/forgot', limiters.reset, async (req, res) => {
 router.post('/password/reset', limiters.reset, async (req, res) => {
   const input = validatePasswordReset(req.body);
   const reset = await users.resetPassword(input.token, input.password);
-  if (!reset) return res.status(400).json({ error: 'The reset token is invalid or expired.', code: 'auth_required' });
+  if (!reset) return res.status(400).json({ error: 'The reset token is invalid or expired.', code: 'link_expired' });
   res.status(200).json({ message: 'Password updated. Please sign in again.' });
 });
 

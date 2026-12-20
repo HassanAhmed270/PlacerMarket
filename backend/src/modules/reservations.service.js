@@ -417,7 +417,7 @@ async function buyListing(listingId, buyerId, input) {
         [address.cityId]
       );
       if (!supportedCityRows[0]?.active) {
-        throw new UnprocessableEntityError('Delivery is not available in the selected city.', 'listing_unavailable');
+        throw new UnprocessableEntityError('Delivery is not available in the selected city.', 'delivery_unavailable');
       }
 
       if (expectedPrice !== undefined) {

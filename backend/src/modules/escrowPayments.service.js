@@ -837,7 +837,7 @@ async function decideManualRefund(refundId, actorId, sessionId, input, {
 
   notifyRefundStatusChanges(result.expiredRefunds);
   if (result.refund) emitRefundStatusChange(result.refund);
-  if (result.conflict === 'expired') throw new ConflictError('The manual refund request has expired.', 'reservation_expired');
+  if (result.conflict === 'expired') throw new ConflictError('The manual refund request has expired.', 'refund_not_allowed');
   if (result.conflict === 'decided') throw new ConflictError('The manual refund request has already been decided.');
   return result.response;
 }
