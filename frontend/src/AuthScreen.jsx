@@ -261,8 +261,15 @@ function AuthScreen() {
     } catch (cause) {
       if (path === '/login') {
         const result = humanizeError(cause, 'login')
-        setError(result.message || result.title)
-        toast.fromError(cause, 'login')
+        const code = cause?.payload?.code
+        const inlineValidation = code === 'invalid_credentials' || code === 'validation_failed' ||
+          cause?.status === 400 || cause?.status === 422
+        if (inlineValidation) {
+          setError(result.message || result.title)
+        } else {
+          setError('')
+          toast.fromError(cause, 'login')
+        }
       } else {
         setError(cause.payload?.error || 'The request could not be completed. Please try again.')
       }

@@ -233,8 +233,13 @@ function SellerListings({ onSignOut }) {
       await refresh()
     } catch (cause) {
       const result = humanizeError(cause, 'listing.save')
-      setError(result.message || result.title)
-      toast.fromError(cause, 'listing.save')
+      const code = cause?.payload?.code
+      const inlineValidation = code === 'validation_failed' || cause?.status === 400 || cause?.status === 422
+      if (inlineValidation) setError(result.message || result.title)
+      else {
+        setError('')
+        toast.fromError(cause, 'listing.save')
+      }
     } finally {
       setBusy(false)
     }
@@ -252,8 +257,13 @@ function SellerListings({ onSignOut }) {
       await refresh()
     } catch (cause) {
       const result = humanizeError(cause, 'listing.delete')
-      setDraftDeleteError(result.message || result.title)
-      toast.fromError(cause, 'listing.delete')
+      const code = cause?.payload?.code
+      const inlineValidation = code === 'validation_failed' || cause?.status === 400 || cause?.status === 422
+      if (inlineValidation) setDraftDeleteError(result.message || result.title)
+      else {
+        setDraftDeleteError('')
+        toast.fromError(cause, 'listing.delete')
+      }
     } finally {
       setBusy(false)
     }

@@ -177,8 +177,13 @@ function PublicListingDetail({ id }) {
       }
     } catch (cause) {
       const result = humanizeError(cause, 'favorite')
-      setActionError(result.message || result.title)
-      toast.fromError(cause, 'favorite')
+      const code = cause?.payload?.code
+      const inlineValidation = code === 'validation_failed' || cause?.status === 400 || cause?.status === 422
+      if (inlineValidation) setActionError(result.message || result.title)
+      else {
+        setActionError('')
+        toast.fromError(cause, 'favorite')
+      }
     }
   }
 

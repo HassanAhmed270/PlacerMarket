@@ -73,8 +73,13 @@ function FavoritesWorkspace() {
       toast.success('Removed from favorites', '', { action: { label: 'View saved', href: '/favorites' } })
     } catch (cause) {
       const result = humanizeError(cause, 'favorite')
-      setError(result.message || result.title)
-      toast.fromError(cause, 'favorite')
+      const code = cause?.payload?.code
+      const inlineValidation = code === 'validation_failed' || cause?.status === 400 || cause?.status === 422
+      if (inlineValidation) setError(result.message || result.title)
+      else {
+        setError('')
+        toast.fromError(cause, 'favorite')
+      }
     }
   }
 
