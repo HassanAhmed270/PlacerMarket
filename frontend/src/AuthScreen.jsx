@@ -3,10 +3,13 @@ import { api } from './lib/api.js'
 import { buildRegistrationPayload } from './lib/authForm.js'
 import { postSignInDestination } from './lib/sessionSync.js'
 import { isTurnstileEnabled, submitWithTurnstile, withChallengeToken } from './lib/turnstile.js'
+import { humanizeError } from './lib/humanizeError.js'
+import { useToast } from './components/Toast.jsx'
 
 const AccountWorkspace = lazy(() => import('./AccountWorkspace.jsx'))
 
 function AuthScreen() {
+  const toast = useToast()
   const [path, setPath] = useState(window.location.pathname)
   const [verificationEmail, setVerificationEmail] = useState(() => new URLSearchParams(window.location.search).get('email') || '')
   const [verificationEmailLocked, setVerificationEmailLocked] = useState(() => Boolean(new URLSearchParams(window.location.search).get('email')))
@@ -256,7 +259,13 @@ function AuthScreen() {
         setNotice('Password updated. Please sign in again.')
       }
     } catch (cause) {
-      setError(cause.payload?.error || 'The request could not be completed. Please try again.')
+      if (path === '/login') {
+        const result = humanizeError(cause, 'login')
+        setError(result.message || result.title)
+        toast.fromError(cause, 'login')
+      } else {
+        setError(cause.payload?.error || 'The request could not be completed. Please try again.')
+      }
     } finally {
       setBusy(false)
     }

@@ -6,6 +6,8 @@ import { canAccessSellerStudio } from './lib/sellerAccess.js'
 import { isSizeRequired, withSizeOption } from './lib/sizeFilters.js'
 import { createSingleFlight, formatSellerPrice, sellerStatusLabel } from './lib/sellerDashboard.js'
 import { blobToDataUrl, isPreviewableImage } from './lib/imageData.js'
+import { humanizeError } from './lib/humanizeError.js'
+import { useToast } from './components/Toast.jsx'
 
 const ModerationWorkspace = lazy(() => import('./ModerationWorkspace.jsx'))
 const BecomeSellerPage = lazy(() => import('./SellerDashboard.jsx').then((module) => ({ default: module.BecomeSellerPage })))
@@ -86,6 +88,7 @@ function SellerAccess({ onSignOut }) {
 }
 
 function SellerListings({ onSignOut }) {
+  const toast = useToast()
   const [listings, setListings] = useState([])
   const [categories, setCategories] = useState([])
   const [categoriesState, setCategoriesState] = useState('loading')
@@ -225,10 +228,13 @@ function SellerListings({ onSignOut }) {
     try {
       await api.updateListing(editingDraft.id, patch)
       setMessage('Draft updated.')
+      toast.success('Saved as draft')
       setEditingDraft(null)
       await refresh()
     } catch (cause) {
-      setError(cause.payload?.error || cause.message || 'The draft could not be updated.')
+      const result = humanizeError(cause, 'listing.save')
+      setError(result.message || result.title)
+      toast.fromError(cause, 'listing.save')
     } finally {
       setBusy(false)
     }
@@ -242,9 +248,12 @@ function SellerListings({ onSignOut }) {
       setDeleteDraftId('')
       setEditingDraft((current) => current?.id === id ? null : current)
       setMessage('Draft deleted.')
+      toast.success('Draft deleted')
       await refresh()
     } catch (cause) {
-      setDraftDeleteError(cause.payload?.error || cause.message || 'The draft could not be deleted.')
+      const result = humanizeError(cause, 'listing.delete')
+      setDraftDeleteError(result.message || result.title)
+      toast.fromError(cause, 'listing.delete')
     } finally {
       setBusy(false)
     }

@@ -4,6 +4,8 @@ import { api } from './lib/api.js'
 import { getMessageErrorMessage } from './lib/seoValidation.js'
 import { POLL_INTERVALS, schedulePolling } from './lib/polling.js'
 import { formatPakistanDateTime } from './lib/pakistanTime.js'
+import { humanizeError } from './lib/humanizeError.js'
+import { useToast } from './components/Toast.jsx'
 
 function ProtectedCustomerWorkspace({ path, conversationId = '' }) {
   const [state, setState] = useState(() => api.isAuthenticated() ? 'ready' : 'checking')
@@ -41,6 +43,7 @@ function ProtectedCustomerWorkspace({ path, conversationId = '' }) {
 }
 
 function FavoritesWorkspace() {
+  const toast = useToast()
   const [items, setItems] = useState([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -67,8 +70,11 @@ function FavoritesWorkspace() {
     try {
       await api.removeFavorite(id)
       setItems((current) => current.filter((item) => item.id !== id))
+      toast.success('Removed from favorites', '', { action: { label: 'View saved', href: '/favorites' } })
     } catch (cause) {
-      setError(cause.payload?.error || cause.message)
+      const result = humanizeError(cause, 'favorite')
+      setError(result.message || result.title)
+      toast.fromError(cause, 'favorite')
     }
   }
 
