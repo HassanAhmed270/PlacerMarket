@@ -8,7 +8,6 @@ import {
   pauseToast,
   resumeToast,
   createToast,
-  toastReducer,
 } from './toastState.js'
 
 test('FR-83c: toast reducer keeps at most three visible and queues the rest', () => {
