@@ -233,86 +233,6 @@ a:focus-visible {
   letter-spacing: 0.4px;
 }
 
-.hero-art {
-  position: relative;
-  min-height: 350px;
-  display: grid;
-  place-items: center;
-}
-
-.art-orbit {
-  position: absolute;
-  border: 1px solid rgb(224 198 147 / 25%);
-  border-radius: 50%;
-}
-
-.orbit-one {
-  width: 340px;
-  height: 340px;
-}
-
-.orbit-two {
-  width: 260px;
-  height: 260px;
-}
-
-.art-card {
-  position: relative;
-  display: flex;
-  width: min(250px, 72%);
-  height: 295px;
-  padding: 25px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  box-sizing: border-box;
-  border: 1px solid rgb(225 208 172 / 70%);
-  background:
-    radial-gradient(ellipse at 50% 46%, rgb(181 138 72 / 22%), transparent 56%),
-    linear-gradient(145deg, #e9e1cf, #d6cbb2);
-  color: var(--green-950);
-  text-align: center;
-  transform: rotate(4deg);
-  box-shadow: 0 24px 70px rgb(0 0 0 / 22%);
-}
-
-.art-card-label,
-.art-card-caption {
-  font-size: 10px;
-  letter-spacing: 1px;
-  line-height: 1.6;
-  text-transform: uppercase;
-}
-
-.art-card-flower {
-  color: var(--gold-500);
-  font-family: var(--font-display);
-  font-size: 112px;
-  line-height: 1;
-}
-
-.art-card-caption {
-  color: #59665a;
-  font-size: 9px;
-}
-
-.art-spark {
-  position: absolute;
-  color: #dfc997;
-}
-
-.spark-one {
-  top: 20%;
-  right: 8%;
-  font-size: 27px;
-}
-
-.spark-two {
-  bottom: 19%;
-  left: 6%;
-  font-size: 34px;
-}
-
 .category-section {
   width: min(1060px, calc(100% - 64px));
   margin: 93px auto 100px;
@@ -987,29 +907,6 @@ a:focus-visible {
 
   .hero h1 {
     font-size: clamp(42px, 12vw, 58px);
-  }
-
-  .hero-art {
-    min-height: 290px;
-  }
-
-  .orbit-one {
-    width: 270px;
-    height: 270px;
-  }
-
-  .orbit-two {
-    width: 210px;
-    height: 210px;
-  }
-
-  .art-card {
-    width: 205px;
-    height: 245px;
-  }
-
-  .art-card-flower {
-    font-size: 90px;
   }
 
   .category-section {
