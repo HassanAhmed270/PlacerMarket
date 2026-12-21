@@ -5,6 +5,8 @@ function SiteHeader({ user, onSignOut, signOutError }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const menuRef = useRef(null)
+  const mobileSearchRef = useRef(null)
+  const mobileSearchButtonRef = useRef(null)
   const nav = navigationFor({ authenticated: Boolean(user), role: user?.role, permissions: user?.permissions })
   const firstName = user?.fullName?.trim().split(/\s+/)[0] || 'Account'
   const profileItems = nav.profileMenu
@@ -33,15 +35,31 @@ function SiteHeader({ user, onSignOut, signOutError }) {
       setMobileSearchOpen(false)
     }
     function closeOnEscape(event) {
-      if (event.key === 'Escape') setMobileSearchOpen(false)
+      if (event.key === 'Escape' && mobileSearchOpen) {
+        setMobileSearchOpen(false)
+        mobileSearchButtonRef.current?.focus()
+      }
     }
+    let previousLocation = `${window.location.pathname}${window.location.search}`
+    const locationTimer = window.setInterval(() => {
+      const nextLocation = `${window.location.pathname}${window.location.search}`
+      if (nextLocation !== previousLocation) {
+        previousLocation = nextLocation
+        setMobileSearchOpen(false)
+      }
+    }, 150)
     window.addEventListener('popstate', closeOnRouteChange)
     window.addEventListener('keydown', closeOnEscape)
     return () => {
+      window.clearInterval(locationTimer)
       window.removeEventListener('popstate', closeOnRouteChange)
       window.removeEventListener('keydown', closeOnEscape)
     }
-  }, [])
+  }, [mobileSearchOpen])
+
+  useEffect(() => {
+    if (mobileSearchOpen) mobileSearchRef.current?.focus()
+  }, [mobileSearchOpen])
 
   function handleMenuKeyDown(event) {
     const items = [...menuRef.current.querySelectorAll('[role="menuitem"]')]
@@ -68,6 +86,7 @@ function SiteHeader({ user, onSignOut, signOutError }) {
       <button
         className="mobile-header-search"
         type="button"
+        ref={mobileSearchButtonRef}
         aria-label={mobileSearchOpen ? 'Close search' : 'Open search'}
         aria-expanded={mobileSearchOpen}
         onClick={() => setMobileSearchOpen((open) => !open)}
@@ -75,7 +94,7 @@ function SiteHeader({ user, onSignOut, signOutError }) {
       <a className="mobile-header-account" href={user ? '/account' : '/login'}>{user ? firstName : 'Sign in'}</a>
       <form className={`site-search${mobileSearchOpen ? ' mobile-search-open' : ''}`} action="/search" role="search">
         <label className="sr-only" htmlFor="site-search">Search the marketplace</label>
-        <input id="site-search" name="q" type="search" placeholder="Search clothing, brands…" />
+        <input ref={mobileSearchRef} id="site-search" name="q" type="search" placeholder="Search clothing, brands…" />
         <button type="submit" aria-label="Search">Search</button>
       </form>
       <nav className="main-nav" aria-label="Main navigation">
@@ -129,7 +148,11 @@ export function SiteLayout({ children, user, onSignOut, signOutError }) {
       <SiteFooter user={user} />
       <nav className="bottom-tab-bar" aria-label="Mobile navigation">
         {nav.bottomBarItems.map((item) => (
-          <a key={item.href} href={item.href}>{item.label}</a>
+          <a
+            key={item.href}
+            href={item.href}
+            aria-current={item.href === '/' ? (window.location.pathname === '/' ? 'page' : undefined) : (window.location.pathname === item.href ? 'page' : undefined)}
+          >{item.label}</a>
         ))}
       </nav>
     </div>

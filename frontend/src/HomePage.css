@@ -290,6 +290,32 @@
   .home-sell { padding: 24px 16px; }
   .section-heading { align-items: center; }
   .section-heading h2 { font-size: 32px; }
+  .home-categories .category-list {
+    display: flex;
+    width: calc(100% + 32px);
+    margin-left: -16px;
+    padding-inline: 16px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+  }
+  .home-categories .category-list li {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+  }
+  .home-categories .category-card {
+    min-height: 44px;
+    height: 44px;
+    padding: 8px 14px;
+    border-radius: var(--radius-chip);
+    font-family: var(--font-body);
+    font-size: 14px;
+  }
+  .home-page a,
+  .home-page button {
+    min-height: 44px;
+  }
+  .home-hero-copy > a { min-height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

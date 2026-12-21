@@ -4,6 +4,8 @@ import { AUTO_DISMISS_MS, createToast, initialToastState, toastReducer } from '.
 import { ToastContext } from './toastContext.js'
 import './Toast.css'
 
+// Compatibility re-export; prefer imports from toastContext.js.
+// oxlint-disable-next-line react(only-export-components)
 export { useToast } from './toastContext.js'
 
 function actionForHumanizedError(action) {
