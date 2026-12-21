@@ -265,7 +265,14 @@ function AuthScreen() {
         const inlineValidation = code === 'invalid_credentials' || code === 'validation_failed' ||
           cause?.status === 400 || cause?.status === 422
         if (inlineValidation) {
-          setError(result.message || result.title)
+          if (code === 'invalid_credentials') {
+            setError({
+              title: 'Email or password is incorrect',
+              message: 'Check both fields and try again.',
+            })
+          } else {
+            setError(result.message || result.title)
+          }
         } else {
           setError('')
           toast.fromError(cause, 'login')
@@ -356,7 +363,11 @@ function AuthScreen() {
           {resendSeconds > 0 && <p role="status">You can request another code in {resendSeconds} seconds.</p>}
         </>}
         {notice && <p role="status" className="auth-notice">{notice}</p>}
-        {error && <p role="alert" className="auth-error">{error}</p>}
+        {error && (
+          typeof error === 'string'
+            ? <p role="alert" className="auth-error">{error}</p>
+            : <p role="alert" className="auth-error"><strong>{error.title}</strong><br />{error.message}</p>
+        )}
         {path === '/login' && !challenge && <p><a href="/forgot-password" onClick={(event) => { event.preventDefault(); navigate('/forgot-password') }}>Forgot password?</a></p>}
         {path === '/login' && <p><a href="/verify-email" onClick={(event) => { event.preventDefault(); navigate('/verify-email') }}>Verify email</a></p>}
         {path === '/login' && <p>New to Poshaak? <a href="/register" onClick={(event) => { event.preventDefault(); navigate('/register') }}>Create an account</a></p>}

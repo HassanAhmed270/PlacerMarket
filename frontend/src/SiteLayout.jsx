@@ -3,6 +3,7 @@ import { navigationFor } from './lib/navigation.js'
 
 function SiteHeader({ user, onSignOut, signOutError }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const menuRef = useRef(null)
   const nav = navigationFor({ authenticated: Boolean(user), role: user?.role, permissions: user?.permissions })
   const firstName = user?.fullName?.trim().split(/\s+/)[0] || 'Account'
@@ -27,6 +28,21 @@ function SiteHeader({ user, onSignOut, signOutError }) {
     }
   }, [menuOpen])
 
+  useEffect(() => {
+    function closeOnRouteChange() {
+      setMobileSearchOpen(false)
+    }
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') setMobileSearchOpen(false)
+    }
+    window.addEventListener('popstate', closeOnRouteChange)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      window.removeEventListener('popstate', closeOnRouteChange)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [])
+
   function handleMenuKeyDown(event) {
     const items = [...menuRef.current.querySelectorAll('[role="menuitem"]')]
     const index = items.indexOf(document.activeElement)
@@ -49,7 +65,15 @@ function SiteHeader({ user, onSignOut, signOutError }) {
         <span className="wordmark-mark" aria-hidden="true">P</span>
         <span>Poshaak</span>
       </a>
-      <form className="site-search" action="/search" role="search">
+      <button
+        className="mobile-header-search"
+        type="button"
+        aria-label={mobileSearchOpen ? 'Close search' : 'Open search'}
+        aria-expanded={mobileSearchOpen}
+        onClick={() => setMobileSearchOpen((open) => !open)}
+      >Search</button>
+      <a className="mobile-header-account" href={user ? '/account' : '/login'}>{user ? firstName : 'Sign in'}</a>
+      <form className={`site-search${mobileSearchOpen ? ' mobile-search-open' : ''}`} action="/search" role="search">
         <label className="sr-only" htmlFor="site-search">Search the marketplace</label>
         <input id="site-search" name="q" type="search" placeholder="Search clothing, brands…" />
         <button type="submit" aria-label="Search">Search</button>
@@ -97,11 +121,17 @@ function SiteFooter({ user }) {
 }
 
 export function SiteLayout({ children, user, onSignOut, signOutError }) {
+  const nav = navigationFor({ authenticated: Boolean(user), role: user?.role, permissions: user?.permissions })
   return (
     <div className="site-shell">
       <SiteHeader user={user} onSignOut={onSignOut} signOutError={signOutError} />
       {children}
       <SiteFooter user={user} />
+      <nav className="bottom-tab-bar" aria-label="Mobile navigation">
+        {nav.bottomBarItems.map((item) => (
+          <a key={item.href} href={item.href}>{item.label}</a>
+        ))}
+      </nav>
     </div>
   )
 }

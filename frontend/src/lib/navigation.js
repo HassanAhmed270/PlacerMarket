@@ -103,6 +103,11 @@ export function navigationFor({ authenticated = false, role = null, permissions 
       footerLinks: [...PUBLIC, { label: 'How it works', href: '/how-it-works' }, { label: 'Help', href: '/help' }, { label: 'Sign in', href: '/login' }],
       profileMenu: [],
       areaLinks: [],
+      bottomBarItems: [
+        { label: 'Home', href: '/' },
+        { label: 'Search', href: '/search' },
+        { label: 'Account', href: '/login' },
+      ],
     }
   }
 
@@ -132,6 +137,11 @@ export function navigationFor({ authenticated = false, role = null, permissions 
       profileMenu: [{ label: 'Sign out', action: 'signout' }],
       areaLinks: [],
       adminGroups: [],
+      bottomBarItems: [
+        { label: 'Home', href: '/' },
+        { label: 'Search', href: '/search' },
+        { label: 'Account', href: '/account' },
+      ],
     }
   }
   profileMenu.push({ label: 'Sign out', action: 'signout' })
@@ -142,6 +152,12 @@ export function navigationFor({ authenticated = false, role = null, permissions 
     profileMenu,
     areaLinks: role === 'seller' || role === 'admin' ? SELLER_AREA : [],
     adminGroups: groupsFor(role, permissionSet),
+    bottomBarItems: [
+      { label: 'Home', href: '/' },
+      { label: 'Search', href: '/search' },
+      ...(['buyer', 'seller', 'admin'].includes(role) ? [{ label: 'Saved', href: '/favorites' }] : []),
+      { label: 'Account', href: '/account' },
+    ],
   }
 }
 

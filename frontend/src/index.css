@@ -41,6 +41,17 @@
 }
 
 :root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --radius-card: 14px;
+  --radius-chip: 999px;
+  --shadow-card: 0 1px 2px rgb(23 61 53 / 8%), 0 6px 18px rgb(23 61 53 / 6%);
+  --color-sand: #ece4d0;
+  --color-gold-soft: #e6c98c;
   --color-forest: #173d35;
   --color-forest-soft: #214f44;
   --color-forest-mid: #2b6253;
@@ -99,6 +110,22 @@ body {
   min-height: 100vh;
   margin: 0;
   font-family: var(--font-body);
+}
+
+@media (max-width: 767px) {
+  body {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--gold-500);
+  outline-offset: 2px;
 }
 
 button,
