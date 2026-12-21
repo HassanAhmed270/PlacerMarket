@@ -45,3 +45,22 @@ test('FR-05a: direct routes deny guests, buyers, and moderators from unsupported
   assert.equal(canAccess('/seller/listings', { role: 'buyer' }), true)
   assert.equal(canAccess('/seller', { role: 'buyer' }), false)
 })
+
+test('FR-05a: bottom navigation contains only role-allowed links', () => {
+  const roles = [
+    [null, false],
+    ['buyer', true],
+    ['seller', true],
+    ['admin', true],
+  ]
+  for (const [role, authenticated] of roles) {
+    const nav = navigationFor({ authenticated, role })
+    assert.deepEqual(nav.bottomBarItems.map((item) => item.label).slice(0, 2), ['Home', 'Search'])
+    for (const item of nav.bottomBarItems) {
+      if (item.href === '/favorites') assert.equal(canAccess('/favorites', role ? { role } : null), true)
+      if (item.href === '/account') assert.equal(canAccess('/account', { role }), true)
+    }
+  }
+  assert.equal(navigationFor().bottomBarItems.some((item) => item.href === '/favorites'), false)
+  assert.equal(navigationFor({ authenticated: true, role: 'moderator' }).bottomBarItems.some((item) => item.href === '/favorites'), false)
+})

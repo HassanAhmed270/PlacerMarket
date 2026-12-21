@@ -545,6 +545,12 @@ a:focus-visible {
   font-size: 11px;
 }
 
+.mobile-header-search,
+.mobile-header-account,
+.bottom-tab-bar {
+  display: none;
+}
+
 .footer-nav {
   display: flex;
   flex-wrap: wrap;
@@ -849,6 +855,71 @@ a:focus-visible {
 
 @media (min-width: 1100px) {
   .listing-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
+}
+
+@media (max-width: 767px) {
+  .site-shell { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+  .site-header {
+    position: relative;
+    width: calc(100% - 32px);
+    min-height: 68px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
+  }
+  .site-header .wordmark { font-size: 20px; }
+  .site-header .wordmark-mark { width: 30px; height: 30px; }
+  .site-header .main-nav { display: none; }
+  .site-header .site-search {
+    position: absolute;
+    z-index: 30;
+    left: 0;
+    right: 0;
+    top: 68px;
+    display: none;
+  }
+  .site-header .site-search.mobile-search-open { display: flex; width: 100%; min-height: 44px; }
+  .mobile-header-search,
+  .mobile-header-account {
+    display: inline-flex;
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: transparent;
+    color: var(--green-950);
+    font: 700 12px var(--font-body);
+    text-decoration: none;
+  }
+  .mobile-header-search { font-size: 0; }
+  .mobile-header-search::before {
+    content: 'Search';
+    font-size: 12px;
+  }
+  .bottom-tab-bar {
+    position: fixed;
+    z-index: 900;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    min-height: calc(64px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    border-top: 1px solid var(--cream-200);
+    background: var(--color-cream-card);
+  }
+  .bottom-tab-bar a {
+    display: flex;
+    min-height: 64px;
+    align-items: center;
+    justify-content: center;
+    color: var(--green-950);
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .bottom-tab-bar a:focus-visible { outline-offset: -4px; }
 }
 
 @media (max-width: 760px) {
