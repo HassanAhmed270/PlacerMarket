@@ -577,6 +577,16 @@ a:focus-visible {
 .listing-card-price { order: 0; color: var(--green-900); font-size: 15px; font-weight: 800; }
 .listing-card-title { display: -webkit-box; order: 1; min-height: 40px; overflow: hidden; font-family: var(--font-display); font-size: 16px; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .listing-card-location { order: 2; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+
+.browse-page.category-section {
+  width: min(1180px, calc(100% - 64px));
+  margin-inline: auto;
+}
+
+.browse-page.category-section h1 {
+  color: var(--green-950);
+  font: 400 clamp(38px, 5vw, 52px)/1.1 var(--font-display);
+}
 .search-form { display: grid; gap: 22px; padding: 22px; border: 1px solid var(--cream-200); background: var(--color-cream-card); }
 .search-query-wrap { position: relative; display: grid; gap: 8px; }
 .search-query-wrap label,
@@ -778,6 +788,7 @@ a:focus-visible {
 }
 
 @media (max-width: 767px) {
+  .browse-page.category-section { width: calc(100% - 32px); }
   .site-shell { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
   .site-header {
     position: relative;
