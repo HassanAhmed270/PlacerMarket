@@ -61,7 +61,7 @@ function PublicListingDetail({ id }) {
       stopChatPolling()
       stopInboxPolling()
     }
-  }, [conversationId])
+  }, [conversationId, toast])
 
   useEffect(() => {
     let active = true
@@ -125,7 +125,7 @@ function PublicListingDetail({ id }) {
         robotsMeta.remove()
       }
     }
-  }, [id])
+  }, [id, toast])
 
   function navigate(path) {
     window.history.pushState({}, '', path)
@@ -262,8 +262,6 @@ function PublicListingDetail({ id }) {
     return <main className="unavailable-page" data-status="200"><p className="eyebrow">Temporarily unavailable</p><h1>This listing is taking a pause</h1><p>The seller has temporarily paused this item. Please check back later.</p><a href="/search">Browse other listings</a></main>
   }
   const images = listing.images || []
-  const image = images[selectedImage]
-  const canBuy = viewState === 'available' && !listing.reserved
   const canMessage = viewState === 'available'
   const state = buyState(viewState, Boolean(listing.reserved), canMessage)
   const status = statusPill(viewState, Boolean(listing.reserved))
