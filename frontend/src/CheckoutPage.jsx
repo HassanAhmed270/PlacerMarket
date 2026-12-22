@@ -2,6 +2,11 @@ import { useEffect, useState } from 'react'
 import { api } from './lib/api.js'
 import { getBuyDestination } from './lib/browse.js'
 import { getCheckoutError, validateCheckoutAddress } from './lib/checkout.js'
+import { humanizeError } from './lib/humanizeError.js'
+import { useToast } from './components/toastContext.js'
+import { formatListingPrice } from './lib/listingCard.js'
+import { primaryImageUrl } from './lib/listingDetail.js'
+import './Checkout.css'
 
 function navigate(path) {
   window.history.pushState({}, '', path)
@@ -9,6 +14,7 @@ function navigate(path) {
 }
 
 function CheckoutPage({ listingId }) {
+  const toast = useToast()
   const [values, setValues] = useState({
     recipientName: '',
     phone: '',
@@ -23,6 +29,8 @@ function CheckoutPage({ listingId }) {
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const [retryable, setRetryable] = useState(false)
+  const [summaryListing, setSummaryListing] = useState(null)
+  const [summaryPhotoFailed, setSummaryPhotoFailed] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -34,6 +42,12 @@ function CheckoutPage({ listingId }) {
         }
         const result = await api.getDeliveryCities()
         if (active) setCities(result)
+        api.getPublicListing(listingId).then((listing) => {
+          if (active) {
+            setSummaryPhotoFailed(false)
+            setSummaryListing(listing)
+          }
+        }).catch(() => {})
       } catch (cause) {
         if (!active) return
         if (cause.status === 401 || cause.status === 403) {
@@ -42,14 +56,18 @@ function CheckoutPage({ listingId }) {
           window.location.replace(destination.url)
           return
         }
-        setError(getCheckoutError(cause).message)
+        const mapped = getCheckoutError(cause)
+        const result = humanizeError(cause, 'checkout')
+        setError(result.message || result.title)
+        setRetryable(['retry', 'network'].includes(mapped.type))
+        toast.fromError(cause, 'checkout')
       } finally {
         if (active) setLoading(false)
       }
     }
     prepareCheckout()
     return () => { active = false }
-  }, [listingId])
+  }, [listingId, toast])
 
   function updateField(event) {
     const { name, value } = event.currentTarget
@@ -65,7 +83,11 @@ function CheckoutPage({ listingId }) {
     try {
       setCities(await api.getDeliveryCities())
     } catch (cause) {
-      setError(getCheckoutError(cause).message)
+      const mapped = getCheckoutError(cause)
+      const result = humanizeError(cause, 'checkout')
+      setError(result.message || result.title)
+      setRetryable(['retry', 'network'].includes(mapped.type))
+      toast.fromError(cause, 'checkout')
     } finally {
       setLoading(false)
     }
@@ -111,13 +133,17 @@ function CheckoutPage({ listingId }) {
           }
         } catch (lookupError) {
           const lookupErrorState = getCheckoutError(lookupError)
-          setError(lookupErrorState.message)
+          const result = humanizeError(lookupError, 'checkout')
+          setError(result.message || result.title)
           setRetryable(['retry', 'network'].includes(lookupErrorState.type))
+          toast.fromError(lookupError, 'checkout')
           return
         }
       }
-      setError(mapped.message)
+      const result = humanizeError(cause, 'checkout')
+      setError(result.message || result.title)
       setRetryable(['retry', 'network'].includes(mapped.type))
+      toast.fromError(cause, 'checkout')
     } finally {
       setBusy(false)
     }
@@ -130,12 +156,28 @@ function CheckoutPage({ listingId }) {
       <section className="checkout-panel" aria-labelledby="checkout-title">
         <p className="eyebrow">Secure checkout</p>
         <h1 id="checkout-title">Delivery address</h1>
+        <ol className="checkout-steps" aria-label="Checkout steps">
+          <li aria-current="step"><span>1</span> Address</li>
+          <li><span>2</span> Review amount</li>
+          <li><span>3</span> Pay</li>
+        </ol>
+        {summaryListing && (
+          <aside className="checkout-summary" aria-label="Order summary">
+            {primaryImageUrl(summaryListing) && !summaryPhotoFailed
+              ? <img src={primaryImageUrl(summaryListing)} alt={summaryListing.title} width="64" height="80" onError={() => setSummaryPhotoFailed(true)} />
+              : <div className="checkout-summary-placeholder" aria-label="No photo yet">No photo yet</div>}
+            <div><strong>{summaryListing.title}</strong><span>Item price {formatListingPrice(summaryListing.asking_price)}</span></div>
+          </aside>
+        )}
+        <p className="checkout-confirmation-note">Delivery fee and the total are confirmed on the next step.</p>
         <p className="checkout-intro">Enter the address for this order. The server confirms availability and calculates the amount after you continue.</p>
-        {error && <p className="checkout-error" role="alert">{error}</p>}
+        {error && <p className="checkout-error" role="alert">{error}{retryable && <button type="button" onClick={() => window.location.reload()}>Try again</button>}</p>}
         {!cities.length && !error && <p className="checkout-error" role="alert">No supported delivery cities are available right now.</p>}
-        {!cities.length && error && <button className="button button-secondary" type="button" onClick={retryLoadingCities} disabled={loading}>Retry loading cities</button>}
+        {!cities.length && error && <button className="checkout-retry" type="button" onClick={retryLoadingCities} disabled={loading}>Retry loading cities</button>}
         <form onSubmit={submit} noValidate>
-          <label htmlFor="checkout-recipient">Recipient name</label>
+          <fieldset className="checkout-field-group">
+            <legend>Who is receiving</legend>
+            <label htmlFor="checkout-recipient">Recipient name</label>
           <input
             id="checkout-recipient"
             name="recipientName"
@@ -161,12 +203,16 @@ function CheckoutPage({ listingId }) {
             required
             value={values.phone}
             aria-invalid={Boolean(errors.phone)}
-            aria-describedby={errors.phone ? 'checkout-phone-error' : undefined}
+            aria-describedby={errors.phone ? 'checkout-phone-hint checkout-phone-error' : 'checkout-phone-hint'}
             onChange={updateField}
           />
+          <span id="checkout-phone-hint" className="checkout-phone-hint">Use +92 3xx xxxxxxx</span>
           {errors.phone && <span id="checkout-phone-error" className="field-error">{errors.phone}</span>}
+          </fieldset>
 
-          <label htmlFor="checkout-city">Delivery city</label>
+          <fieldset className="checkout-field-group">
+            <legend>Where</legend>
+            <label htmlFor="checkout-city">Delivery city</label>
           <select
             id="checkout-city"
             name="cityId"
@@ -220,6 +266,7 @@ function CheckoutPage({ listingId }) {
             onChange={updateField}
           />
           {errors.postalCode && <span id="checkout-postal-code-error" className="field-error">{errors.postalCode}</span>}
+          </fieldset>
 
           <button className="button button-primary" type="submit" disabled={busy || !cities.length}>
             {busy ? 'Reserving…' : retryable ? 'Retry reservation' : 'Reserve and review amount'}

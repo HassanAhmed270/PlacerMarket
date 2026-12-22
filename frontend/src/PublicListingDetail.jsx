@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ListingGrid } from './BrowseComponents.jsx'
 import { api } from './lib/api.js'
 import { getBuyDestination, getListingViewState } from './lib/browse.js'
@@ -7,6 +7,9 @@ import { getMessageErrorMessage } from './lib/seoValidation.js'
 import { formatPakistanDate } from './lib/pakistanTime.js'
 import { humanizeError } from './lib/humanizeError.js'
 import { useToast } from './components/toastContext.js'
+import { formatListingPrice } from './lib/listingCard.js'
+import { buyState, factsList, statusPill, slideIndexFromScroll, clampIndex } from './lib/listingDetail.js'
+import './ListingDetail.css'
 
 const ListingReviews = lazy(() => import('./ListingReviews.jsx'))
 
@@ -16,8 +19,9 @@ function PublicListingDetail({ id }) {
   const [error, setError] = useState('')
   const [statusCode, setStatusCode] = useState(0)
   const [selectedImage, setSelectedImage] = useState(0)
-  const [actionMessage, setActionMessage] = useState('')
   const [actionError, setActionError] = useState('')
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false)
+  const galleryRef = useRef(null)
   const [isFavorite, setIsFavorite] = useState(false)
   const [conversationId, setConversationId] = useState('')
   const [messages, setMessages] = useState([])
@@ -34,12 +38,22 @@ function PublicListingDetail({ id }) {
         await api.markConversationRead(conversationId)
         if (active) setMessages(result.messages || [])
       } catch (cause) {
-        if (active) setMessageError(cause.payload?.error || cause.message)
+        if (active) {
+          const result = humanizeError(cause, 'message')
+          setMessageError(result.message || result.title)
+          toast.fromError(cause, 'message')
+        }
       }
     }
     const stopChatPolling = schedulePolling(refreshMessages, POLL_INTERVALS.openChat)
     const stopInboxPolling = schedulePolling(
-      () => api.getConversationInbox().catch((cause) => { if (active) setMessageError(cause.payload?.error || cause.message) }),
+      () => api.getConversationInbox().catch((cause) => {
+        if (active) {
+          const result = humanizeError(cause, 'message')
+          setMessageError(result.message || result.title)
+          toast.fromError(cause, 'message')
+        }
+      }),
       POLL_INTERVALS.unread,
     )
     return () => {
@@ -47,7 +61,7 @@ function PublicListingDetail({ id }) {
       stopChatPolling()
       stopInboxPolling()
     }
-  }, [conversationId])
+  }, [conversationId, toast])
 
   useEffect(() => {
     let active = true
@@ -86,7 +100,7 @@ function PublicListingDetail({ id }) {
       if (active) {
         setStatusCode(cause.status || 0)
         if (cause.status === 410) robotsMeta.content = 'noindex,follow'
-        setError(cause.message)
+        setError("We couldn't find this listing")
       }
     })
     return () => {
@@ -111,7 +125,7 @@ function PublicListingDetail({ id }) {
         robotsMeta.remove()
       }
     }
-  }, [id])
+  }, [id, toast])
 
   function navigate(path) {
     window.history.pushState({}, '', path)
@@ -140,7 +154,6 @@ function PublicListingDetail({ id }) {
 
   async function handleBuy() {
     setActionError('')
-    setActionMessage('')
     try {
       if (api.isAuthenticated()) {
         navigate(`/checkout/${encodeURIComponent(listing.id)}`)
@@ -154,25 +167,22 @@ function PublicListingDetail({ id }) {
         const destination = getBuyDestination({ authenticated: false, listingPath: listingPath() })
         window.location.assign(destination.url)
       } else {
-        setActionError(cause.message)
+        toast.fromError(cause, 'buy')
       }
     }
   }
 
   async function toggleFavorite() {
     setActionError('')
-    setActionMessage('')
     try {
       if (!await ensureAuthentication()) return
       if (isFavorite) {
         await api.removeFavorite(listing.id)
         setIsFavorite(false)
-        setActionMessage('Removed from your favorites.')
         toast.success('Removed from favorites', '', { action: { label: 'View saved', href: '/favorites' } })
       } else {
         await api.addFavorite(listing.id)
         setIsFavorite(true)
-        setActionMessage('Added to your favorites.')
         toast.success('Added to favorites', '', { action: { label: 'View saved', href: '/favorites' } })
       }
     } catch (cause) {
@@ -189,20 +199,19 @@ function PublicListingDetail({ id }) {
 
   async function shareListing() {
     setActionError('')
-    setActionMessage('')
     try {
       const { url } = await api.getShareUrl(listing.id)
       if (navigator.share) {
         await navigator.share({ title: listing.title, url })
-        setActionMessage('Listing shared.')
+        toast.success('Listing shared.')
       } else if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(url)
-        setActionMessage('Listing link copied.')
+        toast.success('Listing link copied.')
       } else {
-        setActionMessage(`Share this listing: ${url}`)
+        toast.info('Share this listing', url)
       }
     } catch (cause) {
-      if (cause.name !== 'AbortError') setActionError(cause.message)
+      if (cause.name !== 'AbortError') toast.fromError(cause, 'share')
     }
   }
 
@@ -222,7 +231,8 @@ function PublicListingDetail({ id }) {
       setMessages(result.messages || [])
       setMessageState('ready')
     } catch (cause) {
-      setMessageError(cause.message)
+      setMessageError(humanizeError(cause, 'message').message || humanizeError(cause, 'message').title)
+      toast.fromError(cause, 'message')
       setMessageState('error')
     }
   }
@@ -243,7 +253,7 @@ function PublicListingDetail({ id }) {
   if (error) {
     const state = getListingViewState(statusCode, null)
     if (state === 'gone') return <main className="unavailable-page" data-status="410"><p className="eyebrow">410 · Gone</p><h1>Listing no longer available</h1><p>This item was removed and is no longer available to browse.</p><a href="/search">Browse other listings</a></main>
-    return <main className="unavailable-page" data-status={statusCode}><p className="eyebrow">Listing unavailable</p><h1>We couldn't find this listing</h1><p role="alert">{error}</p><a href="/search">Browse listings</a></main>
+    return <main className="unavailable-page" data-status={statusCode}><p className="eyebrow">Listing unavailable</p><h1>We couldn't find this listing</h1><p>It may have been removed or the link may be wrong.</p><a href="/search">Browse listings</a></main>
   }
   if (!listing) return <main className="account-shell"><p role="status">Loading listing…</p></main>
 
@@ -252,46 +262,72 @@ function PublicListingDetail({ id }) {
     return <main className="unavailable-page" data-status="200"><p className="eyebrow">Temporarily unavailable</p><h1>This listing is taking a pause</h1><p>The seller has temporarily paused this item. Please check back later.</p><a href="/search">Browse other listings</a></main>
   }
   const images = listing.images || []
-  const image = images[selectedImage]
-  const canBuy = viewState === 'available' && !listing.reserved
   const canMessage = viewState === 'available'
+  const state = buyState(viewState, Boolean(listing.reserved), canMessage)
+  const status = statusPill(viewState, Boolean(listing.reserved))
+  const facts = factsList(listing)
+
+  function handleGalleryScroll(event) {
+    const element = event.currentTarget
+    setSelectedImage(slideIndexFromScroll(element.scrollLeft, element.clientWidth, images.length))
+  }
+
+  function chooseImage(index) {
+    const nextIndex = clampIndex(index, images.length)
+    setSelectedImage(nextIndex)
+    if (galleryRef.current) galleryRef.current.scrollTo({ left: nextIndex * galleryRef.current.clientWidth, behavior: 'smooth' })
+  }
 
   return (
     <main className="listing-detail-page">
-      {viewState === 'sold' && <div className="sold-banner" role="status"><strong>Sold</strong><span>This piece has found a new home.</span></div>}
-      {listing.reserved && <div className="reserved-banner" role="status">Reserved while a buyer completes checkout.</div>}
-      <nav className="breadcrumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="/categories">Browse</a><span aria-hidden="true">/</span><span aria-current="page">{listing.title}</span></nav>
+      <nav className="listing-breadcrumbs listing-breadcrumbs-desktop" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="/categories">Browse</a><span aria-hidden="true">/</span><span aria-current="page">{listing.title}</span></nav>
+      <a className="listing-back-mobile" href="/search">← Back to results</a>
       <div className="listing-detail-grid">
-        <section className="listing-gallery" aria-label="Listing images">
-          {image ? <img className="listing-hero-image" src={image.image_url} alt={`${listing.title}, view ${selectedImage + 1}`} /> : <div className="listing-image-placeholder" role="img" aria-label="No listing image available">Poshaak</div>}
+        <section className="listing-gallery-wrap" aria-label="Listing images">
+          <div className="listing-gallery" ref={galleryRef} onScroll={handleGalleryScroll}>
+            {images.length > 0
+              ? images.map((item, index) => (
+                <div className="listing-gallery-slide" key={item.id || index}>
+                  <img src={item.image_url} alt={`${listing.title}, view ${index + 1}`} width="400" height="500" loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />
+                </div>
+              ))
+              : <div className="listing-image-placeholder" role="img" aria-label="No listing image available">No photo yet</div>}
+            {images.length > 0 && <span className="listing-gallery-counter">{selectedImage + 1} / {images.length}</span>}
+          </div>
           {images.length > 1 && <div className="listing-thumbnails" aria-label="Choose image">
-            {images.map((item, index) => <button type="button" key={item.id} className={selectedImage === index ? 'selected' : ''} aria-label={`Show image ${index + 1}`} aria-pressed={selectedImage === index} onClick={() => setSelectedImage(index)}>
+            {images.map((item, index) => <button type="button" key={item.id} className={selectedImage === index ? 'selected' : ''} aria-label={`Show image ${index + 1}`} aria-pressed={selectedImage === index} onClick={() => chooseImage(index)}>
               <img src={item.image_url} alt="" />
             </button>)}
           </div>}
         </section>
         <article className="listing-detail-copy">
-          <p className="eyebrow">Poshaak marketplace</p>
           <h1>{listing.title}</h1>
-          <p className="listing-price">PKR {listing.asking_price}</p>
-          <p className="listing-status">{listing.reserved ? 'Reserved' : viewState === 'sold' ? 'Sold' : 'Published'}</p>
-          <p className="listing-description">{listing.description}</p>
-          <dl className="listing-facts">
-            {listing.condition && <><dt>Condition</dt><dd>{listing.condition.replaceAll('_', ' ')}</dd></>}
-            {listing.size && <><dt>Size</dt><dd>{listing.size}</dd></>}
-            {listing.color && <><dt>Color</dt><dd>{listing.color}</dd></>}
-            {listing.brand && <><dt>Brand</dt><dd>{listing.brand}</dd></>}
-            {listing.fabric_material && <><dt>Fabric</dt><dd>{listing.fabric_material}</dd></>}
-          </dl>
-          <div className="listing-actions">
-            {canBuy && <button className="button button-buy" type="button" onClick={handleBuy}>Buy</button>}
-            {!canBuy && viewState === 'sold' && <span className="sold-action">This listing is sold</span>}
-            {!canBuy && listing.reserved && <span className="sold-action">This listing is reserved</span>}
-            <button className="button button-secondary" type="button" onClick={toggleFavorite}>{isFavorite ? '♥ Saved' : '♡ Favorite'}</button>
-            <button className="button button-secondary" type="button" onClick={shareListing}>Share</button>
-            {canMessage && <button className="button button-secondary" type="button" onClick={openMessages}>Message seller</button>}
+          <p className="listing-price">{formatListingPrice(listing.asking_price)}</p>
+          <span className={`listing-status listing-status-${status.tone}`}>{status.label}</span>
+          <button className="listing-share-inline" type="button" onClick={shareListing}>Share</button>
+          {listing.description && (
+            <div className="listing-description-block">
+              <p className={descriptionExpanded ? 'listing-description expanded' : 'listing-description'}>{listing.description}</p>
+              <button type="button" aria-expanded={descriptionExpanded} onClick={() => setDescriptionExpanded((value) => !value)}>
+                {descriptionExpanded ? 'Show less' : 'Read more'}
+              </button>
+            </div>
+          )}
+          {facts.length > 0 && <div className="listing-facts" aria-label="Listing facts">
+            {facts.map((fact) => <div key={fact.label}><span>{fact.label}</span><strong>{fact.value}</strong></div>)}
+          </div>}
+          <div className="listing-trust-box">
+            <p>Every seller is approved</p>
+            <p>Payment is held until you receive your order</p>
+            <p>Problem? You can open a dispute</p>
           </div>
-          {actionMessage && <p className="action-message" role="status">{actionMessage}</p>}
+          <div className="listing-actions">
+            {state.primary === 'buy' && <button className="button button-buy" type="button" onClick={handleBuy}>Buy</button>}
+            {state.primary === 'sold' && <span className="listing-disabled-action">Sold</span>}
+            {state.primary === 'reserved' && <span className="listing-disabled-action">Reserved</span>}
+            <button className="button button-secondary" type="button" onClick={toggleFavorite}>{isFavorite ? 'Saved' : 'Save'}</button>
+            {state.canMessage && <button className="button button-secondary" type="button" onClick={openMessages}>Message seller</button>}
+          </div>
           {actionError && <p className="workspace-error" role="alert">{actionError}</p>}
           {conversationId && <section className="message-panel" aria-label="Message seller">
             <h2>Message the seller</h2>
@@ -302,13 +338,21 @@ function PublicListingDetail({ id }) {
               {messageError && <p className="workspace-error" role="alert">{messageError}</p>}
               <form onSubmit={sendMessage}>
                 <label htmlFor="seller-message">Your message</label>
-                <textarea id="seller-message" value={messageText} onChange={(event) => setMessageText(event.target.value)} maxLength="1000" required />
-                <button className="button button-secondary" type="submit">Send message</button>
+                <textarea id="seller-message" rows="3" value={messageText} onChange={(event) => setMessageText(event.target.value)} maxLength="1000" required />
+                <button className="button button-secondary" type="submit">Send</button>
               </form>
             </>}
           </section>}
         </article>
       </div>
+      <aside className="listing-mobile-action-bar" aria-label="Listing actions">
+        <div className="listing-mobile-price"><span>Price</span><strong>{formatListingPrice(listing.asking_price)}</strong></div>
+        {state.primary === 'buy' && <button type="button" className="listing-mobile-buy" onClick={handleBuy}>Buy</button>}
+        {state.primary === 'sold' && <span className="listing-mobile-status">Sold</span>}
+        {state.primary === 'reserved' && <span className="listing-mobile-status">Reserved</span>}
+        <button type="button" onClick={toggleFavorite}>{isFavorite ? 'Saved' : 'Save'}</button>
+        {state.canMessage && <button type="button" onClick={openMessages}>Message</button>}
+      </aside>
       {listing.seller && <aside className="seller-card">
         <p className="eyebrow">Seller</p><h2>Meet the seller</h2>
         {listing.seller.averageRating != null && <p>{Number(listing.seller.averageRating).toFixed(1)} rating · {listing.seller.ratingCount} reviews</p>}

@@ -71,7 +71,7 @@ function SearchPage() {
       setCities(cityList)
       setAttributes({ colors, brands, fabrics })
       setVocabulary(words)
-    }).catch((cause) => {
+    }).catch(() => {
       if (active) {
         setCatalogError("Filters aren't available right now. Try again.")
         toast.fromError(cause, 'browse')
@@ -85,7 +85,7 @@ function SearchPage() {
     if (!filters.mainCategoryId) return () => { active = false }
     api.getSubCategories(filters.mainCategoryId).then((items) => {
       if (active) setSubCategories(items)
-    }).catch((cause) => {
+    }).catch(() => {
       if (active) {
         setCatalogError("Filters aren't available right now. Try again.")
         toast.fromError(cause, 'browse')
@@ -102,7 +102,7 @@ function SearchPage() {
         if (!active) return
         setSizeOptions(items)
         setSizeOptionsState(items.length ? 'ready' : 'empty')
-      }).catch((cause) => {
+      }).catch(() => {
         if (!active) return
         setSizeOptionsState('error')
       })

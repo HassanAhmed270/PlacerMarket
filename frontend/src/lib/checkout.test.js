@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readFile } from 'node:fs/promises'
 import {
   formatReservationCountdown,
   getCheckoutError,
@@ -13,7 +14,7 @@ import {
 
 const VALID_ADDRESS = {
   recipientName: 'Buyer Name',
-  phone: '+15551234567',
+  phone: '+923001234567',
   cityId: '123e4567-e89b-42d3-a456-426614174000',
   addressLine1: '12 Demo Street',
   addressLine2: '',
@@ -96,6 +97,20 @@ test('payment polling stops on final server state or at 60 seconds', () => {
   assert.equal(shouldStopPaymentPolling({ status: 'payment_pending', payment: { status: 'pending' } }, startedAt, 59999), false)
   assert.equal(shouldStopPaymentPolling({ status: 'funded' }, startedAt, 2000), true)
   assert.equal(shouldStopPaymentPolling({ status: 'payment_pending', payment: { status: 'pending' } }, startedAt, 61000), true)
+})
+
+test('FR-25: checkout source keeps reservation flow and Pakistani phone copy', async () => {
+  const [checkout, helper] = await Promise.all([
+    readFile(new URL('../CheckoutPage.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('./checkout.js', import.meta.url), 'utf8'),
+  ])
+  assert.match(checkout, /api\.buyListing/)
+  assert.match(checkout, /mapped\.type === 'payments-disabled'/)
+  assert.match(checkout, /cause\.status === 409/)
+  assert.match(checkout, /api\.getMyOrders/)
+  assert.match(checkout, /\/orders\//)
+  assert.doesNotMatch(helper, /\+15551234567/)
+  assert.match(helper, /\+923001234567/)
 })
 
 test('checkout errors map server codes and statuses to actionable messages', () => {
