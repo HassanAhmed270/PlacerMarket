@@ -4,7 +4,7 @@ import { buildRegistrationPayload } from './lib/authForm.js'
 import { postSignInDestination } from './lib/sessionSync.js'
 import { isTurnstileEnabled, submitWithTurnstile, withChallengeToken } from './lib/turnstile.js'
 import { humanizeError } from './lib/humanizeError.js'
-import { useToast } from './components/Toast.jsx'
+import { useToast } from './components/toastContext.js'
 
 const AccountWorkspace = lazy(() => import('./AccountWorkspace.jsx'))
 

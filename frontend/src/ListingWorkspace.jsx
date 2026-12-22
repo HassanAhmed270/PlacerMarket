@@ -7,7 +7,7 @@ import { isSizeRequired, withSizeOption } from './lib/sizeFilters.js'
 import { createSingleFlight, formatSellerPrice, sellerStatusLabel } from './lib/sellerDashboard.js'
 import { blobToDataUrl, isPreviewableImage } from './lib/imageData.js'
 import { humanizeError } from './lib/humanizeError.js'
-import { useToast } from './components/Toast.jsx'
+import { useToast } from './components/toastContext.js'
 
 const ModerationWorkspace = lazy(() => import('./ModerationWorkspace.jsx'))
 const BecomeSellerPage = lazy(() => import('./SellerDashboard.jsx').then((module) => ({ default: module.BecomeSellerPage })))
