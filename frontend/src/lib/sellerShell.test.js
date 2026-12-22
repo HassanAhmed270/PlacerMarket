@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { filterSellerListings, sellerStatusFromParam, attentionListBuilder, maskPayoutLabel } from './sellerShell.js'
+import { readFile } from 'node:fs/promises'
 
 const listings = [
   { id: '1', status: 'draft' },
@@ -37,4 +38,20 @@ test('FR-08: payout mask never exposes more than four account characters', () =>
   assert.equal(maskPayoutLabel({ configured: false, method: 'bank', last4: '1234' }), 'Add payout details')
   assert.equal(maskPayoutLabel({ configured: true, method: 'bank', last4: 'abcd' }), 'Add payout details')
   assert.equal(maskPayoutLabel(), 'Add payout details')
+})
+
+test('FR-08: SellerDashboard has no raw server error rendering', async () => {
+  const source = await readFile(new URL('../SellerDashboard.jsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /cause\.payload\?\.error/)
+  assert.doesNotMatch(source, /cause\.message/)
+})
+
+test('FR-08: ListingWorkspace preserves form controls and draft handlers', async () => {
+  const source = await readFile(new URL('../ListingWorkspace.jsx', import.meta.url), 'utf8')
+  for (const name of ['title', 'mainCategoryId', 'subCategoryId', 'sizeOptionId', 'condition', 'askingPrice', 'description', 'embellishmentDetail', 'seoChoice', 'seoTitle', 'seoDescription']) {
+    assert.match(source, new RegExp(`name=["']${name}["']`))
+  }
+  assert.match(source, /openDraftEditor/)
+  assert.match(source, /saveDraft/)
+  assert.match(source, /deleteDraft/)
 })
