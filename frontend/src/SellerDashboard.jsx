@@ -3,6 +3,11 @@ import { api } from './lib/api.js'
 import { navigationFor } from './lib/navigation.js'
 import { getSellerChecklist } from './lib/sellerAccess.js'
 import { formatSellerPrice, sellerStatusLabel, summarizeSellerListings } from './lib/sellerDashboard.js'
+import { useToast } from './components/toastContext.js'
+import { humanizeError } from './lib/humanizeError.js'
+import { attentionListBuilder, maskPayoutLabel } from './lib/sellerShell.js'
+import { getSellerOrderAllowedActions } from './lib/orderFlows.js'
+import './SellerWorkspace.css'
 
 export function SellerAreaShell({ children, user, path }) {
   const links = navigationFor({ authenticated: true, role: user?.role, permissions: user?.permissions }).areaLinks
@@ -12,6 +17,7 @@ export function SellerAreaShell({ children, user, path }) {
       <nav aria-label="Seller workspace navigation">
         {links.map((link) => <a key={link.href} href={link.href} aria-current={path === link.href.split('#')[0] ? 'page' : undefined}>{link.label}</a>)}
       </nav>
+      <a className="seller-sidebar-shop" href="/">Shop as a buyer</a>
     </aside>
     <div className="seller-area-content">{children}</div>
   </div>
@@ -51,7 +57,8 @@ export function BecomeSellerPage({ user }) {
       setState('ready')
     }).catch((cause) => {
       if (!active) return
-      setError(cause.payload?.error || cause.message || 'We could not load your seller application.')
+      const result = humanizeError(cause, 'seller')
+      setError(result.message || result.title)
       setState('error')
     })
     return () => { active = false }
@@ -76,49 +83,127 @@ export function BecomeSellerPage({ user }) {
   </main>
 }
 
-export default function SellerDashboard() {
+export default function SellerDashboard({ user }) {
+  const toast = useToast()
   const [listings, setListings] = useState([])
-  const [state, setState] = useState('loading')
-  const [error, setError] = useState('')
+  const [listingState, setListingState] = useState('loading')
+  const [listingError, setListingError] = useState('')
+  const [listingRetry, setListingRetry] = useState(0)
+  const [payout, setPayout] = useState(null)
+  const [payoutState, setPayoutState] = useState('loading')
+  const [payoutError, setPayoutError] = useState('')
+  const [payoutRetry, setPayoutRetry] = useState(0)
+  const [orders, setOrders] = useState([])
+  const [orderState, setOrderState] = useState('loading')
+  const [orderError, setOrderError] = useState('')
+  const [orderRetry, setOrderRetry] = useState(0)
 
   useEffect(() => {
     let active = true
     api.getMyListings().then((result) => {
       if (!active) return
       setListings(result)
-      setState('ready')
+      setListingState('ready')
+      setListingError('')
     }).catch((cause) => {
       if (!active) return
-      setError(cause.payload?.error || cause.message || 'We could not load your listings.')
-      setState('error')
+      const result = humanizeError(cause, 'seller')
+      setListingError(result.message || result.title)
+      setListingState('error')
+      toast.fromError(cause, 'seller')
     })
     return () => { active = false }
-  }, [])
+  }, [listingRetry, toast])
+
+  useEffect(() => {
+    let active = true
+    api.getPayout().then((result) => {
+      if (!active) return
+      setPayout(result)
+      setPayoutState('ready')
+      setPayoutError('')
+    }).catch((cause) => {
+      if (!active) return
+      setPayoutError("Payout details unavailable right now")
+      setPayoutState('error')
+      toast.fromError(cause, 'seller')
+    })
+    return () => { active = false }
+  }, [payoutRetry, toast])
+
+  useEffect(() => {
+    let active = true
+    api.getSellingOrders({ limit: 20 }).then((result) => {
+      if (!active) return
+      setOrders(Array.isArray(result.orders) ? result.orders : [])
+      setOrderState('ready')
+      setOrderError('')
+    }).catch((cause) => {
+      if (!active) return
+      setOrderError("Orders couldn't be loaded right now.")
+      setOrderState('error')
+      toast.fromError(cause, 'seller')
+    })
+    return () => { active = false }
+  }, [orderRetry, toast])
 
   const summary = summarizeSellerListings(listings)
+  const changesCount = listings.filter((item) => ['rejected', 'unpublished'].includes(item.status)).length
+  const orderCount = orders.filter((order) => getSellerOrderAllowedActions(order).length > 0).length
+  const attention = attentionListBuilder({ draftCount: summary.draft, changesCount, orderCount })
+  const firstName = user?.fullName?.trim().split(/\s+/)[0]
+  const heading = firstName ? `Hello, ${firstName}` : 'Your seller workspace'
   return <section className="seller-dashboard">
-    <p className="eyebrow">Seller overview</p>
-    <h1>Your seller dashboard</h1>
-    {state === 'loading' && <p role="status">Loading your listings…</p>}
-    {state === 'error' && <p className="workspace-error" role="alert">{error}</p>}
-    {state === 'ready' && <>
+    <div className="seller-dashboard-heading">
+      <div><p className="eyebrow">Seller overview</p><h1>{heading}</h1></div>
+      <a className="seller-new-desktop button button-primary" href="/seller/listings#create-listing">New listing</a>
+    </div>
+    {listingState === 'loading' ? (
+      <div className="seller-status-skeletons"><span /><span /><span /><span /></div>
+    ) : listingState === 'error' ? (
+      <div className="seller-inline-error" role="alert"><p>{listingError}</p><button type="button" onClick={() => setListingRetry((value) => value + 1)}>Retry</button></div>
+    ) : (
       <div className="seller-summary-grid">
-        <article><strong>{summary.draft}</strong><span>Draft</span></article>
-        <article><strong>{summary.pending}</strong><span>Pending review</span></article>
-        <article><strong>{summary.live}</strong><span>Live</span></article>
-        <article><strong>{summary.sold}</strong><span>Sold</span></article>
+        <a href="/seller/listings?status=draft"><strong>{summary.draft}</strong><span>Draft</span></a>
+        <a href="/seller/listings?status=review"><strong>{summary.pending}</strong><span>In review</span></a>
+        <a href="/seller/listings?status=live"><strong>{summary.live}</strong><span>Live</span></a>
+        <a href="/seller/listings?status=sold"><strong>{summary.sold}</strong><span>Sold</span></a>
       </div>
-      {summary.pending > 0 && <p className="form-hint">{summary.pending} {summary.pending === 1 ? 'listing is' : 'listings are'} waiting for review.</p>}
-      {summary.draft > 0 && <p className="form-hint">You have {summary.draft} draft {summary.draft === 1 ? 'listing' : 'listings'} to complete.</p>}
-      <a className="button button-primary" href="/seller/listings#create-listing">Create listing</a>
-      {listings.length > 0 && <div className="seller-dashboard-list">
-        <h2>Recent listings</h2>
-        {listings.slice(0, 5).map((listing) => <article className="seller-dashboard-listing" key={listing.id}>
-          <div><h3>{listing.title}</h3><span className={`seller-status seller-status-${listing.status}`}>{sellerStatusLabel(listing.status)}</span></div>
-          <p>{formatSellerPrice(listing.asking_price)}</p>
-          <a href={listing.status === 'draft' ? `/seller/listings?draft=${encodeURIComponent(listing.id)}#edit-draft` : '/seller/listings'}>{listing.status === 'draft' ? 'Continue listing' : listing.published_at ? 'View listing' : 'Open listings'}</a>
-        </article>)}
-      </div>}
-    </>}
+    )}
+
+    <section className="seller-attention">
+      <h2>Needs your attention</h2>
+      {orderState === 'loading' || listingState === 'loading'
+        ? <div className="seller-skeleton-row" />
+        : attention.length > 0
+          ? <ul>{attention.map((item) => <li key={item.label}><a href={item.href}>{item.label}<span aria-hidden="true">→</span></a></li>)}</ul>
+          : <p>You're all caught up.</p>}
+      {orderState === 'error' && <div className="seller-inline-error" role="alert"><p>{orderError}</p><button type="button" onClick={() => setOrderRetry((value) => value + 1)}>Retry</button></div>}
+    </section>
+
+    <section className="seller-payout-card">
+      <h2>Payout details</h2>
+      {payoutState === 'loading' ? <div className="seller-skeleton-row" /> : payoutState === 'error'
+        ? <div className="seller-inline-error" role="alert"><p>{payoutError}</p><button type="button" onClick={() => setPayoutRetry((value) => value + 1)}>Retry</button></div>
+        : payout?.configured
+          ? <p>{maskPayoutLabel(payout)}</p>
+          : <><p>Add payout details</p><a className="button button-secondary" href="/account#payout-title">Add payout details</a></>}
+    </section>
+
+    <section className="seller-dashboard-list">
+      <div className="seller-section-heading"><h2>Recent listings</h2><a href="/seller/listings">Open listings →</a></div>
+      {listingState === 'loading' ? <div className="seller-skeleton-row" /> : listingState === 'error' ? null : listings.length === 0
+        ? <p>No listings yet.</p>
+        : listings.slice(0, 5).map((listing) => {
+          const photo = listing.coverImageUrl || listing.images?.[0]?.image_url || null
+          return <article className="seller-dashboard-listing" key={listing.id}>
+            {photo ? <img src={photo} alt="" width="56" height="56" /> : <span className="seller-listing-photo-placeholder" aria-label="No photo" />}
+            <div><h3>{listing.title}</h3><span className={`seller-status seller-status-${listing.status}`}>{sellerStatusLabel(listing.status)}</span></div>
+            <p>{formatSellerPrice(listing.asking_price)}</p>
+            <a href={listing.status === 'draft' ? `/seller/listings?draft=${encodeURIComponent(listing.id)}#edit-draft` : `/listing/${encodeURIComponent(listing.canonicalKey || listing.id)}`}>{listing.status === 'draft' ? 'Continue listing' : listing.published_at ? 'View listing' : 'Open listings'}</a>
+          </article>
+        })}
+    </section>
+    <a className="seller-new-mobile" href="/seller/listings#create-listing">New listing</a>
   </section>
 }
