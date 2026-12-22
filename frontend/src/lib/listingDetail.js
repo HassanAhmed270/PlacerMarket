@@ -41,3 +41,14 @@ export function slideIndexFromScroll(scrollLeft, width, count) {
   if (!Number.isFinite(width) || width <= 0) return 0
   return clampIndex(scrollLeft / width, count)
 }
+
+export function primaryImageUrl(listing = {}) {
+  if (Array.isArray(listing.images)) {
+    const first = listing.images.find((image) => typeof image?.image_url === 'string' && image.image_url.trim())
+    if (first) return first.image_url.trim()
+  }
+  if (typeof listing.coverImageUrl === 'string' && listing.coverImageUrl.trim()) {
+    return listing.coverImageUrl.trim()
+  }
+  return null
+}

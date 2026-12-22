@@ -5,6 +5,7 @@ import { getCheckoutError, validateCheckoutAddress } from './lib/checkout.js'
 import { humanizeError } from './lib/humanizeError.js'
 import { useToast } from './components/toastContext.js'
 import { formatListingPrice } from './lib/listingCard.js'
+import { primaryImageUrl } from './lib/listingDetail.js'
 import './Checkout.css'
 
 function navigate(path) {
@@ -29,6 +30,7 @@ function CheckoutPage({ listingId }) {
   const [error, setError] = useState('')
   const [retryable, setRetryable] = useState(false)
   const [summaryListing, setSummaryListing] = useState(null)
+  const [summaryPhotoFailed, setSummaryPhotoFailed] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -41,7 +43,10 @@ function CheckoutPage({ listingId }) {
         const result = await api.getDeliveryCities()
         if (active) setCities(result)
         api.getPublicListing(listingId).then((listing) => {
-          if (active) setSummaryListing(listing)
+          if (active) {
+            setSummaryPhotoFailed(false)
+            setSummaryListing(listing)
+          }
         }).catch(() => {})
       } catch (cause) {
         if (!active) return
@@ -158,8 +163,8 @@ function CheckoutPage({ listingId }) {
         </ol>
         {summaryListing && (
           <aside className="checkout-summary" aria-label="Order summary">
-            {summaryListing.coverImageUrl
-              ? <img src={summaryListing.coverImageUrl} alt={summaryListing.title} width="64" height="80" />
+            {primaryImageUrl(summaryListing) && !summaryPhotoFailed
+              ? <img src={primaryImageUrl(summaryListing)} alt={summaryListing.title} width="64" height="80" onError={() => setSummaryPhotoFailed(true)} />
               : <div className="checkout-summary-placeholder" aria-label="No photo yet">No photo yet</div>}
             <div><strong>{summaryListing.title}</strong><span>Item price {formatListingPrice(summaryListing.asking_price)}</span></div>
           </aside>

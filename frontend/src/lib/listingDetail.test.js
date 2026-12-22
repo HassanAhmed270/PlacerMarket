@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { buyState, factsList, statusPill, clampIndex, slideIndexFromScroll } from './listingDetail.js'
+import { buyState, factsList, statusPill, clampIndex, slideIndexFromScroll, primaryImageUrl } from './listingDetail.js'
 
 test('FR-25: listing buy state follows availability, reservation, and message rules', () => {
   assert.deepEqual(buyState('available', false, true), { primary: 'buy', canMessage: true })
@@ -50,4 +50,29 @@ test('FR-25: listing detail source uses scroll-snap, sticky actions, and static 
   assert.match(source, /robotsMeta\.content = result\.sold/)
   assert.match(css, /scroll-snap-type: x mandatory/)
   assert.match(css, /listing-mobile-action-bar/)
+  assert.match(source, /It may have been removed or the link may be wrong\./)
+})
+
+test('FR-25: primary checkout image prefers detail images and safely falls back', () => {
+  assert.equal(primaryImageUrl({
+    images: [{ id: 'photo-1', image_url: '/media/front.jpg' }],
+  }), '/media/front.jpg')
+  assert.equal(primaryImageUrl({
+    coverImageUrl: '/media/cover.jpg',
+  }), '/media/cover.jpg')
+  assert.equal(primaryImageUrl({
+    images: [{ image_url: '/media/detail.jpg' }],
+    coverImageUrl: '/media/cover.jpg',
+  }), '/media/detail.jpg')
+  assert.equal(primaryImageUrl({}), null)
+  assert.equal(primaryImageUrl({ images: [], coverImageUrl: '' }), null)
+  assert.equal(primaryImageUrl({ images: null, coverImageUrl: null }), null)
+  assert.equal(primaryImageUrl({ images: 'not-an-array', coverImageUrl: '  ' }), null)
+})
+
+test('FR-25: checkout uses the primary image helper instead of the detail cover field', async () => {
+  const source = await readFile(new URL('../CheckoutPage.jsx', import.meta.url), 'utf8')
+  assert.match(source, /import \{ primaryImageUrl \} from '.\/lib\/listingDetail\.js'/)
+  assert.match(source, /primaryImageUrl\(summaryListing\)/)
+  assert.doesNotMatch(source, /summaryListing\.coverImageUrl/)
 })

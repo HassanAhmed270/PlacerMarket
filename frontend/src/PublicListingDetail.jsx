@@ -253,7 +253,7 @@ function PublicListingDetail({ id }) {
   if (error) {
     const state = getListingViewState(statusCode, null)
     if (state === 'gone') return <main className="unavailable-page" data-status="410"><p className="eyebrow">410 · Gone</p><h1>Listing no longer available</h1><p>This item was removed and is no longer available to browse.</p><a href="/search">Browse other listings</a></main>
-    return <main className="unavailable-page" data-status={statusCode}><p className="eyebrow">Listing unavailable</p><h1>We couldn't find this listing</h1><p role="alert">We couldn't find this listing</p><a href="/search">Browse listings</a></main>
+    return <main className="unavailable-page" data-status={statusCode}><p className="eyebrow">Listing unavailable</p><h1>We couldn't find this listing</h1><p>It may have been removed or the link may be wrong.</p><a href="/search">Browse listings</a></main>
   }
   if (!listing) return <main className="account-shell"><p role="status">Loading listing…</p></main>
 
