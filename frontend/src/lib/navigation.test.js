@@ -64,3 +64,17 @@ test('FR-05a: bottom navigation contains only role-allowed links', () => {
   assert.equal(navigationFor().bottomBarItems.some((item) => item.href === '/favorites'), false)
   assert.equal(navigationFor({ authenticated: true, role: 'moderator' }).bottomBarItems.some((item) => item.href === '/favorites'), false)
 })
+
+test('FR-08: seller navigation exposes no admin or duplicate seller links', () => {
+  for (const role of ['seller', 'admin']) {
+    const nav = navigationFor({ authenticated: true, role })
+    assert.deepEqual(nav.sellerBottomItems.map((item) => item.label), ['Overview', 'Listings', 'Orders', 'More'])
+    assert.deepEqual(nav.sellerMoreItems.map((item) => item.label), ['New listing', 'Payouts', 'Profile', 'Shop as a buyer'])
+    assert.ok(nav.sellerBottomItems.every((item) => !item.href?.startsWith('/admin')))
+  }
+  for (const role of [null, 'buyer', 'moderator']) {
+    const nav = navigationFor({ authenticated: role !== null, role })
+    assert.deepEqual(nav.sellerBottomItems || [], [])
+    assert.deepEqual(nav.sellerMoreItems || [], [])
+  }
+})

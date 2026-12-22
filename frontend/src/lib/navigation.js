@@ -108,6 +108,8 @@ export function navigationFor({ authenticated = false, role = null, permissions 
         { label: 'Search', href: '/search' },
         { label: 'Account', href: '/login' },
       ],
+      sellerBottomItems: [],
+      sellerMoreItems: [],
     }
   }
 
@@ -146,6 +148,23 @@ export function navigationFor({ authenticated = false, role = null, permissions 
   }
   profileMenu.push({ label: 'Sign out', action: 'signout' })
 
+  const sellerBottomItems = role === 'seller' || role === 'admin'
+    ? [
+        ...SELLER_AREA.filter((item) => item.label === 'Overview'),
+        ...SELLER_AREA.filter((item) => item.label === 'Listings'),
+        ...SELLER_AREA.filter((item) => item.label === 'Orders'),
+        { label: 'More', action: 'more' },
+      ]
+    : []
+  const sellerMoreItems = role === 'seller' || role === 'admin'
+    ? [
+        ...SELLER_AREA.filter((item) => item.label === 'New listing'),
+        ...SELLER_AREA.filter((item) => item.label === 'Payouts'),
+        ...SELLER_AREA.filter((item) => item.label === 'Profile'),
+        { label: 'Shop as a buyer', href: '/' },
+      ]
+    : []
+
   return {
     headerLinks,
     footerLinks: [...PUBLIC, { label: 'How it works', href: '/how-it-works' }, { label: 'Help', href: '/help' }],
@@ -158,6 +177,8 @@ export function navigationFor({ authenticated = false, role = null, permissions 
       ...(['buyer', 'seller', 'admin'].includes(role) ? [{ label: 'Saved', href: '/favorites' }] : []),
       { label: 'Account', href: '/account' },
     ],
+    sellerBottomItems,
+    sellerMoreItems,
   }
 }
 
