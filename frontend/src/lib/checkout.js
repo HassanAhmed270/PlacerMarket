@@ -19,7 +19,7 @@ export function validateCheckoutAddress(input = {}) {
     errors.recipientName = 'Enter a recipient name from 2 to 100 characters.'
   }
   if (!PHONE.test(values.phone)) {
-    errors.phone = 'Enter a phone number in international format, such as +15551234567.'
+    errors.phone = 'Enter a phone number in international format, such as +923001234567.'
   }
   if (!UUID.test(values.cityId)) errors.cityId = 'Choose a supported delivery city.'
   if (values.addressLine1.length < 5 || values.addressLine1.length > 200) {
