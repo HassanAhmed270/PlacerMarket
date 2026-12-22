@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { buyState, factsList, statusPill, clampIndex, slideIndexFromScroll } from './listingDetail.js'
 
 test('FR-25: listing buy state follows availability, reservation, and message rules', () => {
@@ -39,4 +40,14 @@ test('FR-25: gallery index helpers clamp and follow horizontal scroll', () => {
   assert.equal(slideIndexFromScroll(400, 200, 5), 2)
   assert.equal(slideIndexFromScroll(0, 200, 5), 0)
   assert.equal(slideIndexFromScroll(900, 200, 5), 4)
+})
+
+test('FR-25: listing detail source uses scroll-snap, sticky actions, and static not-found copy', async () => {
+  const source = await readFile(new URL('../PublicListingDetail.jsx', import.meta.url), 'utf8')
+  const css = await readFile(new URL('../ListingDetail.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /setActionError\(cause\.message/)
+  assert.doesNotMatch(source, /cause\.message/)
+  assert.match(source, /robotsMeta\.content = result\.sold/)
+  assert.match(css, /scroll-snap-type: x mandatory/)
+  assert.match(css, /listing-mobile-action-bar/)
 })

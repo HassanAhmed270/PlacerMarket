@@ -2,6 +2,8 @@
   min-height: 100vh;
 }
 
+.bottom-tab-bar[hidden] { display: none; }
+
 .site-shell {
   min-height: 100vh;
   color: var(--ink);

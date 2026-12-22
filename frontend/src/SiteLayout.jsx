@@ -31,28 +31,19 @@ function SiteHeader({ user, onSignOut, signOutError }) {
   }, [menuOpen])
 
   useEffect(() => {
-    function closeOnRouteChange() {
-      setMobileSearchOpen(false)
-    }
+    function closeOnRouteChange() { setMobileSearchOpen(false) }
     function closeOnEscape(event) {
       if (event.key === 'Escape' && mobileSearchOpen) {
         setMobileSearchOpen(false)
         mobileSearchButtonRef.current?.focus()
       }
     }
-    let previousLocation = `${window.location.pathname}${window.location.search}`
-    const locationTimer = window.setInterval(() => {
-      const nextLocation = `${window.location.pathname}${window.location.search}`
-      if (nextLocation !== previousLocation) {
-        previousLocation = nextLocation
-        setMobileSearchOpen(false)
-      }
-    }, 150)
     window.addEventListener('popstate', closeOnRouteChange)
+    window.addEventListener('locationchange', closeOnRouteChange)
     window.addEventListener('keydown', closeOnEscape)
     return () => {
-      window.clearInterval(locationTimer)
       window.removeEventListener('popstate', closeOnRouteChange)
+      window.removeEventListener('locationchange', closeOnRouteChange)
       window.removeEventListener('keydown', closeOnEscape)
     }
   }, [mobileSearchOpen])
@@ -141,12 +132,40 @@ function SiteFooter({ user }) {
 
 export function SiteLayout({ children, user, onSignOut, signOutError }) {
   const nav = navigationFor({ authenticated: Boolean(user), role: user?.role, permissions: user?.permissions })
+  const [pathname, setPathname] = useState(window.location.pathname)
+
+  useEffect(() => {
+    const originalPush = window.history.pushState
+    const originalReplace = window.history.replaceState
+    window.history.pushState = function (...args) {
+      const result = originalPush.apply(this, args)
+      window.dispatchEvent(new Event('locationchange'))
+      return result
+    }
+    window.history.replaceState = function (...args) {
+      const result = originalReplace.apply(this, args)
+      window.dispatchEvent(new Event('locationchange'))
+      return result
+    }
+    const updatePath = () => setPathname(window.location.pathname)
+    window.addEventListener('popstate', updatePath)
+    window.addEventListener('locationchange', updatePath)
+    return () => {
+      window.removeEventListener('popstate', updatePath)
+      window.removeEventListener('locationchange', updatePath)
+      window.history.pushState = originalPush
+      window.history.replaceState = originalReplace
+    }
+  }, [])
+
+  const hideBottomTabs = pathname.startsWith('/listing/') || pathname === '/listing' ||
+    pathname.startsWith('/checkout/')
   return (
     <div className="site-shell">
       <SiteHeader user={user} onSignOut={onSignOut} signOutError={signOutError} />
       {children}
       <SiteFooter user={user} />
-      <nav className="bottom-tab-bar" aria-label="Mobile navigation">
+      <nav className="bottom-tab-bar" aria-label="Mobile navigation" hidden={hideBottomTabs}>
         {nav.bottomBarItems.map((item) => (
           <a
             key={item.href}
