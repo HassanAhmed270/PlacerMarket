@@ -9,5 +9,7 @@ test('FR-22: mobile search sheet source contract includes dialog and Escape beha
   assert.match(source, /event\.key === 'Escape'/)
   assert.match(source, /document\.body\.style\.overflow/)
   assert.match(source, /Show results/)
+  assert.doesNotMatch(source, /setTimeout\(\(\) => applySearch/)
+  assert.equal((source.match(/applySearch\('', \{ sort: event\.target\.value \}\)/g) || []).length, 2)
   assert.doesNotMatch(source, /<button[^>]*>Apply search &amp; filters<\/button>/)
 })

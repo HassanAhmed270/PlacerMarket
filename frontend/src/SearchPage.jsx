@@ -6,6 +6,7 @@ import { loadSizeFilterOptions, normalizeSizeFilters, toggleSizeFilter } from '.
 import { useToast } from './components/toastContext.js'
 import { activeFilterChips, countActiveFilters, priceQuickRanges } from './lib/searchFilters.js'
 import { getColourSwatch } from './lib/colorSwatches.js'
+import { resolveSearchRequest } from './lib/searchState.js'
 import './SearchPage.css'
 
 const RECENT_SEARCHES_KEY = 'poshaak.recent-searches'
@@ -52,11 +53,11 @@ function SearchPage() {
   const [cursorHistory, setCursorHistory] = useState([])
   const [sizeOptions, setSizeOptions] = useState([])
   const [sizeOptionsState, setSizeOptionsState] = useState(initialParams.has('mainCategoryId') || initialParams.has('subCategoryId') ? 'loading' : 'idle')
-  const [sizeOptionsError, setSizeOptionsError] = useState('')
   const [sizeOptionsRetry, setSizeOptionsRetry] = useState(0)
   const [sheetOpen, setSheetOpen] = useState(false)
   const sheetRef = useRef(null)
   const filterButtonRef = useRef(null)
+  const wasSheetOpenRef = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -101,10 +102,8 @@ function SearchPage() {
         if (!active) return
         setSizeOptions(items)
         setSizeOptionsState(items.length ? 'ready' : 'empty')
-        setSizeOptionsError('')
       }).catch((cause) => {
         if (!active) return
-        setSizeOptionsError(cause.payload?.error || cause.message || 'We could not load size options.')
         setSizeOptionsState('error')
       })
     return () => { active = false }
@@ -155,12 +154,12 @@ function SearchPage() {
     if (!sheetOpen) return undefined
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    window.setTimeout(() => sheetRef.current?.querySelector('button, input, select')?.focus(), 0)
+    sheetRef.current?.querySelector('button, input, select')?.focus()
 
     function onKeyDown(event) {
       if (event.key === 'Escape') {
         event.preventDefault()
-        closeFilterSheet(false)
+        setSheetOpen(false)
       }
       if (event.key === 'Tab' && sheetRef.current) {
         const focusable = [...sheetRef.current.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')]
@@ -175,6 +174,15 @@ function SearchPage() {
     return () => {
       document.body.style.overflow = previousOverflow
       document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [sheetOpen])
+
+  useEffect(() => {
+    if (sheetOpen) {
+      wasSheetOpenRef.current = true
+    } else if (wasSheetOpenRef.current) {
+      wasSheetOpenRef.current = false
+      filterButtonRef.current?.focus()
     }
   }, [sheetOpen])
 
@@ -203,17 +211,20 @@ function SearchPage() {
     setSizes((current) => toggleSizeFilter(current, value))
   }
 
-  function applySearch(nextCursor = '') {
-    const normalizedQuery = query.trim()
-    const nextSort = sort || (normalizedQuery ? 'relevance' : 'newest')
-    const url = buildSearchUrl({ query: normalizedQuery, filters: { ...filters, size: sizes }, sort: nextSort, cursor: nextCursor })
-    const hasFilters = FILTER_KEYS.some((key) => filters[key]) || sizes.length > 0
-    window.history.pushState({}, '', url)
-    setSort(nextSort)
+  function applySearch(nextCursor = '', overrides = {}) {
+    const resolved = resolveSearchRequest({ query, filters, sizes, sort }, overrides, nextCursor)
+    const resolvedFilters = overrides.filters !== undefined ? { ...overrides.filters } : { ...filters }
+    const resolvedSizes = overrides.sizes !== undefined ? [...overrides.sizes] : [...sizes]
+    const resolvedQuery = overrides.query !== undefined ? String(overrides.query).trim() : query
+    window.history.pushState({}, '', resolved.url)
+    setQuery(resolvedQuery)
+    setFilters(resolvedFilters)
+    setSizes(resolvedSizes)
+    setSort(resolved.sort)
     setError('')
-    setState(normalizedQuery || hasFilters ? 'loading' : 'idle')
-    if (!normalizedQuery && !hasFilters) setResults(null)
-    if (normalizedQuery) { rememberSearch(normalizedQuery); setRecentSearches(readRecentSearches()) }
+    setState(resolved.normalizedQuery || resolved.hasFilters ? 'loading' : 'idle')
+    if (!resolved.normalizedQuery && !resolved.hasFilters) setResults(null)
+    if (resolved.normalizedQuery) { rememberSearch(resolved.normalizedQuery); setRecentSearches(readRecentSearches()) }
     setShowSuggestions(false)
     setVersion((value) => value + 1)
   }
@@ -254,7 +265,6 @@ function SearchPage() {
   function closeFilterSheet(apply = false) {
     setSheetOpen(false)
     if (apply) applySearch()
-    window.setTimeout(() => filterButtonRef.current?.focus(), 0)
   }
 
   const lookups = useMemo(() => ({
@@ -265,14 +275,19 @@ function SearchPage() {
   const activeFilterCount = countActiveFilters({ query, filters, sizes, lookups })
 
   function removeChip(chip) {
+    let nextFilters = { ...filters }
+    let nextSizes = [...sizes]
     if (chip.key.startsWith('size:')) {
-      setSizes((current) => current.filter((size) => size !== chip.key.slice(5)))
+      nextSizes = nextSizes.filter((size) => size !== chip.key.slice(5))
     } else if (chip.key === 'price' || chip.key === 'minPrice' || chip.key === 'maxPrice') {
-      setFilters((current) => ({ ...current, minPrice: '', maxPrice: '' }))
+      nextFilters = { ...nextFilters, minPrice: '', maxPrice: '' }
+    } else if (chip.key === 'mainCategoryId') {
+      nextFilters = { ...nextFilters, mainCategoryId: '', subCategoryId: '' }
+      nextSizes = []
     } else {
-      setFilters((current) => ({ ...current, [chip.key]: '' }))
+      nextFilters = { ...nextFilters, [chip.key]: '' }
     }
-    window.setTimeout(() => applySearch(), 0)
+    applySearch('', { filters: nextFilters, sizes: nextSizes })
   }
 
   const selectedSearch = new URLSearchParams(window.location.search)
@@ -298,7 +313,7 @@ function SearchPage() {
 
       <div className="search-mobile-bar">
         <button ref={filterButtonRef} type="button" onClick={() => setSheetOpen(true)}>Filters · {activeFilterCount}</button>
-        <label><span className="sr-only">Sort by</span><select name="sort" value={sort || (query ? 'relevance' : 'newest')} onChange={(event) => { setSort(event.target.value); window.setTimeout(() => applySearch(), 0) }}>
+        <label><span className="sr-only">Sort by</span><select name="sort" value={sort || (query ? 'relevance' : 'newest')} onChange={(event) => applySearch('', { sort: event.target.value })}>
           {query && <option value="relevance">Relevance</option>}<option value="newest">Newest</option>
           <option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option>
         </select></label>
@@ -332,6 +347,10 @@ function SearchPage() {
         </aside>
 
         {hasSearch && <section className="search-results" aria-label="Search results">
+          <label className="search-desktop-sort"><span className="sr-only">Sort by</span><select name="sort" value={sort || (query ? 'relevance' : 'newest')} onChange={(event) => applySearch('', { sort: event.target.value })}>
+            {query && <option value="relevance">Relevance</option>}<option value="newest">Newest</option>
+            <option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option>
+          </select></label>
           {state === 'error' && <div className="search-results-error" role="alert"><p>{error}</p><button type="button" onClick={() => { setState('loading'); setVersion((value) => value + 1) }}>Retry</button></div>}
           {state === 'ready' && results?.items?.length === 0 && <div className="search-empty" role="status"><h2>Nothing matches yet</h2><p><a href="/search">Remove a filter</a> · <a href="/search">Search all pieces</a></p></div>}
           {state === 'ready' && results?.items?.length > 0 && <>
@@ -360,7 +379,7 @@ function SearchPage() {
             <label>Fabric<select name="fabricId" value={filters.fabricId} onChange={(event) => setFilter('fabricId', event.target.value)}><option value="">Any fabric</option>{attributes.fabrics.map((item) => <option key={item.id} value={item.id}>{item.value}</option>)}</select></label>
             <label>Seller city<select name="cityId" value={filters.cityId} onChange={(event) => setFilter('cityId', event.target.value)}><option value="">Any city</option>{cities.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           </div>
-          <footer><a href="/search" onClick={(event) => { event.preventDefault(); setFilters(Object.fromEntries(FILTER_KEYS.map((key) => [key, '']))); setSizes([]); closeFilterSheet(false) }}>Clear all</a><button type="button" onClick={() => closeFilterSheet(true)}>Show results</button></footer>
+          <footer><a href="/search" onClick={(event) => { event.preventDefault(); const emptyFilters = Object.fromEntries(FILTER_KEYS.map((key) => [key, ''])); applySearch('', { filters: emptyFilters, sizes: [] }); closeFilterSheet(false) }}>Clear all</a><button type="button" onClick={() => closeFilterSheet(true)}>Show results</button></footer>
         </section>
       </div>}
     </main>
