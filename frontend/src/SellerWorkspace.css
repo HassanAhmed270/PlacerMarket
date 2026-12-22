@@ -45,8 +45,23 @@
 }
 .seller-area-sidebar { position: sticky; }
 
-.seller-area-content { min-width: 0; }
-.seller-dashboard { min-width: 0; }
+.seller-area-content { min-width: 0; max-width: 100%; }
+.seller-dashboard { min-width: 0; max-width: 100%; }
+.listing-workspace,
+.seller-create-panel,
+.seller-create-form-wrapper,
+.workspace-list,
+.seller-listing-row { min-width: 0; max-width: 100%; }
+.listing-panel *,
+.seller-listing-row * { box-sizing: border-box; }
+.listing-form label,
+.listing-form-section,
+.listing-form input,
+.listing-form select,
+.listing-form textarea { min-width: 0; max-width: 100%; }
+.seller-listing-row > strong { min-width: 0; overflow-wrap: anywhere; }
+.seller-photo-checklist { max-width: 100%; overflow-wrap: anywhere; }
+.seller-status { max-width: 100%; white-space: normal; }
 .seller-dashboard-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .seller-dashboard-heading h1 { margin: 0; color: var(--green-950); font: 400 clamp(34px, 5vw, 48px)/1.1 var(--font-display); }
 .seller-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
@@ -100,6 +115,34 @@
   .seller-new-desktop { display: none; }
   .seller-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .seller-status-skeletons { grid-template-columns: repeat(2, 1fr); }
+  .listing-workspace { width: 100%; }
+  .listing-panel { width: 100%; }
+  .listing-form { grid-template-columns: minmax(0, 1fr); }
+  .listing-form fieldset { grid-template-columns: minmax(0, 1fr); }
+  .listing-form-section { grid-template-columns: minmax(0, 1fr); }
+  .listing-photo-grid { grid-template-columns: minmax(0, 1fr); }
+  .seller-listing-status-chips { max-width: 100%; }
+  .seller-listing-row {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+  .seller-listing-row > .seller-row-photo,
+  .seller-listing-row > .seller-row-photo-placeholder { grid-column: 1; grid-row: 1; }
+  .seller-listing-row > strong,
+  .seller-listing-row > .seller-status,
+  .seller-listing-row > span:not(.seller-row-photo-placeholder):not(.seller-photo-checklist) { grid-column: 2; }
+  .seller-listing-row > strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .seller-listing-row > .seller-photo-checklist,
+  .seller-listing-row > button,
+  .seller-listing-row > a,
+  .seller-listing-row > .seller-delete-confirm { grid-column: 1 / -1; width: 100%; }
+  .seller-listing-row > button,
+  .seller-listing-row > a { min-height: 44px; }
+  .seller-delete-confirm { min-width: 0; max-width: 100%; }
   .seller-dashboard-listing { grid-template-columns: 56px minmax(0, 1fr) auto; }
   .seller-dashboard-listing > a { grid-column: 2 / -1; }
   .seller-new-mobile {
