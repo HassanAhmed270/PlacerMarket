@@ -164,6 +164,7 @@ export function SiteLayout({ children, user, onSignOut, signOutError }) {
   useEffect(() => {
     if (!sellerMoreOpen) return undefined
     const previousOverflow = document.body.style.overflow
+    const moreButton = moreButtonRef.current
     document.body.style.overflow = 'hidden'
     moreSheetRef.current?.querySelector('button, a')?.focus()
     function onKeyDown(event) {
@@ -180,7 +181,7 @@ export function SiteLayout({ children, user, onSignOut, signOutError }) {
     return () => {
       document.body.style.overflow = previousOverflow
       document.removeEventListener('keydown', onKeyDown)
-      moreButtonRef.current?.focus()
+      moreButton?.focus()
     }
   }, [sellerMoreOpen])
 

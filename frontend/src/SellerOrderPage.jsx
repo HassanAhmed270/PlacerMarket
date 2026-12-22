@@ -35,11 +35,11 @@ function SellerOrderPage({ orderId }) {
   const [partyEvidence, setPartyEvidence] = useState({ disputeId: null, items: [] })
   const [reviewRating, setReviewRating] = useState('')
   const [reviewBody, setReviewBody] = useState('')
-  function showOrderError(cause) {
+  const showOrderError = useCallback((cause) => {
     const result = humanizeError(cause, 'order.action')
     setError(result.message || result.title)
     toast.fromError(cause, 'order.action')
-  }
+  }, [toast])
 
   const order = orderResult.orderId === orderId ? orderResult.order : null
   const loading = orderResult.orderId !== orderId
@@ -65,7 +65,7 @@ function SellerOrderPage({ orderId }) {
       }
       showOrderError(cause)
     }
-  }, [orderId])
+  }, [orderId, showOrderError])
 
   useEffect(() => {
     let active = true
@@ -93,7 +93,7 @@ function SellerOrderPage({ orderId }) {
     }
     loadOrder()
     return () => { active = false }
-  }, [orderId])
+  }, [orderId, showOrderError])
 
   useEffect(() => {
     let active = true
@@ -110,7 +110,7 @@ function SellerOrderPage({ orderId }) {
         .catch((cause) => { if (active) showOrderError(cause) })
     }
     return () => { active = false }
-  }, [order?.disputeId])
+  }, [order?.disputeId, showOrderError])
 
   if (loading) return <main className="route-loading" role="status">Loading your sale…</main>
   if (!order) {

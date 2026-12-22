@@ -50,7 +50,7 @@ function SellerOrdersPage() {
     }
     loadOrders()
     return () => { active = false }
-  }, [])
+  }, [toast])
 
   async function loadMore() {
     if (!nextBefore || loadingMore) return

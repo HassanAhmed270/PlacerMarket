@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './lib/api.js'
 import WorkspaceFrame, { ErrorMessage } from './WorkspaceFrame.jsx'
 import { getSeoValidation } from './lib/seoValidation.js'
@@ -42,25 +42,6 @@ function ProtectedWorkspace({ path, onSignOut, role }) {
     : <WorkspaceFrame><h1>Sign in to continue</h1><p>Your secure session has expired.</p><a className="button button-primary" href="/login">Sign in</a></WorkspaceFrame>
   if (path === '/seller/listings') return <SellerAccess key={token} onSignOut={onSignOut} />
   if (path === '/moderation') {
-    const filteredListings = filterSellerListings(listings, listingStatus)
-    const statusCounts = {
-      all: listings.length,
-      draft: listings.filter((item) => item.status === 'draft').length,
-      review: listings.filter((item) => item.status === 'pending_review').length,
-      live: listings.filter((item) => ['published', 'live'].includes(item.status)).length,
-      sold: listings.filter((item) => item.status === 'sold').length,
-      changes: listings.filter((item) => ['rejected', 'unpublished'].includes(item.status)).length,
-    }
-
-    function changeListingStatus(status) {
-      setListingStatus(status)
-      const params = new URLSearchParams(window.location.search)
-      if (status === 'all') params.delete('status')
-      else params.set('status', status)
-      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params}` : ''}${window.location.hash}`
-      window.history.replaceState({}, '', nextUrl)
-    }
-
     return (
       <Suspense fallback={<WorkspaceFrame onSignOut={onSignOut}><p role="status">Loading moderation tools…</p></WorkspaceFrame>}>
         <ModerationWorkspace onSignOut={onSignOut} role={role} />
@@ -154,11 +135,11 @@ function SellerListings({ onSignOut }) {
   const seoPreviewRequest = useRef(0)
   const mainCategoryRequest = useRef(0)
 
-  function showListingError(cause, context = 'listing.save') {
+  const showListingError = useCallback((cause, context = 'listing.save') => {
     const result = humanizeError(cause, context)
     setError(result.message || result.title)
     toast.fromError(cause, context)
-  }
+  }, [toast])
   const subCategoryRequest = useRef(0)
   const submitListingOnce = useRef(createSingleFlight()).current
   const pendingDraft = useRef({ id: '' })
@@ -327,12 +308,6 @@ function SellerListings({ onSignOut }) {
   }, [categoryRetry])
 
   useEffect(() => {
-    if (window.location.hash === '#create-listing' || new URLSearchParams(window.location.search).get('draft')) {
-      setCreateOpen(true)
-    }
-  }, [])
-
-  useEffect(() => {
     const draftId = new URLSearchParams(window.location.search).get('draft')
     if (!draftId || editingDraft) return
     const draft = listings.find((item) => item.id === draftId && item.status === 'draft')
@@ -354,7 +329,7 @@ function SellerListings({ onSignOut }) {
         if (active) setRevisions(Object.fromEntries(history))
       }).catch((cause) => { if (active) showListingError(cause, 'listing.save') })
     return () => { active = false }
-  }, [])
+  }, [showListingError])
 
   function retryCategories() {
     setCategoriesState('loading')
@@ -634,6 +609,25 @@ function SellerListings({ onSignOut }) {
     try { await api.withdrawListingRevision(revisionId); setMessage('Pending revision withdrawn.'); await refresh() }
     catch (cause) { showListingError(cause, 'listing.save') }
     finally { setBusy(false) }
+  }
+
+  const filteredListings = filterSellerListings(listings, listingStatus)
+  const statusCounts = {
+    all: listings.length,
+    draft: listings.filter((item) => item.status === 'draft').length,
+    review: listings.filter((item) => item.status === 'pending_review').length,
+    live: listings.filter((item) => ['published', 'live'].includes(item.status)).length,
+    sold: listings.filter((item) => item.status === 'sold').length,
+    changes: listings.filter((item) => ['rejected', 'unpublished'].includes(item.status)).length,
+  }
+
+  function changeListingStatus(status) {
+    setListingStatus(status)
+    const params = new URLSearchParams(window.location.search)
+    if (status === 'all') params.delete('status')
+    else params.set('status', status)
+    const nextUrl = `${window.location.pathname}${params.toString() ? `?${params}` : ''}${window.location.hash}`
+    window.history.replaceState({}, '', nextUrl)
   }
 
   return (
