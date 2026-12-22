@@ -15,11 +15,13 @@ import {
   getDisputeFlowLabel,
   getReviewFlowLabel,
   getReturnFlowLabel,
-  getOrderFlowError,
   getSellerOrderAllowedActions,
 } from './lib/orderFlows.js'
+import { useToast } from './components/toastContext.js'
+import { humanizeError } from './lib/humanizeError.js'
 
 function SellerOrderPage({ orderId }) {
+  const toast = useToast()
   const [orderResult, setOrderResult] = useState({ orderId: null, order: null })
   const [error, setError] = useState('')
   const [now, setNow] = useState(null)
@@ -33,6 +35,11 @@ function SellerOrderPage({ orderId }) {
   const [partyEvidence, setPartyEvidence] = useState({ disputeId: null, items: [] })
   const [reviewRating, setReviewRating] = useState('')
   const [reviewBody, setReviewBody] = useState('')
+  function showOrderError(cause) {
+    const result = humanizeError(cause, 'order.action')
+    setError(result.message || result.title)
+    toast.fromError(cause, 'order.action')
+  }
 
   const order = orderResult.orderId === orderId ? orderResult.order : null
   const loading = orderResult.orderId !== orderId
@@ -56,7 +63,7 @@ function SellerOrderPage({ orderId }) {
         window.location.replace(`/login?${new URLSearchParams({ returnTo })}`)
         return
       }
-      setError(getOrderFlowError(cause))
+      showOrderError(cause)
     }
   }, [orderId])
 
@@ -81,7 +88,7 @@ function SellerOrderPage({ orderId }) {
           return
         }
         setOrderResult({ orderId, order: null })
-        setError(getOrderFlowError(cause))
+        showOrderError(cause)
       }
     }
     loadOrder()
@@ -100,7 +107,7 @@ function SellerOrderPage({ orderId }) {
             })
           }
         })
-        .catch((cause) => { if (active) setError(getOrderFlowError(cause)) })
+        .catch((cause) => { if (active) showOrderError(cause) })
     }
     return () => { active = false }
   }, [order?.disputeId])
@@ -139,7 +146,7 @@ function SellerOrderPage({ orderId }) {
       setSuccess('Your return response was sent. The Admin will decide the return.')
       await refreshOrder()
     } catch (cause) {
-      setError(getOrderFlowError(cause))
+      showOrderError(cause)
     } finally {
       setBusyAction('')
     }
@@ -161,7 +168,7 @@ function SellerOrderPage({ orderId }) {
       setCounterEvidenceUrl('')
       await refreshOrder()
     } catch (cause) {
-      setError(getOrderFlowError(cause))
+      showOrderError(cause)
     } finally {
       setBusyAction('')
     }
@@ -184,7 +191,7 @@ function SellerOrderPage({ orderId }) {
       setSuccess('Your additional evidence was submitted.')
       await refreshOrder()
     } catch (cause) {
-      setError(getOrderFlowError(cause))
+      showOrderError(cause)
     } finally {
       setBusyAction('')
     }
@@ -206,7 +213,7 @@ function SellerOrderPage({ orderId }) {
       setReviewBody('')
       await refreshOrder()
     } catch (cause) {
-      setError(getOrderFlowError(cause))
+      showOrderError(cause)
     } finally {
       setBusyAction('')
     }
