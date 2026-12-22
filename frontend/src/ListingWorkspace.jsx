@@ -633,10 +633,11 @@ function SellerListings({ onSignOut }) {
   return (
     <WorkspaceFrame onSignOut={onSignOut}>
       <section className={`listing-panel seller-create-panel${createOpen ? ' is-open' : ''}`}>
-        <button className="seller-create-toggle" type="button" aria-expanded={createOpen} onClick={() => setCreateOpen((open) => !open)}>New listing</button>
+        <button className="seller-create-toggle" type="button" aria-expanded={createOpen} aria-controls="create-listing-form" onClick={() => setCreateOpen((open) => !open)}>{createOpen ? 'Close form' : 'New listing'}</button>
         <p className="eyebrow">Seller studio</p><h1>Create a listing</h1>
         <p>Fill the required photo slots, wait for processing, then submit the listing for review.</p>
         <ErrorMessage>{error}</ErrorMessage>{message && <p role="status">{message}</p>}{uploadState && <p role="status">{uploadState}</p>}
+        <div id="create-listing-form" className="seller-create-form-wrapper">
         <form id="create-listing" className="listing-form" onSubmit={createAndSubmit} onChange={updateSeoValidation}>
           <fieldset className="listing-form-fields" disabled={Boolean(draftId)}>
           <legend>Listing details, measurements, and photos</legend>
@@ -758,6 +759,7 @@ function SellerListings({ onSignOut }) {
           </fieldset>
           <button className="button button-primary" disabled={busy || Boolean(draftId) || categoriesState !== 'ready' || subCategoriesState !== 'ready' || !selectedSubCategoryId || sizeOptionsState !== 'ready' || (isSizeRequired(sizeSystem, selectedCondition) && sizeOptions.length === 0)}>{busy ? 'Working…' : draftId ? 'Draft saved — check My listings' : 'Create and submit'}</button>
         </form>
+        </div>
       </section>
 
       <section className="listing-panel"><p className="eyebrow">Seller studio</p><h2>My listings</h2>

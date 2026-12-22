@@ -105,9 +105,9 @@
 .seller-row-photo-placeholder { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; background: var(--color-sand); }
 
 @media (max-width: 767px) {
-  .seller-create-toggle { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; border: 1px solid var(--cream-200); border-radius: 10px; background: var(--green-950); color: var(--cream-50); font-weight: 800; }
-  .seller-create-panel > .listing-form { display: block; }
-  .seller-create-panel:not(.is-open) > .listing-form { display: none; }
+  .seller-create-toggle { display: flex; width: 100%; min-height: 44px; margin-bottom: 12px; align-items: center; justify-content: center; border: 1px solid var(--cream-200); border-radius: 10px; background: var(--green-950); color: var(--cream-50); font-weight: 800; }
+  .seller-create-panel > .seller-create-form-wrapper { display: block; }
+  .seller-create-panel:not(.is-open) > .seller-create-form-wrapper { display: none; }
   .seller-area-shell { display: block; width: calc(100% - 32px); margin: 16px auto 88px; }
   .seller-area-sidebar { display: none; }
   .seller-dashboard-heading { align-items: center; }
