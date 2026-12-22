@@ -14,7 +14,6 @@ function HomePage({ user }) {
   const [categoryState, setCategoryState] = useState('loading')
   const [listings, setListings] = useState([])
   const [listingState, setListingState] = useState('loading')
-  const [listingError, setListingError] = useState('')
   const [listingRetry, setListingRetry] = useState(0)
   const sellerPromo = getHomeSellerPromo(user)
 
@@ -37,7 +36,6 @@ function HomePage({ user }) {
       })
       .catch((cause) => {
         if (!active) return
-        setListingError(cause.message)
         setListingState('error')
         toast.fromError(cause, 'browse')
       })

@@ -13,7 +13,7 @@ function lookupName(lookups, key, id) {
   return list.find((item) => String(item.id) === String(id))?.name || list.find((item) => String(item.id) === String(id))?.value || ''
 }
 
-export function activeFilterChips({ query = '', filters = {}, sizes = [], lookups = {} } = {}) {
+export function activeFilterChips({ filters = {}, sizes = [], lookups = {} } = {}) {
   const chips = []
   const add = (key, label) => { if (label) chips.push({ key, label, remove: key }) }
   if (filters.mainCategoryId) add('mainCategoryId', lookupName(lookups, 'categories', filters.mainCategoryId))

@@ -6,7 +6,7 @@ import { POLL_INTERVALS, schedulePolling } from './lib/polling.js'
 import { getMessageErrorMessage } from './lib/seoValidation.js'
 import { formatPakistanDate } from './lib/pakistanTime.js'
 import { humanizeError } from './lib/humanizeError.js'
-import { useToast } from './components/Toast.jsx'
+import { useToast } from './components/toastContext.js'
 
 const ListingReviews = lazy(() => import('./ListingReviews.jsx'))
 
