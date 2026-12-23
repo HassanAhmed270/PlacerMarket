@@ -4,7 +4,7 @@ import HomePage from './HomePage.jsx'
 import AuthScreen from './AuthScreen.jsx'
 import { api } from './lib/api.js'
 import { getBuyDestination } from './lib/browse.js'
-import { canAccess } from './lib/navigation.js'
+import { canAccess, isPublicRoute } from './lib/navigation.js'
 import { decideSessionSync, postSignInDestination } from './lib/sessionSync.js'
 import AuthenticatorSetup from './AuthenticatorSetup.jsx'
 import './App.css'
@@ -57,6 +57,29 @@ function CheckoutSoonPage() {
 
   if (!allowed) return <main className="route-loading" role="status">{error || 'Checking your account…'}</main>
   return <main className="checkout-soon"><p className="eyebrow">Poshaak marketplace</p><h1>Payments are off</h1><p>No reservation or payment has been made. Please return to the listing and try again later.</p><a className="button button-secondary" href={listingPath.startsWith('/listing/') && !listingPath.startsWith('//') ? listingPath : '/'}>Return to listing</a></main>
+}
+
+function SessionSkeleton() {
+  return (
+    <main className="session-skeleton" role="status" aria-label="Restoring your account session">
+      <span className="sr-only">Restoring your account session…</span>
+      <div className="session-skeleton-content" aria-hidden="true">
+        <span className="session-skeleton-line session-skeleton-title" />
+        <div className="session-skeleton-columns">
+          <section className="session-skeleton-panel">
+            <span className="session-skeleton-line" />
+            <span className="session-skeleton-line session-skeleton-short" />
+            <span className="session-skeleton-block" />
+          </section>
+          <aside className="session-skeleton-panel session-skeleton-aside">
+            <span className="session-skeleton-line" />
+            <span className="session-skeleton-line session-skeleton-short" />
+            <span className="session-skeleton-block session-skeleton-short" />
+          </aside>
+        </div>
+      </div>
+    </main>
+  )
 }
 
 function App() {
@@ -240,8 +263,11 @@ function App() {
     )
   }
 
-  if (sessionState === 'loading') {
-    return <main className="route-loading" role="status">Restoring your account session…</main>
+  const publicRoute = isPublicRoute(path) &&
+    !(path === '/' && new URLSearchParams(window.location.search).has('paymentReturn'))
+
+  if (sessionState === 'loading' && !publicRoute) {
+    return <SiteLayout sessionChecking><SessionSkeleton /></SiteLayout>
   }
   if (sessionState === 'enrollmentRequired') {
     return (
@@ -302,7 +328,7 @@ function App() {
         : <a className="button button-secondary" href={destination}>{destination === '/sell' ? 'Sell with us' : 'Return home'}</a>}
     </main>
   } else if (authRoutes.has(path)) {
-    page = <AuthScreen />
+    page = <AuthScreen sessionChecking={sessionState === 'loading'} />
   } else if (path === '/') {
     const paymentReturn = new URLSearchParams(window.location.search).get('paymentReturn')
     page = paymentReturn ? <PaymentReturnPage orderId={paymentReturn} /> : <HomePage user={user} />
@@ -369,7 +395,7 @@ function App() {
   }
 
   return (
-    <SiteLayout user={user} onSignOut={signOut} signOutError={signOutError}>
+    <SiteLayout user={user} onSignOut={signOut} signOutError={signOutError} sessionChecking={sessionState === 'loading'}>
       <Suspense fallback={<main className="route-loading" role="status">Loading page…</main>}>
         {page}
       </Suspense>

@@ -8,7 +8,7 @@ import { useToast } from './components/toastContext.js'
 
 const AccountWorkspace = lazy(() => import('./AccountWorkspace.jsx'))
 
-function AuthScreen() {
+function AuthScreen({ sessionChecking = false }) {
   const toast = useToast()
   const [path, setPath] = useState(window.location.pathname)
   const [verificationEmail, setVerificationEmail] = useState(() => new URLSearchParams(window.location.search).get('email') || '')
@@ -22,6 +22,7 @@ function AuthScreen() {
   const [staffFactor, setStaffFactor] = useState(false)
   const [attemptId, setAttemptId] = useState('')
   const [accessToken, setAccessToken] = useState(() => (api.isAuthenticated() ? 'session' : ''))
+  const hasAccessToken = Boolean(accessToken || (!sessionChecking && api.isAuthenticated()))
   const [busy, setBusy] = useState(false)
   const [challengeToken, setChallengeToken] = useState('')
   const [cities, setCities] = useState([])
@@ -88,16 +89,6 @@ function AuthScreen() {
   }, [path, cityRetry])
 
   useEffect(() => {
-    if (path !== '/login' && path !== '/account') return undefined
-    if (api.isAuthenticated()) return undefined
-    api.refresh().then((result) => {
-      api.setAccessToken(result.accessToken)
-      setAccessToken(result.accessToken)
-    }).catch(() => {})
-    return undefined
-  }, [path])
-
-  useEffect(() => {
     const onAuthChanged = () => {
       if (!api.isAuthenticated()) setAccessToken('')
     }
@@ -106,13 +97,13 @@ function AuthScreen() {
   }, [])
 
   useEffect(() => {
-    if (path !== '/login' || !accessToken || loginRedirected.current) return undefined
+    if (path !== '/login' || !hasAccessToken || loginRedirected.current) return undefined
     loginRedirected.current = true
     const destination = postSignInDestination(window.location.search)
     window.history.replaceState({}, '', destination)
     window.dispatchEvent(new PopStateEvent('popstate'))
     return undefined
-  }, [path, accessToken])
+  }, [path, hasAccessToken])
 
   useEffect(() => {
     const onPopState = () => {
@@ -154,7 +145,7 @@ function AuthScreen() {
     window.dispatchEvent(new CustomEvent('poshaak:auth-changed', { detail: { freshSignIn } }))
   }
 
-  if (accessToken) {
+  if (hasAccessToken) {
     if (path !== '/account') return <main className="route-loading" role="status">Opening your account…</main>
     return (
       <Suspense fallback={<main className="auth-shell" role="status">Loading your account…</main>}>

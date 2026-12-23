@@ -1,4 +1,5 @@
 import { isValidPositiveChargebackAmount } from './admin.js'
+import { discoveryCache } from './discoveryCache.js'
 import { blobToDataUrl } from './imageData.js'
 
 export const DEV_FAKES_BANNER = Boolean(import.meta.env?.DEV && import.meta.env?.VITE_DEV_FAKES === '1')
@@ -123,6 +124,14 @@ export function createApiClient({
           accessTokenInMemory = session.accessToken
           return session
         })
+        .catch((error) => {
+          if (error.status === 401) {
+            accessTokenInMemory = null
+            authenticatedImageCache.clear()
+            discoveryCache.clear()
+          }
+          throw error
+        })
         .finally(() => { refreshPromise = null })
     }
     return refreshPromise
@@ -181,10 +190,11 @@ export function createApiClient({
     clearAccessToken() {
       accessTokenInMemory = null
       authenticatedImageCache.clear()
+      discoveryCache.clear()
     },
     isAuthenticated() { return Boolean(accessTokenInMemory) },
-    getMainCategories: () => get('catalog/main-categories'),
-    getSubCategories: (id) => get(`catalog/main-categories/${encodeURIComponent(id)}/sub-categories`),
+    getMainCategories: () => discoveryCache.get('categories:main', () => get('catalog/main-categories')),
+    getSubCategories: (id) => discoveryCache.get(`categories:sub:${encodeURIComponent(id)}`, () => get(`catalog/main-categories/${encodeURIComponent(id)}/sub-categories`)),
     getManagedAttributes: (type) => get(`catalog/attributes/${encodeURIComponent(type)}`),
     getManagedAttributeApprovalQueue: () => get('catalog/attribute-approval-queue', { authenticated: true }),
     approveManagedAttribute: (id) => post(`catalog/attributes/${encodeURIComponent(id)}/approve`, {}, { authenticated: true }),
@@ -195,7 +205,10 @@ export function createApiClient({
     getSizeOptions: (subCategoryId) => get(`catalog/size-options${queryString({ subCategoryId })}`),
     getDeliveryCities: () => get('delivery-cities'),
     getSearchVocabulary: () => get('discovery/vocabulary'),
-    getFilteredListings: (filters = {}) => get(`discovery/filter${queryString(filters)}`),
+    getFilteredListings: (filters = {}) => {
+      const query = queryString(filters)
+      return discoveryCache.get(`browse:${query}`, () => get(`discovery/filter${query}`))
+    },
     getShareUrl: (id) => get(`discovery/listings/${encodeURIComponent(id)}/share-url`),
     addFavorite: (id) => post(`discovery/listings/${encodeURIComponent(id)}/favorite`, {}, { authenticated: true }),
     removeFavorite: (id) => send('DELETE', `discovery/listings/${encodeURIComponent(id)}/favorite`, undefined, { authenticated: true }),
@@ -227,7 +240,10 @@ export function createApiClient({
     getListingRevisionQueue: () => get('listings/revision-moderation-queue', { authenticated: true }),
     approveListingRevision: (id) => post(`listings/revisions/${encodeURIComponent(id)}/approve`, {}, { authenticated: true }),
     rejectListingRevision: (id, reason) => post(`listings/revisions/${encodeURIComponent(id)}/reject`, { reason }, { authenticated: true }),
-    getPublicListing: (id) => get(`discovery/listings/${encodeURIComponent(id)}`),
+    getPublicListing: (id) => {
+      const encodedId = encodeURIComponent(id)
+      return discoveryCache.get(`listing:${encodedId}`, () => get(`discovery/listings/${encodedId}`))
+    },
     getListingReviews: (listingKey, options = {}) => {
       if (typeof listingKey !== 'string' || !listingKey.trim()) throw new Error('A listing is required.')
       return get(`discovery/listings/${encodeURIComponent(listingKey)}/reviews${queryString(options)}`)
@@ -366,7 +382,8 @@ export function createApiClient({
     cancelReservationOrder: (id) => post(`orders/${encodeURIComponent(id)}/cancel`, {}, { authenticated: true }),
     searchListings: (input = {}) => {
       const values = typeof input === 'string' ? { q: input } : input
-      return get(`discovery/search${queryString(values)}`)
+      const query = queryString(values)
+      return discoveryCache.get(`search:${query}`, () => get(`discovery/search${query}`))
     },
     getAuthenticatedImage,
     login: (input) => post('users/login', input),

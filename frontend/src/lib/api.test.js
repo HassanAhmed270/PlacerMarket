@@ -72,6 +72,64 @@ test('public search client encodes the query in the existing discovery endpoint'
   assert.deepEqual(result, { items: [], nextCursor: null, hasNextPage: false })
 })
 
+test('public discovery responses are cached while personal API responses are not', async () => {
+  const calls = []
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test/api',
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options })
+      return { ok: true, status: 200, json: async () => ({ items: [] }) }
+    },
+  })
+  client.clearAccessToken()
+  client.setAccessToken('memory-only-token')
+
+  await client.getFilteredListings({ q: 'silk' })
+  await client.getFilteredListings({ q: 'silk' })
+  await client.getFavorites()
+  await client.getFavorites()
+
+  assert.equal(calls.filter(({ url }) => url.includes('/discovery/filter')).length, 1)
+  assert.equal(calls.filter(({ url }) => url.includes('/discovery/favorites')).length, 2)
+  assert.ok(calls.filter(({ url }) => url.includes('/discovery/favorites'))
+    .every(({ options }) => options.headers.Authorization === 'Bearer memory-only-token'))
+})
+
+test('clearing the access token clears cached public discovery data', async () => {
+  let requests = 0
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test/api',
+    fetchImpl: async () => {
+      requests += 1
+      return { ok: true, status: 200, json: async () => [] }
+    },
+  })
+  client.clearAccessToken()
+  await client.getMainCategories()
+  client.clearAccessToken()
+  await client.getMainCategories()
+  assert.equal(requests, 2)
+})
+
+test('a rejected refresh clears cached public discovery data', async () => {
+  let categoryRequests = 0
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test/api',
+    fetchImpl: async (url) => {
+      if (url.endsWith('/users/auth/refresh')) {
+        return { ok: false, status: 401, json: async () => ({ error: 'expired' }) }
+      }
+      categoryRequests += 1
+      return { ok: true, status: 200, json: async () => [] }
+    },
+  })
+  client.clearAccessToken()
+  await client.getMainCategories()
+  await assert.rejects(client.refresh(), (error) => error.status === 401)
+  await client.getMainCategories()
+  assert.equal(categoryRequests, 2)
+})
+
 test('FR-03: city and current-user helpers use the authenticated API contract', async () => {
   const calls = []
   const client = createApiClient({
@@ -259,6 +317,7 @@ test('API client reports non-success responses without exposing response content
     baseUrl: 'http://localhost:3000/api',
     fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({ error: 'database details' }) }),
   })
+  client.clearAccessToken()
 
   await assert.rejects(client.getMainCategories(), (error) => {
     assert.ok(error instanceof ApiError)

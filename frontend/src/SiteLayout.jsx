@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { navigationFor } from './lib/navigation.js'
 
-function SiteHeader({ user, onSignOut, signOutError }) {
+function SiteHeader({ user, onSignOut, signOutError, sessionChecking }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const menuRef = useRef(null)
@@ -10,6 +10,7 @@ function SiteHeader({ user, onSignOut, signOutError }) {
   const nav = navigationFor({ authenticated: Boolean(user), role: user?.role, permissions: user?.permissions })
   const firstName = user?.fullName?.trim().split(/\s+/)[0] || 'Account'
   const profileItems = nav.profileMenu
+  const headerLinks = sessionChecking ? nav.headerLinks.filter((item) => item.href !== '/login') : nav.headerLinks
 
   useEffect(() => {
     if (!menuOpen) return undefined
@@ -82,14 +83,17 @@ function SiteHeader({ user, onSignOut, signOutError }) {
         aria-expanded={mobileSearchOpen}
         onClick={() => setMobileSearchOpen((open) => !open)}
       >Search</button>
-      <a className="mobile-header-account" href={user ? '/account' : '/login'}>{user ? firstName : 'Sign in'}</a>
+      {sessionChecking
+        ? <span className="mobile-header-account-placeholder" aria-hidden="true" />
+        : <a className="mobile-header-account" href={user ? '/account' : '/login'}>{user ? firstName : 'Sign in'}</a>}
       <form className={`site-search${mobileSearchOpen ? ' mobile-search-open' : ''}`} action="/search" role="search">
         <label className="sr-only" htmlFor="site-search">Search the marketplace</label>
         <input ref={mobileSearchRef} id="site-search" name="q" type="search" placeholder="Search clothing, brands…" />
         <button type="submit" aria-label="Search">Search</button>
       </form>
       <nav className="main-nav" aria-label="Main navigation">
-        {nav.headerLinks.map((item) => <a key={item.href} className={item.href === '/sell' ? 'nav-sell' : undefined} href={item.href}>{item.label}</a>)}
+        {headerLinks.map((item) => <a key={item.href} className={item.href === '/sell' ? 'nav-sell' : undefined} href={item.href}>{item.label}</a>)}
+        {sessionChecking && <span className="main-nav-account-placeholder" aria-hidden="true" />}
         {user && <div className="profile-menu" ref={menuRef}>
           <button
             className="profile-menu-trigger"
@@ -130,7 +134,7 @@ function SiteFooter({ user }) {
   )
 }
 
-export function SiteLayout({ children, user, onSignOut, signOutError }) {
+export function SiteLayout({ children, user, onSignOut, signOutError, sessionChecking = false }) {
   const nav = navigationFor({ authenticated: Boolean(user), role: user?.role, permissions: user?.permissions })
   const [pathname, setPathname] = useState(window.location.pathname)
   const [sellerMoreOpen, setSellerMoreOpen] = useState(false)
@@ -191,7 +195,7 @@ export function SiteLayout({ children, user, onSignOut, signOutError }) {
   const sellerRole = user?.role === 'seller' || user?.role === 'admin'
   return (
     <div className="site-shell">
-      <SiteHeader user={user} onSignOut={onSignOut} signOutError={signOutError} />
+      <SiteHeader user={user} onSignOut={onSignOut} signOutError={signOutError} sessionChecking={sessionChecking} />
       {children}
       <SiteFooter user={user} />
       {isSellerRoute && sellerRole ? (
@@ -203,11 +207,13 @@ export function SiteLayout({ children, user, onSignOut, signOutError }) {
       ) : (
       <nav className="bottom-tab-bar" aria-label="Mobile navigation" hidden={hideBottomTabs}>
         {nav.bottomBarItems.map((item) => (
-          <a
-            key={item.href}
-            href={item.href}
-            aria-current={item.href === '/' ? (window.location.pathname === '/' ? 'page' : undefined) : (window.location.pathname === item.href ? 'page' : undefined)}
-          >{item.label}</a>
+          sessionChecking && item.label === 'Account'
+            ? <span key={item.href} className="bottom-tab-account-placeholder" aria-hidden="true" />
+            : <a
+              key={item.href}
+              href={item.href}
+              aria-current={item.href === '/' ? (window.location.pathname === '/' ? 'page' : undefined) : (window.location.pathname === item.href ? 'page' : undefined)}
+            >{item.label}</a>
         ))}
       </nav>
       )}

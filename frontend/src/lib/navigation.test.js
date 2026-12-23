@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canAccess, navigationFor } from './navigation.js'
+import { canAccess, isPublicRoute, navigationFor } from './navigation.js'
 
 test('FR-05a: navigation exposes only role-appropriate links for each account type', () => {
   const guests = navigationFor()
@@ -77,4 +77,23 @@ test('FR-08: seller navigation exposes no admin or duplicate seller links', () =
     assert.deepEqual(nav.sellerBottomItems || [], [])
     assert.deepEqual(nav.sellerMoreItems || [], [])
   }
+})
+
+test('public route classification leaves user-specific areas protected', () => {
+  const cases = [
+    ['/', true],
+    ['/search', true],
+    ['/categories', true],
+    ['/category/clothing', true],
+    ['/listing/listing-1', true],
+    ['/about', true],
+    ['/login', true],
+    ['/register', true],
+    ['/account', false],
+    ['/favorites', false],
+    ['/checkout/listing-1', false],
+    ['/orders', false],
+    ['/seller', false],
+  ]
+  for (const [path, expected] of cases) assert.equal(isPublicRoute(path), expected, path)
 })
