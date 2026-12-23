@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { api } from './lib/api.js'
-import { getCheckoutError } from './lib/checkout.js'
 import {
   getSellerHandoverDeadline,
   getSellerOrderStatusMessage,
@@ -8,10 +7,13 @@ import {
 } from './lib/sellerOrders.js'
 import { getDeliveryOutcomeLabel, getDisputeFlowLabel, getReturnFlowLabel } from './lib/orderFlows.js'
 import { formatPakistanDate } from './lib/pakistanTime.js'
+import { useToast } from './components/toastContext.js'
+import { humanizeError } from './lib/humanizeError.js'
 
 const PAGE_SIZE = 20
 
 function SellerOrdersPage() {
+  const toast = useToast()
   const [orders, setOrders] = useState([])
   const [nextBefore, setNextBefore] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -39,14 +41,16 @@ function SellerOrdersPage() {
           window.location.replace(`/login?${new URLSearchParams({ returnTo })}`)
           return
         }
-        setError(getCheckoutError(cause).message)
+        const result = humanizeError(cause, 'seller.orders')
+        setError(result.message || result.title)
+        toast.fromError(cause, 'seller.orders')
       } finally {
         if (active) setLoading(false)
       }
     }
     loadOrders()
     return () => { active = false }
-  }, [])
+  }, [toast])
 
   async function loadMore() {
     if (!nextBefore || loadingMore) return
@@ -62,7 +66,9 @@ function SellerOrdersPage() {
         window.location.replace(`/login?${new URLSearchParams({ returnTo })}`)
         return
       }
-      setError(getCheckoutError(cause).message)
+      const result = humanizeError(cause, 'seller.orders')
+      setError(result.message || result.title)
+      toast.fromError(cause, 'seller.orders')
     } finally {
       setLoadingMore(false)
     }

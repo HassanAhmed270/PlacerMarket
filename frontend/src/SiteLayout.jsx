@@ -133,6 +133,9 @@ function SiteFooter({ user }) {
 export function SiteLayout({ children, user, onSignOut, signOutError }) {
   const nav = navigationFor({ authenticated: Boolean(user), role: user?.role, permissions: user?.permissions })
   const [pathname, setPathname] = useState(window.location.pathname)
+  const [sellerMoreOpen, setSellerMoreOpen] = useState(false)
+  const moreButtonRef = useRef(null)
+  const moreSheetRef = useRef(null)
 
   useEffect(() => {
     const originalPush = window.history.pushState
@@ -158,13 +161,46 @@ export function SiteLayout({ children, user, onSignOut, signOutError }) {
     }
   }, [])
 
+  useEffect(() => {
+    if (!sellerMoreOpen) return undefined
+    const previousOverflow = document.body.style.overflow
+    const moreButton = moreButtonRef.current
+    document.body.style.overflow = 'hidden'
+    moreSheetRef.current?.querySelector('button, a')?.focus()
+    function onKeyDown(event) {
+      if (event.key === 'Escape') setSellerMoreOpen(false)
+      if (event.key === 'Tab' && moreSheetRef.current) {
+        const items = [...moreSheetRef.current.querySelectorAll('button, a')]
+        const first = items[0]
+        const last = items[items.length - 1]
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      document.removeEventListener('keydown', onKeyDown)
+      moreButton?.focus()
+    }
+  }, [sellerMoreOpen])
+
   const hideBottomTabs = pathname.startsWith('/listing/') || pathname === '/listing' ||
     pathname.startsWith('/checkout/')
+  const isSellerRoute = pathname === '/seller' || pathname.startsWith('/seller/')
+  const sellerRole = user?.role === 'seller' || user?.role === 'admin'
   return (
     <div className="site-shell">
       <SiteHeader user={user} onSignOut={onSignOut} signOutError={signOutError} />
       {children}
       <SiteFooter user={user} />
+      {isSellerRoute && sellerRole ? (
+        <nav className="seller-bottom-bar" aria-label="Seller mobile navigation">
+          {nav.sellerBottomItems.map((item) => item.action === 'more'
+            ? <button ref={moreButtonRef} type="button" key="more" onClick={() => setSellerMoreOpen(true)}>More</button>
+            : <a key={item.href} href={item.href} aria-current={pathname === item.href ? 'page' : undefined}>{item.label}</a>)}
+        </nav>
+      ) : (
       <nav className="bottom-tab-bar" aria-label="Mobile navigation" hidden={hideBottomTabs}>
         {nav.bottomBarItems.map((item) => (
           <a
@@ -174,6 +210,13 @@ export function SiteLayout({ children, user, onSignOut, signOutError }) {
           >{item.label}</a>
         ))}
       </nav>
+      )}
+      {sellerMoreOpen && <div className="seller-more-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSellerMoreOpen(false) }}>
+        <section ref={moreSheetRef} className="seller-more-sheet" role="dialog" aria-modal="true" aria-labelledby="seller-more-title">
+          <header><h2 id="seller-more-title">More</h2><button type="button" aria-label="Close seller menu" onClick={() => setSellerMoreOpen(false)}>×</button></header>
+          {nav.sellerMoreItems.map((item) => <a key={item.href} href={item.href}>{item.label}</a>)}
+        </section>
+      </div>}
     </div>
   )
 }

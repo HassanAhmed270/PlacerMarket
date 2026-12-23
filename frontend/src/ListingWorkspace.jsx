@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './lib/api.js'
 import WorkspaceFrame, { ErrorMessage } from './WorkspaceFrame.jsx'
 import { getSeoValidation } from './lib/seoValidation.js'
@@ -6,6 +6,7 @@ import { canAccessSellerStudio } from './lib/sellerAccess.js'
 import { isSizeRequired, withSizeOption } from './lib/sizeFilters.js'
 import { createSingleFlight, formatSellerPrice, sellerStatusLabel } from './lib/sellerDashboard.js'
 import { blobToDataUrl, isPreviewableImage } from './lib/imageData.js'
+import { filterSellerListings, sellerStatusFromParam } from './lib/sellerShell.js'
 import { humanizeError } from './lib/humanizeError.js'
 import { useToast } from './components/toastContext.js'
 
@@ -64,7 +65,7 @@ function SellerAccess({ onSignOut }) {
       if (active) setState('ready')
     }).catch((cause) => {
       if (!active) return
-      setError(cause.payload?.error || cause.message || 'We could not check your seller access.')
+      setError(humanizeError(cause, 'listing.save').message || humanizeError(cause, 'listing.save').title)
       setState('error')
     })
     return () => { active = false }
@@ -90,6 +91,8 @@ function SellerAccess({ onSignOut }) {
 function SellerListings({ onSignOut }) {
   const toast = useToast()
   const [listings, setListings] = useState([])
+  const [listingStatus, setListingStatus] = useState(() => sellerStatusFromParam(new URLSearchParams(window.location.search).get('status')))
+  const [createOpen, setCreateOpen] = useState(() => window.location.hash === '#create-listing' || Boolean(new URLSearchParams(window.location.search).get('draft')))
   const [categories, setCategories] = useState([])
   const [categoriesState, setCategoriesState] = useState('loading')
   const [categoryError, setCategoryError] = useState('')
@@ -131,6 +134,12 @@ function SellerListings({ onSignOut }) {
   const [attributeChoices, setAttributeChoices] = useState({})
   const seoPreviewRequest = useRef(0)
   const mainCategoryRequest = useRef(0)
+
+  const showListingError = useCallback((cause, context = 'listing.save') => {
+    const result = humanizeError(cause, context)
+    setError(result.message || result.title)
+    toast.fromError(cause, context)
+  }, [toast])
   const subCategoryRequest = useRef(0)
   const submitListingOnce = useRef(createSingleFlight()).current
   const pendingDraft = useRef({ id: '' })
@@ -278,7 +287,7 @@ function SellerListings({ onSignOut }) {
       setMessage('Draft submitted to the moderation queue.')
       await refresh()
     } catch (cause) {
-      setError(cause.payload?.error || cause.message || 'The draft could not be submitted.')
+      showListingError(cause, 'listing.submit')
     } finally {
       setBusy(false)
     }
@@ -292,7 +301,7 @@ function SellerListings({ onSignOut }) {
       setCategoriesState(items.length ? 'ready' : 'empty')
     }).catch((cause) => {
       if (!active) return
-      setCategoryError(cause.payload?.error || cause.message || 'We could not load categories.')
+      setCategoryError(humanizeError(cause, 'listing.save').message || humanizeError(cause, 'listing.save').title)
       setCategoriesState('error')
     })
     return () => { active = false }
@@ -318,9 +327,9 @@ function SellerListings({ onSignOut }) {
         setListings(own)
         const history = await Promise.all(own.filter((item) => item.published_at).map(async (item) => [item.id, await api.getListingRevisions(item.id)]))
         if (active) setRevisions(Object.fromEntries(history))
-      }).catch((cause) => { if (active) setError(cause.payload?.error || cause.message) })
+      }).catch((cause) => { if (active) showListingError(cause, 'listing.save') })
     return () => { active = false }
-  }, [])
+  }, [showListingError])
 
   function retryCategories() {
     setCategoriesState('loading')
@@ -348,7 +357,7 @@ function SellerListings({ onSignOut }) {
       setSubCategoriesState(items.length ? 'ready' : 'empty')
     } catch (cause) {
       if (requestId !== mainCategoryRequest.current) return
-      setSubCategoryError(cause.payload?.error || cause.message || 'We could not load sub-categories.')
+      setSubCategoryError(humanizeError(cause, 'listing.save').message || humanizeError(cause, 'listing.save').title)
       setSubCategoriesState('error')
     }
   }
@@ -370,13 +379,19 @@ function SellerListings({ onSignOut }) {
     ])
     if (requestId !== subCategoryRequest.current) return
     if (fieldsResult.status === 'fulfilled') setFields(fieldsResult.value)
-    else setError(fieldsResult.reason.payload?.error || fieldsResult.reason.message)
+    else {
+      const result = humanizeError(fieldsResult.reason, 'listing.save')
+      setError(result.message || result.title)
+      toast.fromError(fieldsResult.reason, 'listing.save')
+    }
     if (sizesResult.status === 'fulfilled') {
       setSizeSystem(sizesResult.value.sizeSystem)
       setSizeOptions(sizesResult.value.options)
       setSizeOptionsState('ready')
     } else {
-      setSizeOptionsError(sizesResult.reason.payload?.error || sizesResult.reason.message || 'We could not load size options.')
+      const result = humanizeError(sizesResult.reason, 'listing.save')
+      setSizeOptionsError(result.message || result.title)
+      toast.fromError(sizesResult.reason, 'listing.save')
       setSizeOptionsState('error')
     }
   }
@@ -471,13 +486,15 @@ function SellerListings({ onSignOut }) {
       setPhotoFiles({})
       await refresh()
     } catch (cause) {
-      setError(cause.payload?.error || cause.message || 'The listing could not be submitted.')
+      showListingError(cause, 'listing.submit')
       if (pendingDraft.current.id) {
         setMessage(`Draft ${pendingDraft.current.id} was saved. Check My listings before starting another listing; this form cannot resume an incomplete upload.`)
         try {
           await refresh()
         } catch (refreshError) {
-          setError((current) => `${current} Listing refresh failed: ${refreshError.payload?.error || refreshError.message}`)
+          const result = humanizeError(refreshError, 'listing.save')
+          setError((current) => `${current} Listing refresh failed: ${result.message || result.title}`)
+          toast.fromError(refreshError, 'listing.save')
           setMessage(`Draft ${pendingDraft.current.id} was saved, but the listing list could not be refreshed. Refresh My listings before starting another listing.`)
         }
       }
@@ -504,7 +521,7 @@ function SellerListings({ onSignOut }) {
       const result = await api.getSeoRecommendation(details)
       if (requestId === seoPreviewRequest.current) setSeoPreview(result)
     } catch (cause) {
-      if (requestId === seoPreviewRequest.current) setError(cause.payload?.error || cause.message)
+      if (requestId === seoPreviewRequest.current) showListingError(cause, 'listing.save')
     }
   }
 
@@ -551,7 +568,7 @@ function SellerListings({ onSignOut }) {
       setMessage(`Revision ${result.id} is awaiting moderation.`)
       formElement.reset()
       await refresh()
-    } catch (cause) { setError(cause.payload?.error || cause.message) }
+    } catch (cause) { showListingError(cause, 'listing.save') }
     finally { setBusy(false) }
   }
 
@@ -583,23 +600,44 @@ function SellerListings({ onSignOut }) {
         brand: selected.brand || undefined,
       }))
     } catch (cause) {
-      setError(cause.payload?.error || cause.message)
+      showListingError(cause, 'listing.save')
     }
   }
 
   async function withdraw(revisionId) {
     setBusy(true); setError(''); setMessage('')
     try { await api.withdrawListingRevision(revisionId); setMessage('Pending revision withdrawn.'); await refresh() }
-    catch (cause) { setError(cause.payload?.error || cause.message) }
+    catch (cause) { showListingError(cause, 'listing.save') }
     finally { setBusy(false) }
+  }
+
+  const filteredListings = filterSellerListings(listings, listingStatus)
+  const statusCounts = {
+    all: listings.length,
+    draft: listings.filter((item) => item.status === 'draft').length,
+    review: listings.filter((item) => item.status === 'pending_review').length,
+    live: listings.filter((item) => ['published', 'live'].includes(item.status)).length,
+    sold: listings.filter((item) => item.status === 'sold').length,
+    changes: listings.filter((item) => ['rejected', 'unpublished'].includes(item.status)).length,
+  }
+
+  function changeListingStatus(status) {
+    setListingStatus(status)
+    const params = new URLSearchParams(window.location.search)
+    if (status === 'all') params.delete('status')
+    else params.set('status', status)
+    const nextUrl = `${window.location.pathname}${params.toString() ? `?${params}` : ''}${window.location.hash}`
+    window.history.replaceState({}, '', nextUrl)
   }
 
   return (
     <WorkspaceFrame onSignOut={onSignOut}>
-      <section className="listing-panel">
+      <section className={`listing-panel seller-create-panel${createOpen ? ' is-open' : ''}`}>
+        <button className="seller-create-toggle" type="button" aria-expanded={createOpen} aria-controls="create-listing-form" onClick={() => setCreateOpen((open) => !open)}>{createOpen ? 'Close form' : 'New listing'}</button>
         <p className="eyebrow">Seller studio</p><h1>Create a listing</h1>
         <p>Fill the required photo slots, wait for processing, then submit the listing for review.</p>
         <ErrorMessage>{error}</ErrorMessage>{message && <p role="status">{message}</p>}{uploadState && <p role="status">{uploadState}</p>}
+        <div id="create-listing-form" className="seller-create-form-wrapper">
         <form id="create-listing" className="listing-form" onSubmit={createAndSubmit} onChange={updateSeoValidation}>
           <fieldset className="listing-form-fields" disabled={Boolean(draftId)}>
           <legend>Listing details, measurements, and photos</legend>
@@ -721,13 +759,24 @@ function SellerListings({ onSignOut }) {
           </fieldset>
           <button className="button button-primary" disabled={busy || Boolean(draftId) || categoriesState !== 'ready' || subCategoriesState !== 'ready' || !selectedSubCategoryId || sizeOptionsState !== 'ready' || (isSizeRequired(sizeSystem, selectedCondition) && sizeOptions.length === 0)}>{busy ? 'Working…' : draftId ? 'Draft saved — check My listings' : 'Create and submit'}</button>
         </form>
+        </div>
       </section>
 
       <section className="listing-panel"><p className="eyebrow">Seller studio</p><h2>My listings</h2>
-        <button className="text-button" type="button" onClick={() => refresh().catch((cause) => setError(cause.message))}>Refresh</button>
-        {listings.length === 0 ? <p>No listings yet.</p> : <ul className="workspace-list">{listings.map((item) => {
+        <button className="text-button" type="button" onClick={() => refresh().catch((cause) => { setError(humanizeError(cause, 'listing.save').message || humanizeError(cause, 'listing.save').title); toast.fromError(cause, 'listing.save') })}>Refresh</button>
+        <div className="seller-listing-status-chips" aria-label="Listing status filters">
+          {[['all','All'],['draft','Drafts'],['review','In review'],['live','Live'],['sold','Sold'],['changes','Changes requested']].map(([status, label]) => (
+            <button type="button" key={status} aria-pressed={listingStatus === status} onClick={() => changeListingStatus(status)}>
+              {label} [{statusCounts[status]}]
+            </button>
+          ))}
+        </div>
+        {filteredListings.length === 0 ? <p>No listings match this status.</p> : <ul className="workspace-list">{filteredListings.map((item) => {
           const pending = (revisions[item.id] || []).find((revision) => revision.status === 'pending_review')
           return <li key={item.id} className="seller-listing-row">
+            {item.coverImageUrl || item.images?.[0]?.image_url
+              ? <img className="seller-row-photo" src={item.coverImageUrl || item.images[0].image_url} alt="" width="56" height="56" />
+              : <span className="seller-row-photo-placeholder" aria-label="No photo" />}
             <strong>{item.title}</strong>
             <span className={`seller-status seller-status-${item.status}`}>{sellerStatusLabel(item.status)}</span>
             <span>{formatSellerPrice(item.asking_price)}</span>
