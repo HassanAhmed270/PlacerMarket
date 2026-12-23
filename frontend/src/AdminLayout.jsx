@@ -24,14 +24,13 @@ export default function AdminLayout({ children, onLogout, role, path }) {
   const navigationGroups = groups.filter((group) => group.label !== 'My account')
   const accountLinks = groups.find((group) => group.label === 'My account')?.links || []
   const pageLabel = currentPageLabel(groups, path)
+  const activeNavigationGroup = navigationGroups.find((group) =>
+    group.links.some((link) => pathMatchesLink(path, link.href))
+  )?.label
   const quickLinks = mobileBarItems(groups, (href) => canAccess(href, { role }))
   const brandHref = role === 'moderator' ? '/admin/listing-review' : '/admin'
 
-  const [openGroups, setOpenGroups] = useState(() => new Set(
-    navigationGroups
-      .filter((group) => group.links.some((link) => pathMatchesLink(path, link.href)))
-      .map((group) => group.label),
-  ))
+  const [openGroups, setOpenGroups] = useState(() => new Set())
 
   useEffect(() => {
     if (!menuOpen) return undefined
@@ -109,7 +108,7 @@ export default function AdminLayout({ children, onLogout, role, path }) {
 
   function renderGroup(group) {
     const id = groupId(group.label)
-    const expanded = menuOpen || openGroups.has(group.label)
+    const expanded = menuOpen || activeNavigationGroup === group.label || openGroups.has(group.label)
     return (
       <section key={group.label} className="admin-nav-group">
         <h2>
