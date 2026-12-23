@@ -22,6 +22,7 @@ function AuthScreen({ sessionChecking = false }) {
   const [staffFactor, setStaffFactor] = useState(false)
   const [attemptId, setAttemptId] = useState('')
   const [accessToken, setAccessToken] = useState(() => (api.isAuthenticated() ? 'session' : ''))
+  const hasAccessToken = Boolean(accessToken || (!sessionChecking && api.isAuthenticated()))
   const [busy, setBusy] = useState(false)
   const [challengeToken, setChallengeToken] = useState('')
   const [cities, setCities] = useState([])
@@ -88,13 +89,6 @@ function AuthScreen({ sessionChecking = false }) {
   }, [path, cityRetry])
 
   useEffect(() => {
-    if (path !== '/login' && path !== '/account') return undefined
-    if (sessionChecking) return undefined
-    setAccessToken(api.isAuthenticated() ? 'session' : '')
-    return undefined
-  }, [path, sessionChecking])
-
-  useEffect(() => {
     const onAuthChanged = () => {
       if (!api.isAuthenticated()) setAccessToken('')
     }
@@ -103,13 +97,13 @@ function AuthScreen({ sessionChecking = false }) {
   }, [])
 
   useEffect(() => {
-    if (path !== '/login' || !accessToken || loginRedirected.current) return undefined
+    if (path !== '/login' || !hasAccessToken || loginRedirected.current) return undefined
     loginRedirected.current = true
     const destination = postSignInDestination(window.location.search)
     window.history.replaceState({}, '', destination)
     window.dispatchEvent(new PopStateEvent('popstate'))
     return undefined
-  }, [path, accessToken])
+  }, [path, hasAccessToken])
 
   useEffect(() => {
     const onPopState = () => {
@@ -151,7 +145,7 @@ function AuthScreen({ sessionChecking = false }) {
     window.dispatchEvent(new CustomEvent('poshaak:auth-changed', { detail: { freshSignIn } }))
   }
 
-  if (accessToken) {
+  if (hasAccessToken) {
     if (path !== '/account') return <main className="route-loading" role="status">Opening your account…</main>
     return (
       <Suspense fallback={<main className="auth-shell" role="status">Loading your account…</main>}>

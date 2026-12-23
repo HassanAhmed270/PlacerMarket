@@ -35,7 +35,7 @@ test('FR-74: front, back, and detail photo inputs are required', () => {
 
 test('FR-83c: /login does not redirect to /account while authenticator enrollment is required', () => {
   assert.match(appSource, /sessionState === 'enrollmentRequired'/)
-  assert.match(authScreenSource, /if \(path !== '\/login' \|\| !accessToken \|\| loginRedirected\.current\)/)
+  assert.match(authScreenSource, /if \(path !== '\/login' \|\| !hasAccessToken \|\| loginRedirected\.current\)/)
   assert.match(authScreenSource, /poshaak:auth-changed/)
 })
 
@@ -52,7 +52,7 @@ test('public routes render during session restore while protected routes retain 
   assert.match(appSource, /const publicRoute = isPublicRoute\(path\) &&\s*!\(path === '\/' && new URLSearchParams\(window\.location\.search\)\.has\('paymentReturn'\)\)/)
   assert.match(appSource, /sessionChecking=\{sessionState === 'loading'\}/)
   assert.doesNotMatch(appSource, /if \(sessionState === 'loading'\) \{\s*return <main className="route-loading" role="status">Restoring your account session/)
-  assert.match(authScreenSource, /if \(sessionChecking\) return undefined/)
+  assert.doesNotMatch(authScreenSource, /api\.refresh\(/)
 })
 
 test('FR-83c: post-sign-in navigation uses the returnTo helper in normal and enrollment flows', () => {
@@ -62,11 +62,8 @@ test('FR-83c: post-sign-in navigation uses the returnTo helper in normal and enr
 })
 
 test('FR-83c: AuthScreen waits for App session restore without issuing a duplicate refresh', () => {
-  const sessionEffect = authScreenSource.match(/useEffect\(\(\) => \{\s*if \(path !== '\/login'.*?\n  \}, \[path, sessionChecking\]\)/s)?.[0]
-  assert.ok(sessionEffect)
-  assert.match(sessionEffect, /if \(sessionChecking\) return undefined/)
-  assert.match(sessionEffect, /setAccessToken\(api\.isAuthenticated\(\) \? 'session' : ''\)/)
-  assert.doesNotMatch(sessionEffect, /api\.refresh\(|acceptAccessToken|poshaak:auth-changed/)
+  assert.match(authScreenSource, /const hasAccessToken = Boolean\(accessToken \|\| \(!sessionChecking && api\.isAuthenticated\(\)\)\)/)
+  assert.doesNotMatch(authScreenSource, /api\.refresh\(/)
   assert.match(authScreenSource, /useState\(\(\) => \(api\.isAuthenticated\(\) \? 'session' : ''\)\)/)
   assert.match(appSource, /if \(syncInFlight\.current\) return/)
 })
@@ -103,7 +100,7 @@ test('FR-83c: App sign-out dispatches popstate after replacing the route', () =>
 })
 
 test('FR-83c: signed-in /login redirects once using a safe replaced destination', () => {
-  const redirectEffect = authScreenSource.match(/useEffect\(\(\) => \{\s*if \(path !== '\/login' \|\| !accessToken \|\| loginRedirected\.current\) return undefined[\s\S]*?\n  \}, \[path, accessToken\]\)/)?.[0]
+  const redirectEffect = authScreenSource.match(/useEffect\(\(\) => \{\s*if \(path !== '\/login' \|\| !hasAccessToken \|\| loginRedirected\.current\) return undefined[\s\S]*?\n  \}, \[path, hasAccessToken\]\)/)?.[0]
   assert.ok(redirectEffect)
   assert.match(redirectEffect, /postSignInDestination\(window\.location\.search\)/)
   assert.match(redirectEffect, /window\.history\.replaceState/)
