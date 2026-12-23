@@ -39,12 +39,20 @@ test('FR-83c: /login does not redirect to /account while authenticator enrollmen
   assert.match(authScreenSource, /poshaak:auth-changed/)
 })
 
-test('FR-83c: admin routes render before session loading and skip mount refresh', () => {
+test('FR-83c: admin routes render before protected session loading and skip mount refresh', () => {
   const adminBranchIndex = appSource.indexOf("if (path === '/admin' || path.startsWith('/admin/'))")
-  const loadingIndex = appSource.indexOf("if (sessionState === 'loading')")
+  const loadingIndex = appSource.indexOf("if (sessionState === 'loading' && !publicRoute)")
   assert.ok(adminBranchIndex >= 0)
   assert.ok(loadingIndex > adminBranchIndex)
   assert.match(appSource, /if \(currentPath === '\/admin' \|\| currentPath\.startsWith\('\/admin\/'\)\) return undefined/)
+})
+
+test('public routes render during session restore while protected routes retain a page skeleton', () => {
+  assert.match(appSource, /if \(sessionState === 'loading' && !publicRoute\) \{\s*return <SiteLayout sessionChecking><SessionSkeleton \/><\/SiteLayout>/)
+  assert.match(appSource, /const publicRoute = isPublicRoute\(path\) &&\s*!\(path === '\/' && new URLSearchParams\(window\.location\.search\)\.has\('paymentReturn'\)\)/)
+  assert.match(appSource, /sessionChecking=\{sessionState === 'loading'\}/)
+  assert.doesNotMatch(appSource, /if \(sessionState === 'loading'\) \{\s*return <main className="route-loading" role="status">Restoring your account session/)
+  assert.match(authScreenSource, /if \(sessionChecking\) return undefined/)
 })
 
 test('FR-83c: post-sign-in navigation uses the returnTo helper in normal and enrollment flows', () => {
@@ -54,12 +62,13 @@ test('FR-83c: post-sign-in navigation uses the returnTo helper in normal and enr
 })
 
 test('FR-83c: AuthScreen mount restore does not dispatch and App guards sync re-entry', () => {
-  assert.match(authScreenSource, /if \(api\.isAuthenticated\(\)\) return undefined/)
-  const restoreEffect = authScreenSource.match(/useEffect\(\(\) => \{\s*if \(path !== '\/login'.*?\n  \}, \[path\]\)/s)?.[0]
+  const restoreEffect = authScreenSource.match(/useEffect\(\(\) => \{\s*if \(path !== '\/login'.*?\n  \}, \[path, sessionChecking\]\)/s)?.[0]
   assert.ok(restoreEffect)
+  assert.match(restoreEffect, /if \(sessionChecking\) return undefined/)
+  assert.match(restoreEffect, /if \(api\.isAuthenticated\(\)\) \{\s*setAccessToken\('session'\)\s*return undefined/)
   assert.doesNotMatch(restoreEffect, /acceptAccessToken|poshaak:auth-changed/)
   assert.match(authScreenSource, /useState\(\(\) => \(api\.isAuthenticated\(\) \? 'session' : ''\)\)/)
-  assert.match(restoreEffect, /if \(api\.isAuthenticated\(\)\) return undefined/)
+  assert.match(restoreEffect, /api\.refresh\(\)\.then/)
   assert.match(appSource, /if \(syncInFlight\.current\) return/)
 })
 

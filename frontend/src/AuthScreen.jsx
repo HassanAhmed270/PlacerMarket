@@ -8,7 +8,7 @@ import { useToast } from './components/toastContext.js'
 
 const AccountWorkspace = lazy(() => import('./AccountWorkspace.jsx'))
 
-function AuthScreen() {
+function AuthScreen({ sessionChecking = false }) {
   const toast = useToast()
   const [path, setPath] = useState(window.location.pathname)
   const [verificationEmail, setVerificationEmail] = useState(() => new URLSearchParams(window.location.search).get('email') || '')
@@ -89,13 +89,17 @@ function AuthScreen() {
 
   useEffect(() => {
     if (path !== '/login' && path !== '/account') return undefined
-    if (api.isAuthenticated()) return undefined
+    if (sessionChecking) return undefined
+    if (api.isAuthenticated()) {
+      setAccessToken('session')
+      return undefined
+    }
     api.refresh().then((result) => {
       api.setAccessToken(result.accessToken)
       setAccessToken(result.accessToken)
     }).catch(() => {})
     return undefined
-  }, [path])
+  }, [path, sessionChecking])
 
   useEffect(() => {
     const onAuthChanged = () => {

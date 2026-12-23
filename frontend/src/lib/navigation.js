@@ -58,6 +58,15 @@ const ADMIN_GROUPS = [
   },
 ]
 
+const PUBLIC_AUTH_ROUTES = new Set(['/login', '/register', '/forgot-password', '/reset-password', '/verify-email'])
+const PUBLIC_STATIC_ROUTES = new Set(['/about', '/how-it-works', '/terms', '/privacy', '/help', '/contact'])
+
+export function isPublicRoute(path) {
+  return path === '/' || path === '/search' || path === '/categories' ||
+    path.startsWith('/category/') || path.startsWith('/listing/') ||
+    PUBLIC_AUTH_ROUTES.has(path) || PUBLIC_STATIC_ROUTES.has(path)
+}
+
 function permissionsFor(role, permissions) {
   if (Array.isArray(permissions)) return new Set(permissions)
   if (role === 'admin') return null
