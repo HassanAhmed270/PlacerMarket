@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from './lib/api.js'
 import { getCheckoutError, getOrderStatusMessage, PAYMENT_POLL_INTERVAL_MS, PAYMENT_POLL_MAX_DURATION_MS, shouldStopPaymentPolling } from './lib/checkout.js'
 import { schedulePolling } from './lib/polling.js'
+import './OrderPages.css'
 
 function PaymentReturnPage({ orderId }) {
   const [summary, setSummary] = useState(null)
@@ -74,18 +75,20 @@ function PaymentReturnPage({ orderId }) {
 
   const status = summary ? getOrderStatusMessage(summary) : null
   const failed = summary && status.title === 'Payment failed'
+  const message = error
+    || (timedOut && !status?.final
+      ? 'Payment is still unconfirmed. Check the order status again shortly.'
+      : status?.message || 'Checking the payment status with the marketplace. Returning from checkout does not confirm payment.')
+  const showOrderLink = status?.final || timedOut || error
 
   return (
     <main className="payment-return-page">
-      <section className="order-panel" aria-labelledby="payment-return-title">
+      <section className="order-panel payment-return-card" aria-labelledby="payment-return-title">
         <p className="eyebrow">Payment update</p>
         <h1 id="payment-return-title">{status?.title || 'Confirming your payment'}</h1>
-        {!status?.final && <p role="status">Checking the payment status with the marketplace. Returning from checkout does not confirm payment.</p>}
-        {status?.message && <p className="order-status-copy" role="status">{status.message}</p>}
-        {error && <p className="checkout-error" role="alert">{error}</p>}
-        {timedOut && !status?.final && <p className="checkout-error" role="status">Payment is still unconfirmed. Check the order status again shortly.</p>}
+        <p className={error || (timedOut && !status?.final) ? 'checkout-error' : 'order-status-copy'} role={error ? 'alert' : 'status'}>{message}</p>
         {failed && <a className="button button-primary" href={`/orders/${encodeURIComponent(orderId)}`}>Retry payment</a>}
-        {(status?.final || timedOut || error) && <a className="text-button" href={`/orders/${encodeURIComponent(orderId)}`}>View order</a>}
+        {!failed && showOrderLink && <a className="button button-primary" href={`/orders/${encodeURIComponent(orderId)}`}>View order</a>}
       </section>
     </main>
   )
