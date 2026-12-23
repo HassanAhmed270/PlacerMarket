@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { canAccess, navigationFor } from './navigation.js'
-import { currentPageLabel, mobileBarItems } from './adminShell.js'
+import { currentPageLabel, mobileBarItems, pathMatchesLink } from './adminShell.js'
 
 function groupsFor(role, permissions) {
   return navigationFor({ authenticated: true, role, permissions }).adminGroups
@@ -18,6 +18,15 @@ test('admin shell resolves detail routes to their parent page labels', () => {
   assert.equal(currentPageLabel(groups, '/admin/listing-review'), 'Review / Listing review')
   assert.equal(currentPageLabel(groups, '/admin'), 'Admin')
   assert.equal(currentPageLabel(groups, '/admin/unknown'), 'Admin')
+})
+
+test('admin Home matches only its exact paths while detail routes match their parent link', () => {
+  assert.equal(pathMatchesLink('/admin', '/admin'), true)
+  assert.equal(pathMatchesLink('/admin/', '/admin'), true)
+  assert.equal(pathMatchesLink('/admin/orders', '/admin'), false)
+  assert.equal(pathMatchesLink('/admin/orders/abc', '/admin'), false)
+  assert.equal(pathMatchesLink('/admin/orders/abc', '/admin/orders'), true)
+  assert.equal(currentPageLabel(groupsFor('admin'), '/admin/orders/abc'), 'Orders & money / Orders')
 })
 
 test('admin mobile bar contains Home, first allowed destination, and Menu', () => {

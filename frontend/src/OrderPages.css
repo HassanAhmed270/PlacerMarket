@@ -1,0 +1,266 @@
+.order-page,
+.my-orders-page,
+.payment-return-page {
+  width: min(1200px, calc(100% - 32px));
+  margin: 32px auto 72px;
+}
+
+.order-panel {
+  min-width: 0;
+  border-radius: var(--radius-card);
+}
+
+.order-layout {
+  display: grid;
+  min-width: 0;
+  gap: 24px;
+}
+
+.order-details-column,
+.order-summary-column {
+  min-width: 0;
+}
+
+.order-details-column h1 {
+  overflow-wrap: anywhere;
+}
+
+.order-listing {
+  min-width: 0;
+  border-radius: 12px;
+  background: var(--cream-50);
+}
+
+.order-listing > div:last-child {
+  min-width: 0;
+}
+
+.order-listing h2 {
+  overflow-wrap: anywhere;
+}
+
+.order-amounts div {
+  align-items: baseline;
+}
+
+.order-amounts dd {
+  text-align: right;
+}
+
+.order-address {
+  border-radius: 12px;
+}
+
+.order-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.order-actions > * {
+  min-height: 44px;
+  justify-content: center;
+}
+
+.order-actions .text-button {
+  display: inline-flex;
+  align-items: center;
+  justify-self: center;
+}
+
+.order-flow-grid {
+  display: grid;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.seller-flow-section {
+  min-width: 0;
+  margin: 0;
+  border-radius: 12px;
+}
+
+.seller-flow-section label {
+  display: block;
+  margin-top: 6px;
+}
+
+.seller-flow-section input,
+.seller-flow-section textarea,
+.seller-flow-section select {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.seller-flow-form .button,
+.seller-flow-section .button {
+  min-height: 44px;
+}
+
+.my-orders-list {
+  display: grid;
+  gap: 14px;
+}
+
+.my-orders-list a.my-order-card {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  padding: 14px;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.my-order-image,
+.my-order-image-placeholder {
+  width: 72px;
+  height: 88px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.my-order-image-placeholder {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  background: var(--color-sand);
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+.my-order-content {
+  display: grid;
+  min-width: 0;
+  justify-items: start;
+  gap: 7px;
+}
+
+.my-order-title {
+  overflow-wrap: anywhere;
+  font-size: 18px;
+  line-height: 1.25;
+}
+
+.my-order-status {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: var(--radius-chip);
+  background: var(--cream-100);
+  color: var(--green-950);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.my-order-total {
+  color: var(--green-950);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.my-order-date {
+  text-align: left;
+}
+
+.payment-return-page {
+  display: grid;
+  min-height: min(70vh, 640px);
+  align-items: center;
+}
+
+.payment-return-card {
+  width: min(100%, 560px);
+  justify-self: center;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.payment-return-card h1 {
+  margin-bottom: 12px;
+}
+
+.payment-return-card > p:not(.eyebrow) {
+  line-height: 1.7;
+}
+
+.payment-return-card > .button {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+@media (min-width: 768px) {
+  .my-order-card {
+    grid-template-columns: 88px minmax(0, 1fr);
+    align-items: center;
+    gap: 18px;
+    padding: 18px;
+  }
+
+  .my-order-image,
+  .my-order-image-placeholder {
+    width: 88px;
+    height: 104px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .order-layout {
+    grid-template-columns: minmax(0, 1.1fr) minmax(320px, .9fr);
+    align-items: start;
+    gap: 32px;
+  }
+
+  .order-summary-column {
+    position: sticky;
+    top: 24px;
+  }
+
+  .order-flow-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .order-page,
+  .my-orders-page,
+  .payment-return-page {
+    width: calc(100% - 32px);
+    margin: 20px auto 56px;
+  }
+
+  .order-page .order-panel {
+    padding: 20px 16px;
+  }
+
+  .order-amounts div {
+    gap: 12px;
+  }
+
+  .order-amounts dd {
+    overflow-wrap: anywhere;
+  }
+
+  .order-actions .button,
+  .seller-flow-form .button {
+    width: 100%;
+  }
+
+  .seller-flow-section {
+    padding: 14px;
+  }
+
+  .payment-return-page {
+    min-height: calc(100vh - 160px);
+  }
+
+  .payment-return-card {
+    width: 100%;
+  }
+}

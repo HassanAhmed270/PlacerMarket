@@ -9,6 +9,7 @@ import {
 } from './lib/orderFlows.js'
 import { formatPkr } from './lib/payouts.js'
 import { formatPakistanDate } from './lib/pakistanTime.js'
+import './OrderPages.css'
 
 function MyOrdersPage() {
   const [orders, setOrders] = useState([])
@@ -55,29 +56,34 @@ function MyOrdersPage() {
             const status = getOrderStatusMessage({ status: order.status })
             return (
               <li key={order.orderId}>
-                <a href={`/orders/${encodeURIComponent(order.orderId)}`}>
-                  <span className="my-order-title">{order.title}</span>
-                  <span>{status.title}</span>
-                  <span>{formatPkr(order.total)}</span>
-                  {order.returnRequest?.status && (
-                    <span className="seller-flow-badge">{getReturnFlowLabel(order.returnRequest.status)}</span>
-                  )}
-                  {order.disputeId && (
-                    <span className="seller-flow-badge">
-                      {getDisputeFlowLabel(order.disputeStatus)}
-                    </span>
-                  )}
-                  {order.deliveryOutcome && ['refused', 'lost'].includes(order.deliveryOutcome.outcome) && (
-                    <span className="seller-flow-badge">{getDeliveryOutcomeLabel(order.deliveryOutcome)}</span>
-                  )}
-                  {order.status === 'completed' && (
-                    <span className="seller-flow-badge">
-                      {order.myReview
-                        ? getReviewFlowLabel(order.myReview)
-                        : 'Review the seller'}
-                    </span>
-                  )}
-                  <span className="my-order-date">{formatPakistanDate(order.createdAt)}</span>
+                <a className="my-order-card" href={`/orders/${encodeURIComponent(order.orderId)}`}>
+                  {order.imageUrl
+                    ? <img className="my-order-image" src={order.imageUrl} alt="" />
+                    : <span className="my-order-image-placeholder">No photo yet</span>}
+                  <span className="my-order-content">
+                    <span className="my-order-title">{order.title}</span>
+                    <span className="my-order-status">{status.title}</span>
+                    <span className="my-order-total">{formatPkr(order.total)}</span>
+                    {order.returnRequest?.status && (
+                      <span className="seller-flow-badge">{getReturnFlowLabel(order.returnRequest.status)}</span>
+                    )}
+                    {order.disputeId && (
+                      <span className="seller-flow-badge">
+                        {getDisputeFlowLabel(order.disputeStatus)}
+                      </span>
+                    )}
+                    {order.deliveryOutcome && ['refused', 'lost'].includes(order.deliveryOutcome.outcome) && (
+                      <span className="seller-flow-badge">{getDeliveryOutcomeLabel(order.deliveryOutcome)}</span>
+                    )}
+                    {order.status === 'completed' && (
+                      <span className="seller-flow-badge">
+                        {order.myReview
+                          ? getReviewFlowLabel(order.myReview)
+                          : 'Review the seller'}
+                      </span>
+                    )}
+                    <time className="my-order-date" dateTime={order.createdAt}>{formatPakistanDate(order.createdAt)}</time>
+                  </span>
                 </a>
               </li>
             )

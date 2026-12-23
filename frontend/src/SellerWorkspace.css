@@ -96,6 +96,7 @@
 .seller-more-backdrop { display: none; }
 
 .seller-create-toggle { display: none; }
+.seller-listings-heading { display: none; }
 .seller-listing-status-chips { display: flex; gap: 8px; margin: 12px 0; overflow-x: auto; }
 .seller-listing-status-chips button { flex: 0 0 auto; min-height: 44px; padding: 8px 12px; border: 1px solid var(--cream-200); border-radius: var(--radius-chip); background: var(--color-cream-card); color: var(--green-950); font-weight: 800; }
 .seller-listing-status-chips button[aria-pressed="true"] { border-color: var(--gold-500); background: var(--color-gold-soft); }
@@ -104,11 +105,19 @@
 .seller-row-photo,
 .seller-row-photo-placeholder { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; background: var(--color-sand); }
 
+@media (min-width: 1024px) {
+  .seller-summary-grid,
+  .seller-status-skeletons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .seller-summary-grid a { min-height: 92px; height: 100%; box-sizing: border-box; }
+}
+
 @media (max-width: 767px) {
   .seller-dashboard { padding-bottom: 96px; }
   .seller-create-toggle { display: flex; width: 100%; min-height: 44px; margin-bottom: 12px; align-items: center; justify-content: center; border: 1px solid var(--cream-200); border-radius: 10px; background: var(--green-950); color: var(--cream-50); font-weight: 800; }
   .seller-create-panel > .seller-create-form-wrapper { display: block; }
   .seller-create-panel:not(.is-open) > .seller-create-form-wrapper { display: none; }
+  .seller-create-panel:not(.is-open) .seller-create-heading { display: none; }
+  .seller-create-panel:not(.is-open) .seller-listings-heading { display: block; }
   .seller-area-shell { display: block; width: calc(100% - 32px); margin: 16px auto 88px; }
   .seller-area-sidebar { display: none; }
   .seller-dashboard-heading { align-items: center; }

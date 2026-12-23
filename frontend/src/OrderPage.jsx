@@ -15,6 +15,7 @@ import {
 } from './lib/orderFlows.js'
 import { formatPkr } from './lib/payouts.js'
 import { formatPakistanDateTime } from './lib/pakistanTime.js'
+import './OrderPages.css'
 
 function OrderPage({ orderId }) {
   const [summary, setSummary] = useState(null)
@@ -290,60 +291,67 @@ function OrderPage({ orderId }) {
   return (
     <main className="order-page">
       <section className="order-panel" aria-labelledby="order-title">
-        <p className="eyebrow">Order status</p>
-        <h1 id="order-title">{buyerFavourRefund ? refundTitle : statusMessage.title}</h1>
-        {error && <p className="checkout-error" role="alert">{error}</p>}
-        <div className="order-listing">
-          {summary.listing.imageUrl
-            ? <img src={summary.listing.imageUrl} alt="" />
-            : <div className="order-image-placeholder" aria-hidden="true">Poshaak</div>}
-          <div>
-            <h2>{summary.listing.title}</h2>
-            <p>Order {summary.orderId}</p>
+        <div className="order-layout">
+          <div className="order-details-column">
+            <p className="eyebrow">Order status</p>
+            <h1 id="order-title">{buyerFavourRefund ? refundTitle : statusMessage.title}</h1>
+            {error && <p className="checkout-error" role="alert">{error}</p>}
+            <div className="order-listing">
+              {summary.listing.imageUrl
+                ? <img src={summary.listing.imageUrl} alt="" />
+                : <div className="order-image-placeholder" aria-hidden="true">Poshaak</div>}
+              <div>
+                <h2>{summary.listing.title}</h2>
+                <p>Order {summary.orderId}</p>
+              </div>
+            </div>
+            <p className="order-status-copy" role="status">{buyerFavourRefund ? refundCopy : statusMessage.message}</p>
+          </div>
+
+          <div className="order-summary-column">
+            <dl className="order-amounts">
+              <div><dt>Item price</dt><dd>{formatPkr(summary.itemPrice)}</dd></div>
+              <div><dt>Delivery fee</dt><dd>{formatPkr(summary.deliveryFee)}</dd></div>
+              <div><dt>Total</dt><dd>{formatPkr(summary.total)}</dd></div>
+            </dl>
+
+            <section className="order-address" aria-labelledby="delivery-address-title">
+              <h2 id="delivery-address-title">Delivery address</h2>
+              <p>{summary.address.recipientName}</p>
+              <p>{summary.address.addressLine1}</p>
+              <p>{summary.address.city}</p>
+            </section>
+
+            {unpaid && summary.reservation.expiresAt && (
+              <p className="reservation-countdown" role="timer" aria-label="Time remaining in reservation">
+                Reservation time remaining: {now === null ? 'Calculating…' : formatReservationCountdown(summary.reservation.expiresAt, now)}
+              </p>
+            )}
+            {['funded', 'seller_preparing'].includes(summary.status) && summary.handoverDeadlineAt && (
+              <p className="handover-deadline">Seller handover deadline: {formatPakistanDateTime(summary.handoverDeadlineAt)}</p>
+            )}
+
+            <div className="order-actions">
+              {unpaid && <button className="button button-primary" type="button" onClick={payNow} disabled={busy}>
+                {busy ? 'Please wait…' : 'Pay now'}
+              </button>}
+              {canCancel && <button className="button button-secondary" type="button" onClick={cancelOrder} disabled={busy}>
+                {summary.status === 'funded' || summary.status === 'seller_preparing' ? 'Cancel and refund' : 'Cancel order'}
+              </button>}
+              {summary.disputeFiling?.canFileDispute && !buyerFavourRefund && (
+                <a className="button button-secondary" href={`/orders/${encodeURIComponent(orderId)}/report-problem`}>
+                  Report a problem
+                </a>
+              )}
+              {['cancelled', 'expired'].includes(summary.status) && (
+                <a className="button button-secondary" href={listingPath}>Return to listing</a>
+              )}
+              <a className="text-button" href="/orders">My orders</a>
+            </div>
           </div>
         </div>
-        <p className="order-status-copy" role="status">{buyerFavourRefund ? refundCopy : statusMessage.message}</p>
 
-        <dl className="order-amounts">
-          <div><dt>Item price</dt><dd>{formatPkr(summary.itemPrice)}</dd></div>
-          <div><dt>Delivery fee</dt><dd>{formatPkr(summary.deliveryFee)}</dd></div>
-          <div><dt>Total</dt><dd>{formatPkr(summary.total)}</dd></div>
-        </dl>
-
-        <section className="order-address" aria-labelledby="delivery-address-title">
-          <h2 id="delivery-address-title">Delivery address</h2>
-          <p>{summary.address.recipientName}</p>
-          <p>{summary.address.addressLine1}</p>
-          <p>{summary.address.city}</p>
-        </section>
-
-        {unpaid && summary.reservation.expiresAt && (
-          <p className="reservation-countdown" role="timer" aria-label="Time remaining in reservation">
-            Reservation time remaining: {now === null ? 'Calculating…' : formatReservationCountdown(summary.reservation.expiresAt, now)}
-          </p>
-        )}
-        {['funded', 'seller_preparing'].includes(summary.status) && summary.handoverDeadlineAt && (
-          <p className="handover-deadline">Seller handover deadline: {formatPakistanDateTime(summary.handoverDeadlineAt)}</p>
-        )}
-
-        <div className="order-actions">
-          {unpaid && <button className="button button-primary" type="button" onClick={payNow} disabled={busy}>
-            {busy ? 'Please wait…' : 'Pay now'}
-          </button>}
-          {canCancel && <button className="button button-secondary" type="button" onClick={cancelOrder} disabled={busy}>
-            {summary.status === 'funded' || summary.status === 'seller_preparing' ? 'Cancel and refund' : 'Cancel order'}
-          </button>}
-          {summary.disputeFiling?.canFileDispute && !buyerFavourRefund && (
-            <a className="button button-secondary" href={`/orders/${encodeURIComponent(orderId)}/report-problem`}>
-              Report a problem
-            </a>
-          )}
-          {['cancelled', 'expired'].includes(summary.status) && (
-            <a className="button button-secondary" href={listingPath}>Return to listing</a>
-          )}
-          <a className="text-button" href="/orders">My orders</a>
-        </div>
-
+        <div className="order-flow-grid">
         {!buyerFavourRefund && <section className="seller-flow-section" aria-labelledby="return-title">
           <h2 id="return-title">Return</h2>
           {returnSuccess && <p className="seller-flow-success" role="status">{returnSuccess}</p>}
@@ -484,6 +492,7 @@ function OrderPage({ orderId }) {
             </div>
           )}
         </section>}
+        </div>
       </section>
     </main>
   )

@@ -161,6 +161,7 @@ function CheckoutPage({ listingId }) {
           <li><span>2</span> Review amount</li>
           <li><span>3</span> Pay</li>
         </ol>
+        <div className={`checkout-layout${summaryListing ? '' : ' checkout-layout-no-summary'}`}>
         {summaryListing && (
           <aside className="checkout-summary" aria-label="Order summary">
             {primaryImageUrl(summaryListing) && !summaryPhotoFailed
@@ -169,12 +170,13 @@ function CheckoutPage({ listingId }) {
             <div><strong>{summaryListing.title}</strong><span>Item price {formatListingPrice(summaryListing.asking_price)}</span></div>
           </aside>
         )}
-        <p className="checkout-confirmation-note">Delivery fee and the total are confirmed on the next step.</p>
-        <p className="checkout-intro">Enter the address for this order. The server confirms availability and calculates the amount after you continue.</p>
-        {error && <p className="checkout-error" role="alert">{error}{retryable && <button type="button" onClick={() => window.location.reload()}>Try again</button>}</p>}
-        {!cities.length && !error && <p className="checkout-error" role="alert">No supported delivery cities are available right now.</p>}
-        {!cities.length && error && <button className="checkout-retry" type="button" onClick={retryLoadingCities} disabled={loading}>Retry loading cities</button>}
-        <form onSubmit={submit} noValidate>
+        <div className="checkout-form-column">
+          <p className="checkout-confirmation-note">Delivery fee and the total are confirmed on the next step.</p>
+          <p className="checkout-intro">Enter the address for this order. The server confirms availability and calculates the amount after you continue.</p>
+          {error && <p className="checkout-error" role="alert">{error}{retryable && <button type="button" onClick={() => window.location.reload()}>Try again</button>}</p>}
+          {!cities.length && !error && <p className="checkout-error" role="alert">No supported delivery cities are available right now.</p>}
+          {!cities.length && error && <button className="checkout-retry" type="button" onClick={retryLoadingCities} disabled={loading}>Retry loading cities</button>}
+          <form onSubmit={submit} noValidate>
           <fieldset className="checkout-field-group">
             <legend>Who is receiving</legend>
             <label htmlFor="checkout-recipient">Recipient name</label>
@@ -271,8 +273,10 @@ function CheckoutPage({ listingId }) {
           <button className="button button-primary" type="submit" disabled={busy || !cities.length}>
             {busy ? 'Reserving…' : retryable ? 'Retry reservation' : 'Reserve and review amount'}
           </button>
-        </form>
-        <a className="checkout-back-link" href={`/listing/${encodeURIComponent(listingId)}`}>Return to listing</a>
+          </form>
+          <a className="checkout-back-link" href={`/listing/${encodeURIComponent(listingId)}`}>Return to listing</a>
+        </div>
+        </div>
       </section>
     </main>
   )

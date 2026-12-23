@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { canAccess, navigationFor } from './lib/navigation.js'
-import { currentPageLabel, mobileBarItems } from './lib/adminShell.js'
-
-function pathMatchesLink(path, href) {
-  return path === href || path.startsWith(`${href}/`)
-}
+import { currentPageLabel, mobileBarItems, pathMatchesLink } from './lib/adminShell.js'
 
 function groupId(label) {
   return `admin-nav-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`

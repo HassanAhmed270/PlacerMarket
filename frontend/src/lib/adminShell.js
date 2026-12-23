@@ -5,7 +5,8 @@ const MOBILE_DESTINATIONS = [
   { label: 'Listing review', href: '/admin/listing-review' },
 ]
 
-function pathMatchesLink(path, href) {
+export function pathMatchesLink(path, href) {
+  if (href === '/admin') return path === '/admin' || path === '/admin/'
   return path === href || path.startsWith(`${href}/`)
 }
 

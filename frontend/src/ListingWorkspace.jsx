@@ -634,7 +634,9 @@ function SellerListings({ onSignOut }) {
     <WorkspaceFrame onSignOut={onSignOut}>
       <section className={`listing-panel seller-create-panel${createOpen ? ' is-open' : ''}`}>
         <button className="seller-create-toggle" type="button" aria-expanded={createOpen} aria-controls="create-listing-form" onClick={() => setCreateOpen((open) => !open)}>{createOpen ? 'Close form' : 'New listing'}</button>
-        <p className="eyebrow">Seller studio</p><h1>Create a listing</h1>
+        <p className="eyebrow">Seller studio</p>
+        <h1 className="seller-create-heading">Create a listing</h1>
+        <h1 className="seller-listings-heading">My listings</h1>
         <p>Fill the required photo slots, wait for processing, then submit the listing for review.</p>
         <ErrorMessage>{error}</ErrorMessage>{message && <p role="status">{message}</p>}{uploadState && <p role="status">{uploadState}</p>}
         <div id="create-listing-form" className="seller-create-form-wrapper">
