@@ -61,14 +61,13 @@ test('FR-83c: post-sign-in navigation uses the returnTo helper in normal and enr
   assert.doesNotMatch(appSource, /replaceState\(\{\}, '', '\/account'\)/)
 })
 
-test('FR-83c: AuthScreen mount restore does not dispatch and App guards sync re-entry', () => {
-  const restoreEffect = authScreenSource.match(/useEffect\(\(\) => \{\s*if \(path !== '\/login'.*?\n  \}, \[path, sessionChecking\]\)/s)?.[0]
-  assert.ok(restoreEffect)
-  assert.match(restoreEffect, /if \(sessionChecking\) return undefined/)
-  assert.match(restoreEffect, /if \(api\.isAuthenticated\(\)\) \{\s*setAccessToken\('session'\)\s*return undefined/)
-  assert.doesNotMatch(restoreEffect, /acceptAccessToken|poshaak:auth-changed/)
+test('FR-83c: AuthScreen waits for App session restore without issuing a duplicate refresh', () => {
+  const sessionEffect = authScreenSource.match(/useEffect\(\(\) => \{\s*if \(path !== '\/login'.*?\n  \}, \[path, sessionChecking\]\)/s)?.[0]
+  assert.ok(sessionEffect)
+  assert.match(sessionEffect, /if \(sessionChecking\) return undefined/)
+  assert.match(sessionEffect, /setAccessToken\(api\.isAuthenticated\(\) \? 'session' : ''\)/)
+  assert.doesNotMatch(sessionEffect, /api\.refresh\(|acceptAccessToken|poshaak:auth-changed/)
   assert.match(authScreenSource, /useState\(\(\) => \(api\.isAuthenticated\(\) \? 'session' : ''\)\)/)
-  assert.match(restoreEffect, /api\.refresh\(\)\.then/)
   assert.match(appSource, /if \(syncInFlight\.current\) return/)
 })
 

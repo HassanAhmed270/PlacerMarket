@@ -90,14 +90,7 @@ function AuthScreen({ sessionChecking = false }) {
   useEffect(() => {
     if (path !== '/login' && path !== '/account') return undefined
     if (sessionChecking) return undefined
-    if (api.isAuthenticated()) {
-      setAccessToken('session')
-      return undefined
-    }
-    api.refresh().then((result) => {
-      api.setAccessToken(result.accessToken)
-      setAccessToken(result.accessToken)
-    }).catch(() => {})
+    setAccessToken(api.isAuthenticated() ? 'session' : '')
     return undefined
   }, [path, sessionChecking])
 
