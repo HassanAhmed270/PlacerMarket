@@ -1,5 +1,5 @@
 .listing-detail-page {
-  width: min(1180px, calc(100% - 64px));
+  width: min(1200px, calc(100% - 64px));
   margin: 32px auto 72px;
 }
 
@@ -98,6 +98,19 @@
 
 @media (max-width: 767px) {
   .listing-detail-page { width: 100%; margin: 0; padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+
+  @media (min-width: 768px) and (max-width: 1279px) {
+    .listing-detail-page .listing-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+
+  @media (min-width: 1280px) {
+    .listing-detail-page .listing-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+
+  @media (min-width: 1024px) {
+    .listing-detail-grid { grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); gap: 32px; }
+    .listing-detail-copy { position: sticky; top: 24px; }
+  }
   .listing-breadcrumbs-desktop { display: none; }
   .listing-back-mobile { display: flex; min-height: 44px; width: calc(100% - 32px); align-items: center; margin: 0 auto; color: var(--green-950); font-weight: 800; text-decoration: none; }
   .listing-detail-grid { display: block; }

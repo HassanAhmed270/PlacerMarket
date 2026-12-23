@@ -1,5 +1,5 @@
 .home-page {
-  width: min(1180px, calc(100% - 32px));
+  width: min(1200px, calc(100% - 32px));
   margin: 0 auto 72px;
 }
 
@@ -259,12 +259,18 @@
 .home-sell a { display: inline-flex; min-height: 44px; align-items: center; color: var(--cream-50); font-weight: 800; text-decoration: underline; }
 
 @media (min-width: 768px) {
-  .home-page { width: min(1180px, calc(100% - 64px)); }
+  .home-page { width: min(1200px, calc(100% - 64px)); }
   .occasion-chips { flex-wrap: wrap; overflow: visible; }
   .category-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .home-category-skeletons { display: grid; grid-template-columns: repeat(4, 1fr); }
   .home-category-skeletons span { width: auto; }
-  .home-listing-skeletons { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
+  .home-listing-skeletons { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .home-page .listing-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+}
+
+@media (min-width: 1280px) {
+  .home-listing-skeletons,
+  .home-page .listing-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 @media (max-width: 767px) {

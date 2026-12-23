@@ -1,5 +1,5 @@
 .search-page {
-  width: min(1180px, calc(100% - 64px));
+  width: min(1200px, calc(100% - 64px));
   margin: 32px auto 72px;
 }
 
@@ -264,6 +264,14 @@
   .colour-swatch { display: grid; position: relative; width: 44px; height: 44px; place-items: center; border: 1px solid var(--cream-200); border-radius: 50%; color: var(--ink); }
   .filter-sheet footer { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1.4fr; align-items: center; gap: 12px; min-height: 64px; padding: 8px 16px; border-top: 1px solid var(--cream-200); background: var(--color-cream-card); }
   .filter-sheet footer a { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; color: var(--green-950); font-weight: 800; }
+}
+
+@media (min-width: 768px) and (max-width: 1279px) {
+  .search-results .listing-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1280px) {
+  .search-results .listing-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 @keyframes sheet-enter {
