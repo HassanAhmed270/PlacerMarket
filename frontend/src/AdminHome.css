@@ -1,0 +1,29 @@
+.admin-home { min-width: 0; }
+.admin-home-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+.admin-home-heading h1 { margin-bottom: 4px; }
+.admin-home-heading time { color: var(--color-muted-strong, #5f6b62); font-size: 13px; font-weight: 600; }
+.admin-home-empty { margin: 0 0 16px; padding: 14px 16px; border-left: 3px solid var(--gold-500, #b58a48); background: var(--color-cream-card, #fffdf8); color: var(--green-950, #203d34); font-weight: 700; }
+.admin-queue-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.admin-queue-card { position: relative; display: flex; min-width: 0; min-height: 112px; flex-direction: column; border: 1px solid var(--cream-200, #e6e1d6); border-radius: 6px; background: var(--color-cream-card, #fffdf8); box-shadow: 0 8px 24px rgb(32 40 32 / 4%); }
+.admin-queue-card-link { display: grid; min-height: 88px; flex: 1; align-content: start; gap: 7px; padding: 16px; color: var(--green-950, #203d34); text-decoration: none; }
+.admin-queue-card-link:focus-visible { outline: 3px solid rgb(181 138 72 / 45%); outline-offset: -3px; }
+.admin-queue-card-title { font-size: 14px; font-weight: 800; }
+.admin-queue-card-count { min-height: 36px; color: var(--green-950, #203d34); font: 700 30px/1.1 var(--font-display, serif); }
+.admin-queue-card-meaning { color: var(--color-muted-strong, #5f6b62); font-size: 12px; }
+.admin-queue-card small { color: var(--color-muted-strong, #5f6b62); font-size: 11px; }
+.admin-home-skeleton { display: inline-block; width: 42px; height: 28px; overflow: hidden; border-radius: 4px; background: var(--cream-100, #f1eee5); color: transparent; vertical-align: middle; }
+.admin-queue-retry { align-self: start; min-height: 40px; margin: 0 16px 8px; }
+@media (max-width: 900px) {
+  .admin-queue-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .admin-home-heading { align-items: center; }
+  .admin-queue-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .admin-queue-card { min-height: 96px; }
+  .admin-queue-card-link { min-height: 88px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .admin-queue-card-title,
+  .admin-queue-card-meaning,
+  .admin-queue-card small { grid-column: 1; }
+  .admin-queue-card-count { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+  .admin-queue-retry { margin-top: 0; }
+}

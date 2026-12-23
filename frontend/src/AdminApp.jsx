@@ -3,6 +3,7 @@ import { api } from './lib/api.js'
 import { adminErrorMessage } from './lib/admin.js'
 import AdminLogin from './AdminLogin.jsx'
 import AdminLayout from './AdminLayout.jsx'
+import AdminHome from './AdminHome.jsx'
 import AdminOrders from './AdminOrders.jsx'
 import AdminExceptions from './AdminExceptions.jsx'
 import AdminDisputes from './AdminDisputes.jsx'
@@ -174,7 +175,9 @@ export default function AdminApp({ path }) {
   const sellerPayoutId = sellerPayoutIdFromPath(path)
   const returnId = returnIdFromPath(path)
   const chargebackId = chargebackIdFromPath(path)
-  if (!canAccess(path, { role: currentRole })) {
+  const isAdminHomePath = path === '/admin' || path === '/admin/'
+  const accessPath = isAdminHomePath ? '/admin' : path
+  if (!canAccess(accessPath, { role: currentRole })) {
     const firstAllowedLink = navigationFor({ authenticated: true, role: currentRole }).adminGroups
       .flatMap((group) => group.links)
       .find((link) => canAccess(link.href, { role: currentRole }))
@@ -193,7 +196,8 @@ export default function AdminApp({ path }) {
   }
 
   let page
-  if (path === '/admin/seller-applications') page = <AdminSellerApplications />
+  if (isAdminHomePath && currentRole === 'admin' && canAccess('/admin', { role: currentRole })) page = <AdminHome role={currentRole} />
+  else if (path === '/admin/seller-applications') page = <AdminSellerApplications />
   else if (path === '/admin/listing-review') page = <ModerationWorkspace embedded role={currentRole} />
   else if (path === '/admin/catalog') page = <AdminCatalogView />
   else if (orderId) page = <AdminOrders orderId={orderId} />
