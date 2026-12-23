@@ -118,6 +118,7 @@
   .seller-create-panel:not(.is-open) > .seller-create-form-wrapper { display: none; }
   .seller-create-panel:not(.is-open) .seller-create-heading { display: none; }
   .seller-create-panel:not(.is-open) .seller-listings-heading { display: block; }
+  .seller-list-panel-heading { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .seller-area-shell { display: block; width: calc(100% - 32px); margin: 16px auto 88px; }
   .seller-area-sidebar { display: none; }
   .seller-dashboard-heading { align-items: center; }

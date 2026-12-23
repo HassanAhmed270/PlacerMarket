@@ -764,7 +764,7 @@ function SellerListings({ onSignOut }) {
         </div>
       </section>
 
-      <section className="listing-panel"><p className="eyebrow">Seller studio</p><h2>My listings</h2>
+      <section className="listing-panel seller-listings-panel" aria-labelledby="seller-list-panel-title"><p className="eyebrow">Seller studio</p><h2 id="seller-list-panel-title" className="seller-list-panel-heading">My listings</h2>
         <button className="text-button" type="button" onClick={() => refresh().catch((cause) => { setError(humanizeError(cause, 'listing.save').message || humanizeError(cause, 'listing.save').title); toast.fromError(cause, 'listing.save') })}>Refresh</button>
         <div className="seller-listing-status-chips" aria-label="Listing status filters">
           {[['all','All'],['draft','Drafts'],['review','In review'],['live','Live'],['sold','Sold'],['changes','Changes requested']].map(([status, label]) => (

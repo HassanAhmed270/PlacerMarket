@@ -196,11 +196,11 @@
 }
 
 @media (min-width: 768px) {
-  .my-order-card {
+  .my-orders-list a.my-order-card {
     grid-template-columns: 88px minmax(0, 1fr);
     align-items: center;
-    gap: 18px;
-    padding: 18px;
+    gap: 16px;
+    padding: 16px;
   }
 
   .my-order-image,
