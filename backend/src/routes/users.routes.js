@@ -1,11 +1,13 @@
 const { Router } = require('express');
 const users = require('../modules/users.service');
 const accountDeletion = require('../modules/accountDeletion.service');
+const sellerPayouts = require('../modules/sellerPayouts.service');
+const media = require('../modules/media.service');
 const { requireAuth } = require('../middleware/auth');
 const { validateRegistration, validateLogin, validateLoginCode, validateStaffLogin, validateResetRequest, validatePasswordReset } = require('../lib/authValidation');
 const { createConfiguredRateLimiters } = require('../middleware/rateLimit');
 const { createChallengeVerifier } = require('../lib/adapters/challengeVerifier');
-const { ValidationError } = require('../lib/errors');
+const { ValidationError, ForbiddenError } = require('../lib/errors');
 const { parseAllowedOrigins } = require('../middleware/cors');
 const { STEP_UP_ACTIONS } = require('../modules/users.service');
 
@@ -14,6 +16,13 @@ const limiters = createConfiguredRateLimiters();
 const router = Router();
 const REFRESH_COOKIE = 'poshaak_refresh';
 const REFRESH_COOKIE_PATH = '/api/users/auth/refresh';
+
+function requireSeller(req, _res, next) {
+  if (req.user?.role !== 'seller') {
+    return next(new ForbiddenError('Seller access is required.', 'not_allowed'));
+  }
+  return next();
+}
 
 function sessionContext(req) {
   const suppliedDevice = req.get('x-device-id');
@@ -190,6 +199,26 @@ router.get('/cities', async (req, res) => {
 
 router.get('/me', requireAuth, async (req, res) => {
   res.set('Cache-Control', 'private, no-store').json(await users.getCurrentUser(req.user.id)); // FR-03
+});
+
+router.get('/me/payouts', requireAuth, requireSeller, limiters.security, async (req, res) => {
+  if (Object.keys(req.query).some((key) => key !== 'before')) {
+    throw new ValidationError('Only the before payout cursor is accepted.');
+  }
+  res.set('Cache-Control', 'private, no-store')
+    .json(await sellerPayouts.listOwnPaidPayouts(req.user.id, req.query));
+});
+
+router.get('/me/payouts/:payoutId/proof', requireAuth, requireSeller, limiters.security, async (req, res) => {
+  const proof = await sellerPayouts.getOwnPayoutProof(req.user.id, req.params.payoutId);
+  const bytes = await media.getPayoutProof(proof.key);
+  res.set({
+    'Content-Type': proof.contentType,
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Disposition': 'inline; filename="payout-proof.webp"',
+  });
+  return res.send(bytes);
 });
 
 router.patch('/me/city', requireAuth, limiters.security, async (req, res) => {

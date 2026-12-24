@@ -204,7 +204,7 @@ export default function AdminApp({ path }) {
   else if (path === '/admin/refunds/request') page = <AdminRefundRequest />
   else if (refundId) page = <AdminRefundDecision refundId={refundId} />
   else if (path === '/admin/refunds') page = <AdminRefunds />
-  else if (sellerPayoutId) page = <AdminSellerPayoutDetail payoutId={sellerPayoutId} currentAdminId={currentAdminId} />
+  else if (sellerPayoutId) page = <AdminSellerPayoutDetail key={sellerPayoutId} payoutId={sellerPayoutId} currentAdminId={currentAdminId} />
   else if (path === '/admin/seller-payouts') page = <AdminSellerPayouts />
   else if (path === '/admin/held-funds') page = <AdminHeldFunds />
   else if (path === '/admin/payout-settings') page = <AdminPayoutSettings />

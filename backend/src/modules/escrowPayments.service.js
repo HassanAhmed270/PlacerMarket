@@ -1223,6 +1223,40 @@ async function getSucceededRefundedItemAmount(client, orderId) {
   return rows[0].refunded_item_amount;
 }
 
+/** FR-48: report payout-blocking refunds without expiring or mutating refund requests. */
+async function getPayoutRefundStatus(client, orderId, itemPrice) {
+  const { rows } = await client.query(
+    `SELECT
+       EXISTS (
+         SELECT 1 FROM refunds
+          WHERE order_id = $1
+            AND ((trigger = 'manual_admin' AND status IN ('requested', 'approved', 'pending', 'failed'))
+              OR (trigger = 'dispute_admin' AND status IN ('approved', 'pending', 'failed')))
+       ) AS has_open_refund,
+       COALESCE((
+         SELECT SUM(amount)
+           FROM refunds
+          WHERE order_id = $1 AND status = 'succeeded'
+       ), 0) >= (
+         SELECT amount FROM payments
+          WHERE order_id = $1 AND status = 'succeeded'
+          ORDER BY created_at DESC, id DESC
+          LIMIT 1
+       ) AS fully_refunded,
+       COALESCE((
+         SELECT SUM(COALESCE(item_amount, amount))
+           FROM refunds
+          WHERE order_id = $1 AND status = 'succeeded'
+       ), 0) >= $2::numeric AS item_fully_refunded`,
+    [orderId, itemPrice]
+  );
+  return {
+    hasOpenRefund: rows[0].has_open_refund === true,
+    fullyRefunded: rows[0].fully_refunded === true,
+    itemFullyRefunded: rows[0].item_fully_refunded === true,
+  };
+}
+
 /** FR-69: publish committed refund status changes through the notification event path. */
 function notifyRefundStatusChanges(refunds) {
   for (const refund of refunds) emitRefundStatusChange(refund);
@@ -2589,6 +2623,7 @@ module.exports = {
   assertNoOpenManualRefund,
   hasOpenDisputeRefund,
   getSucceededRefundedItemAmount,
+  getPayoutRefundStatus,
   notifyRefundStatusChanges,
   createOrReusePayment,
   getPaymentStatus,

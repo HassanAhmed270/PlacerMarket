@@ -87,6 +87,15 @@
 .seller-status-sold { background: var(--cream-100); color: var(--muted); }
 .seller-inline-error { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 12px; color: var(--color-error-ink); }
 .seller-inline-error button, .seller-new-mobile { min-height: 44px; border: 0; border-radius: 10px; background: var(--green-950); color: var(--cream-50); font-weight: 800; }
+.seller-paid-payout { padding: 14px 0; border-top: 1px solid var(--cream-200); }
+.seller-paid-payout p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.seller-proof-button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--green-950); border-radius: 8px; background: var(--green-950); color: var(--cream-50); font: inherit; font-weight: 800; }
+.seller-order-paid-payout { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.seller-order-paid-payout p { margin: 8px 0; overflow-wrap: anywhere; }
+.seller-proof-dialog[open] { position: fixed; z-index: 1200; inset: 0; display: grid; width: 100%; max-width: none; height: 100%; max-height: none; place-items: center; margin: 0; padding: 16px; border: 0; background: rgb(20 31 26 / 78%); }
+.seller-proof-dialog > div { display: grid; width: min(900px, 100%); max-height: 100%; justify-items: end; gap: 12px; overflow: auto; padding: 16px; border: 1px solid var(--cream-200); border-radius: var(--radius-card); background: var(--color-cream-card); }
+.seller-proof-dialog img { display: block; width: 100%; max-height: calc(100vh - 130px); object-fit: contain; }
+.seller-proof-close { min-height: 44px; padding: 8px 14px; border: 1px solid var(--green-950); border-radius: 8px; background: transparent; color: var(--green-950); font: inherit; font-weight: 800; }
 .seller-skeleton-row { height: 64px; border-radius: 12px; background: var(--color-sand); }
 .seller-status-skeletons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .seller-status-skeletons span { height: 64px; border-radius: var(--radius-card); background: var(--color-sand); }

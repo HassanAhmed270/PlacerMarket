@@ -141,6 +141,19 @@
 .admin-payout-state-warning { border-color: var(--color-error-ink, #8f2e1c); background: var(--color-error-bg, #fff0ed); color: var(--color-error-ink, #8f2e1c); }
 .admin-payout-state-held { border-color: var(--cream-200, #e6e1d6); background: var(--cream-100, #f1eee5); color: var(--color-muted-strong, #5f6b62); }
 .admin-payout-dates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.admin-payout-reveal { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--cream-200, #e6e1d6); }
+.admin-payout-reveal h3 { margin: 0 0 8px; color: var(--green-950, #203d34); font: 400 21px var(--font-display, serif); }
+.admin-payout-reveal > p { margin: 0 0 12px; }
+.admin-payout-revealed-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+.admin-payout-revealed-fields > div { min-width: 0; padding: 10px; border: 1px solid var(--cream-200, #e6e1d6); }
+.admin-payout-revealed-fields dt { color: var(--color-muted-strong, #5f6b62); font-size: 12px; font-weight: 700; }
+.admin-payout-revealed-fields dd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 5px 0 0; overflow-wrap: anywhere; }
+.admin-payout-revealed-fields dd span { min-width: 0; overflow-wrap: anywhere; }
+.admin-payout-revealed-fields .admin-button { width: auto; min-height: 36px; flex: 0 0 auto; }
+.admin-payout-reveal-note,
+.admin-form-help { color: var(--color-muted-strong, #5f6b62); font-size: 13px; }
+.admin-payout-proof-preview { display: block; width: min(100%, 420px); max-height: 300px; margin: 4px 0 12px; border: 1px solid var(--cream-200, #e6e1d6); object-fit: contain; }
+.admin-payout-proof-retry { margin-top: 12px; }
 @media (max-width: 1023px) {
   .admin-shell { display: block; padding: 0 0 calc(64px + env(safe-area-inset-bottom, 0px)); }
   .admin-sidebar { position: fixed; z-index: 1001; top: 0; bottom: 0; left: 0; width: min(320px, calc(100vw - 48px)); height: 100vh; height: 100dvh; padding: 18px 14px; box-shadow: 12px 0 32px rgb(22 39 31 / 14%); transform: translateX(-105%); visibility: hidden; transition: transform 180ms ease, visibility 180ms ease; }
@@ -172,6 +185,7 @@
   .admin-button { width: 100%; }
   .admin-inline-confirm .admin-button { width: 100%; }
   .admin-payout-dates { grid-template-columns: 1fr; }
+  .admin-payout-revealed-fields { grid-template-columns: 1fr; }
 }
 @media (min-width: 768px) and (max-width: 1023px) {
   .admin-content { padding-right: 32px; padding-left: 32px; }

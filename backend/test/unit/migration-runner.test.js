@@ -61,6 +61,7 @@ describe('FR-79b migration support', () => {
         '043_commission_step_up_action.sql',
         '044_catalog_sizes_city_selection.sql',
         '045_account_deletion_requests.sql',
+        '046_payout_proof_and_reveal.sql',
     ]);
     expect(upSection('-- Up Migration\nCREATE TABLE x (id int);\n-- Down Migration\nDROP TABLE x;', 'sample.sql'))
       .toBe('CREATE TABLE x (id int);');

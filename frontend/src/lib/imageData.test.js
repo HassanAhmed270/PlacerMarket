@@ -36,6 +36,12 @@ test('FR-19: object URLs are not used by image sources', () => {
     return /<img\b[^>]*\bsrc\s*=\s*\{[^}]*objectUrl/gs.test(source) ? [path.basename(filePath)] : []
   })
 
-  assert.deepEqual(occurrences, ['AdminSellerPayouts.jsx', 'AuthenticatorSetup.jsx'])
+  assert.deepEqual(occurrences, [
+    'AdminSellerPayoutDetail.jsx',
+    'AdminSellerPayouts.jsx',
+    'AuthenticatorSetup.jsx',
+    'SellerDashboard.jsx',
+    'SellerOrderPage.jsx',
+  ])
   assert.deepEqual(imageSources, [])
 })

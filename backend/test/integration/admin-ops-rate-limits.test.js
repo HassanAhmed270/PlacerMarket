@@ -173,6 +173,18 @@ describe('SEC-24: adminOps protects staff mutating route families and fails clos
     });
   });
 
+  test('Admin payout reveal and proof uploads return 429 on the account quota request', async () => {
+    await expect429OnMaxPlusOne('198.51.100.49', {
+      method: 'post',
+      path: '/api/admin/seller-payouts/reveal-details',
+      body: {},
+    });
+    await expect429OnMaxPlusOne('198.51.100.50', {
+      method: 'post',
+      path: `/api/admin/seller-payouts/${crypto.randomUUID()}/proof`,
+    });
+  });
+
   test('an unavailable Redis client returns 503 for Admin refund routes', async () => {
     const routes = [
       { method: 'get', path: '/api/admin/refunds/attention' },

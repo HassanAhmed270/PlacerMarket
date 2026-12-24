@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from './lib/api.js'
 import {
   adminErrorMessage,
@@ -10,16 +10,127 @@ import {
   canMarkPaid,
   canRetry,
   formatPkr,
+  payoutMaskedLabel,
+  payoutMethodLabel,
   payoutStatusLabel,
   validateFailedForm,
   validatePaidForm,
+  validatePayoutProofFile,
 } from './lib/payouts.js'
 import { pakistanToday } from './lib/pakistanTime.js'
 
 
-
 function fieldValue(value) {
   return value === null || value === undefined || value === '' ? '—' : value
+}
+
+export function AdminSellerPayoutReveal({ sellerId, orderId, summary, canReveal = false }) {
+  const [details, setDetails] = useState(null)
+  const [authenticatorCode, setAuthenticatorCode] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const hideTimer = useRef(null)
+  const visibleDetails = details?.sellerId === sellerId && details?.orderId === orderId
+    ? details
+    : null
+
+  useEffect(() => {
+    return () => window.clearTimeout(hideTimer.current)
+  }, [])
+
+  async function reveal(event) {
+    event.preventDefault()
+    if (!canReveal || !sellerId || !orderId || pending) return
+    if (!authenticatorCode.trim()) {
+      setError('Enter your authenticator code to reveal payout details.')
+      return
+    }
+    setPending(true)
+    setError('')
+    setNotice('')
+    try {
+      const grant = await api.createStepUpGrant('payout.reveal', authenticatorCode)
+      const result = await api.revealAdminSellerPayoutDetails({
+        sellerId,
+        orderId,
+        stepUpGrant: grant.grant,
+      })
+      setDetails(result)
+      setAuthenticatorCode('')
+      window.clearTimeout(hideTimer.current)
+      hideTimer.current = window.setTimeout(() => setDetails(null), 60_000)
+    } catch (cause) {
+      setError(adminErrorMessage(cause))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function copyValue(value) {
+    try {
+      await navigator.clipboard.writeText(value)
+      setNotice('Copied to clipboard.')
+      setError('')
+    } catch {
+      setError('Could not copy the payout detail. Select and copy it manually.')
+    }
+  }
+
+  const fields = visibleDetails
+    ? [
+        ['Method', payoutMethodLabel(visibleDetails.method)],
+        ['Account title', visibleDetails.accountTitle],
+        ...(visibleDetails.method === 'bank' ? [['Bank name', visibleDetails.bankName]] : []),
+        [
+          visibleDetails.method === 'bank'
+            ? visibleDetails.accountType === 'IBAN' ? 'IBAN' : 'Bank account number'
+            : 'Wallet number',
+          visibleDetails.accountValue,
+        ],
+      ]
+    : []
+
+  return (
+    <div className="admin-payout-reveal">
+      <h3>Seller payout details</h3>
+      <p>{payoutMaskedLabel(summary)}</p>
+      {canReveal && !visibleDetails && (
+        <form className="admin-form" onSubmit={reveal}>
+          <label>Authenticator code
+            <input
+              value={authenticatorCode}
+              onChange={(event) => setAuthenticatorCode(event.target.value)}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              required
+            />
+          </label>
+          <button className="admin-button" type="submit" disabled={pending}>
+            {pending ? 'Revealing…' : 'Reveal details'}
+          </button>
+        </form>
+      )}
+      {visibleDetails && (
+        <>
+          <p className="admin-payout-reveal-note">Use these details to send the money, then record the reference below.</p>
+          <dl className="admin-payout-revealed-fields">
+            {fields.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd><span>{value}</span><button className="admin-button" type="button" onClick={() => copyValue(value)}>Copy</button></dd>
+              </div>
+            ))}
+          </dl>
+          <button className="admin-button" type="button" onClick={() => setDetails(null)}>Hide details</button>
+        </>
+      )}
+      {error && <p className="admin-error" role="alert">{error}</p>}
+      {notice && <p className="admin-notice" role="status">{notice}</p>}
+    </div>
+  )
 }
 
 export default function AdminSellerPayoutDetail({ payoutId, currentAdminId }) {
@@ -37,6 +148,12 @@ export default function AdminSellerPayoutDetail({ payoutId, currentAdminId }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [reload, setReload] = useState(0)
+  const [proofSelection, setProofSelection] = useState(null)
+  const [proofRetry, setProofRetry] = useState(null)
+  const proofPreviewUrlRef = useRef('')
+  const proofFile = proofSelection?.payoutId === payoutId ? proofSelection.file : null
+  const proofPreviewUrl = proofSelection?.payoutId === payoutId ? proofSelection.previewUrl : ''
+  const activeProofRetry = proofRetry?.payoutId === payoutId ? proofRetry : null
 
   useEffect(() => {
     let active = true
@@ -50,8 +167,43 @@ export default function AdminSellerPayoutDetail({ payoutId, currentAdminId }) {
     return () => { active = false }
   }, [payoutId, reload])
 
+  useEffect(() => {
+    return () => {
+      if (proofPreviewUrlRef.current) URL.revokeObjectURL(proofPreviewUrlRef.current)
+      proofPreviewUrlRef.current = ''
+    }
+  }, [payoutId])
+
   function updatePaidForm(name, value) {
     setPaidForm((current) => ({ ...current, [name]: value }))
+  }
+
+  function chooseProofFile(event) {
+    const file = event.currentTarget.files?.[0] || null
+    if (proofPreviewUrlRef.current) URL.revokeObjectURL(proofPreviewUrlRef.current)
+    proofPreviewUrlRef.current = ''
+    if (!file) {
+      setProofSelection(null)
+      return
+    }
+    const validation = validatePayoutProofFile(file)
+    if (validation) {
+      setError(validation)
+      setProofSelection(null)
+      event.currentTarget.value = ''
+      return
+    }
+    setError('')
+    const previewUrl = URL.createObjectURL(file)
+    proofPreviewUrlRef.current = previewUrl
+    setProofSelection({ payoutId, file, previewUrl })
+    setProofRetry(null)
+  }
+
+  function clearProofSelection() {
+    if (proofPreviewUrlRef.current) URL.revokeObjectURL(proofPreviewUrlRef.current)
+    proofPreviewUrlRef.current = ''
+    setProofSelection(null)
   }
 
   async function performAction({ name, action, successMessage, request }) {
@@ -65,8 +217,8 @@ export default function AdminSellerPayoutDetail({ payoutId, currentAdminId }) {
     setNotice('')
     try {
       const stepUp = await api.createStepUpGrant(action, code)
-      await request(stepUp.grant)
-      setNotice(successMessage)
+      const result = await request(stepUp.grant)
+      setNotice(typeof successMessage === 'function' ? successMessage(result) : successMessage)
       setLoading(true)
       setReload((current) => current + 1)
     } catch (cause) {
@@ -87,15 +239,69 @@ export default function AdminSellerPayoutDetail({ payoutId, currentAdminId }) {
     performAction({
       name: 'paid',
       action: 'payout.record',
-      successMessage: 'Payout marked paid.',
-      request: (stepUpGrant) => api.markAdminSellerPayoutPaid(payoutId, {
-        method: paidForm.method,
-        transferReference: paidForm.transferReference.trim(),
-        paidOn: paidForm.paidOn,
-        note: paidForm.note.trim() || undefined,
-        stepUpGrant,
-      }),
+      successMessage: (result) => result?.proofUploadFailed
+        ? 'Payment recorded. Proof upload failed - retry'
+        : 'Payout marked paid.',
+      request: async (stepUpGrant) => {
+        await api.markAdminSellerPayoutPaid(payoutId, {
+          method: paidForm.method,
+          transferReference: paidForm.transferReference.trim(),
+          paidOn: paidForm.paidOn,
+          note: paidForm.note.trim() || undefined,
+          stepUpGrant,
+        })
+        if (!proofFile) return null
+        try {
+          await api.uploadAdminSellerPayoutProof(payoutId, proofFile)
+          clearProofSelection()
+          setProofRetry(null)
+          return null
+        } catch (cause) {
+          setProofRetry({ payoutId, file: proofFile })
+          setError(adminErrorMessage(cause))
+          return { proofUploadFailed: true }
+        }
+      },
     })
+  }
+
+  async function retryProofUpload() {
+    if (!activeProofRetry || pending) return
+    setPending('proof')
+    setError('')
+    setNotice('')
+    try {
+      await api.uploadAdminSellerPayoutProof(activeProofRetry.payoutId, activeProofRetry.file)
+      setProofRetry(null)
+      clearProofSelection()
+      setNotice('Transfer proof uploaded.')
+      setLoading(true)
+      setReload((current) => current + 1)
+    } catch (cause) {
+      setError(adminErrorMessage(cause))
+      setNotice('Payment recorded. Proof upload failed - retry')
+    } finally {
+      setPending('')
+    }
+  }
+
+  async function submitProofLater(event) {
+    event.preventDefault()
+    if (!payout.canUploadProof || !proofFile || pending) return
+    setPending('proof')
+    setError('')
+    setNotice('')
+    try {
+      await api.uploadAdminSellerPayoutProof(payoutId, proofFile)
+      clearProofSelection()
+      setNotice('Transfer proof uploaded.')
+      setLoading(true)
+      setReload((current) => current + 1)
+    } catch (cause) {
+      setError(adminErrorMessage(cause))
+    } finally {
+      setPending('')
+    }
   }
 
   function submitFailed(event) {
@@ -167,6 +373,42 @@ export default function AdminSellerPayoutDetail({ payoutId, currentAdminId }) {
           <div><dt>Requires approval</dt><dd>{payout.requiresApproval ? 'Yes' : 'No'}</dd></div>
         </dl>
       </article>
+      <article className="admin-card admin-payout-detail">
+        <AdminSellerPayoutReveal
+          key={`${payout.sellerId}:${payout.orderId}`}
+          sellerId={payout.sellerId}
+          orderId={payout.orderId}
+          summary={payout.sellerPayoutDetails}
+          canReveal={payout.canRevealDetails}
+        />
+      </article>
+      <section className="admin-card admin-payout-action">
+        <h2>Transfer proof</h2>
+        {payout.hasProof
+          ? <p>Proof uploaded {formatAdminDate(payout.proofUploadedAt)}.</p>
+          : !payout.canUploadProof
+            ? <p>Proof can be added after an actionable payout has been recorded as paid.</p>
+            : !activeProofRetry && <>
+              <p>Optional proof for the seller. Hide account numbers if you wish.</p>
+              <form className="admin-form" onSubmit={submitProofLater}>
+                <label>Transfer screenshot
+                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseProofFile} />
+                </label>
+                {proofPreviewUrl && <img className="admin-payout-proof-preview" src={proofPreviewUrl} alt="Selected transfer screenshot preview" />}
+                <button className="admin-button admin-button-primary" type="submit" disabled={!proofFile || Boolean(pending)}>
+                  {pending === 'proof' ? 'Uploading…' : 'Upload proof'}
+                </button>
+              </form>
+            </>}
+        {activeProofRetry && (
+          <div className="admin-payout-proof-retry" role="status">
+            <p>Payment recorded. Proof upload failed - retry</p>
+            <button className="admin-button" type="button" onClick={retryProofUpload} disabled={Boolean(pending)}>
+              {pending === 'proof' ? 'Retrying…' : 'Retry'}
+            </button>
+          </div>
+        )}
+      </section>
 
       {approvalAllowed && (
         <form className="admin-card admin-form admin-payout-action" onSubmit={(event) => {
@@ -232,6 +474,11 @@ export default function AdminSellerPayoutDetail({ payoutId, currentAdminId }) {
               maxLength={300}
             />
           </label>
+          <label>Transfer screenshot (optional)
+            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseProofFile} />
+          </label>
+          <p className="admin-form-help">Optional proof for the seller. Hide account numbers if you wish.</p>
+          {proofPreviewUrl && <img className="admin-payout-proof-preview" src={proofPreviewUrl} alt="Selected transfer screenshot preview" />}
           <label>Authenticator code
             <input
               value={codes.paid}

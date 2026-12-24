@@ -16,6 +16,22 @@ describe('FR-74 media safety', () => {
     expect(media.detectedMime(Buffer.from('not an image'))).toBeNull();
   });
 
+  test('FR-48 accepts payout proof formats by magic bytes and strips metadata on re-encode', async () => {
+    const jpeg = await sharp({ create: { width: 48, height: 40, channels: 3, background: '#edcba0' } })
+      .jpeg().withMetadata({ exif: { IFD0: { ImageDescription: 'private test metadata' } } }).toBuffer();
+    const webp = await sharp({ create: { width: 48, height: 40, channels: 3, background: '#edcba0' } })
+      .webp().toBuffer();
+
+    expect(media.detectedPayoutProofMime(jpeg)).toBe('image/jpeg');
+    expect(media.detectedPayoutProofMime(webp)).toBe('image/webp');
+    expect(media.detectedPayoutProofMime(Buffer.from('not an image'))).toBeNull();
+
+    const proof = await media.reencodePayoutProof(jpeg);
+    const metadata = await sharp(proof).metadata();
+    expect(metadata.format).toBe('webp');
+    expect(metadata.exif).toBeUndefined();
+  }, 30000);
+
   test('FR-74b: placeholder watermark is explicit and replaceable', () => {
     expect(media.watermarkSvg(320, 240).toString()).toContain('POSHAAK');
   });

@@ -33,6 +33,10 @@ function SellerOrderPage({ orderId }) {
   const [evidenceNote, setEvidenceNote] = useState('')
   const [evidenceUrl, setEvidenceUrl] = useState('')
   const [partyEvidence, setPartyEvidence] = useState({ disputeId: null, items: [] })
+  const [proofPayoutId, setProofPayoutId] = useState(null)
+  const [proofUrl, setProofUrl] = useState('')
+  const [proofLoading, setProofLoading] = useState(false)
+  const [proofError, setProofError] = useState('')
   const [reviewRating, setReviewRating] = useState('')
   const [reviewBody, setReviewBody] = useState('')
   const showOrderError = useCallback((cause) => {
@@ -112,6 +116,27 @@ function SellerOrderPage({ orderId }) {
     return () => { active = false }
   }, [order?.disputeId, showOrderError])
 
+  useEffect(() => {
+    if (!proofPayoutId) return undefined
+    let active = true
+    let objectUrl = ''
+    api.getSellerPayoutProof(proofPayoutId).then((blob) => {
+      objectUrl = URL.createObjectURL(blob)
+      if (active) setProofUrl(objectUrl)
+      else URL.revokeObjectURL(objectUrl)
+    }).catch((cause) => {
+      if (!active) return
+      const result = humanizeError(cause, 'seller')
+      setProofError(result.message || result.title)
+    }).finally(() => {
+      if (active) setProofLoading(false)
+    })
+    return () => {
+      active = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [proofPayoutId])
+
   if (loading) return <main className="route-loading" role="status">Loading your sale…</main>
   if (!order) {
     return (
@@ -134,6 +159,14 @@ function SellerOrderPage({ orderId }) {
   const payoutStatusLabel = getSellerPayoutStatusLabel(order.payout)
   const heldFundsBanner = getHeldFundsBanner(order)
   const allowedActions = getSellerOrderAllowedActions(order)
+
+  function openPayoutProof(payoutId) {
+    if (proofPayoutId === payoutId) return
+    setProofUrl('')
+    setProofError('')
+    setProofLoading(true)
+    setProofPayoutId(payoutId)
+  }
 
   async function respondToReturn(event) {
     event.preventDefault()
@@ -243,6 +276,14 @@ function SellerOrderPage({ orderId }) {
             </dl>
             : <p role="status">Earnings not yet available.</p>}
           <p className="seller-payout-status">{payoutStatusLabel}</p>
+          {order.payout?.status === 'paid' && (
+            <div className="seller-order-paid-payout">
+              <p>Reference {order.payout.transferReference || 'not available'} via {order.payout.method || 'method unavailable'}.</p>
+              {order.payout.hasProof && order.payout.payoutId && (
+                <button className="seller-proof-button" type="button" onClick={() => openPayoutProof(order.payout.payoutId)}>View proof</button>
+              )}
+            </div>
+          )}
           {heldFundsBanner && <p className="seller-held-funds-banner" role="status">{heldFundsBanner}</p>}
         </section>
         <dl className="seller-order-details">
@@ -285,6 +326,14 @@ function SellerOrderPage({ orderId }) {
           {disputeLabel && <div><dt>Dispute</dt><dd>{disputeLabel}</dd></div>}
         </dl>
         {success && <p className="seller-flow-success" role="status">{success}</p>}
+        {proofPayoutId && <dialog open className="seller-proof-dialog" aria-label="Transfer proof" aria-modal="true">
+          <div>
+            <button className="seller-proof-close" type="button" onClick={() => setProofPayoutId(null)}>Close proof</button>
+            {proofLoading && <p role="status">Loading proof…</p>}
+            {proofError && <p role="alert">{proofError}</p>}
+            {proofUrl && <img src={proofUrl} alt="Transfer proof" />}
+          </div>
+        </dialog>}
         {order.deliveryOutcome && (
           <section className="seller-flow-section" aria-labelledby="delivery-outcome-title">
             <h2 id="delivery-outcome-title">Delivery outcome</h2>
