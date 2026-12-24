@@ -231,9 +231,49 @@ export function canDecideManualRefund(refund, now = Date.now()) {
     Number.isFinite(expiresAt) && expiresAt > now
 }
 
+function amountToMinorUnits(value) {
+  if (typeof value !== 'string' || !/^\d+(?:\.\d{1,2})?$/.test(value)) return null
+  const [whole, fraction = ''] = value.split('.')
+  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'))
+}
+
+function payoutRefundState(order) {
+  if (order?.status === 'refunded') return 'refunded'
+  if (!Array.isArray(order?.refunds)) return 'unknown'
+  const succeededRefunds = order.refunds.filter((refund) => refund?.status === 'succeeded')
+  if (!succeededRefunds.length) return 'not_refunded'
+
+  const totalRefunded = succeededRefunds.reduce((total, refund) => {
+    const amount = amountToMinorUnits(refund.amount)
+    return amount === null ? null : total === null ? null : total + amount
+  }, 0n)
+  const orderTotal = amountToMinorUnits(order.amounts?.total)
+  const itemPrice = amountToMinorUnits(order.amounts?.itemPrice)
+  if (totalRefunded === null || orderTotal === null || itemPrice === null) return 'unknown'
+  if (totalRefunded >= orderTotal) return 'refunded'
+  if (totalRefunded >= itemPrice) return 'unknown'
+  return 'not_refunded'
+}
+
+function hasOpenPayoutRefund(order) {
+  if (!Array.isArray(order?.refunds)) return null
+  return order.refunds.some((refund) => {
+    if (typeof refund?.trigger !== 'string' || typeof refund?.status !== 'string') return true
+    return (
+      refund.trigger === 'manual_admin' &&
+      ['requested', 'approved', 'pending', 'failed'].includes(refund.status)
+    ) || (
+      refund.trigger === 'dispute_admin' &&
+      ['approved', 'pending', 'failed'].includes(refund.status)
+    )
+  })
+}
+
 export function orderActionEligibility(order, permissions = {}, now = Date.now()) {
   const cancelledAfterFunding = order?.status === 'cancelled' && Boolean(order?.fundedAt) && !order?.handedOverAt
-  const handoverStatus = order?.status === 'funded' || cancelledAfterFunding
+  const handoverStatus = (
+    order?.status === 'funded' && order?.reservation?.status === 'paid'
+  ) || cancelledAfterFunding
   const handoverAllowed = Boolean(
     permissions.markHandover && handoverStatus &&
     order?.paymentStatus === 'succeeded' && !order?.handedOverAt &&
@@ -242,26 +282,72 @@ export function orderActionEligibility(order, permissions = {}, now = Date.now()
   const deliveredAllowed = Boolean(
     permissions.markDelivered &&
     ['handed_to_delivery', 'out_for_delivery'].includes(order?.status) &&
-    order?.paymentStatus === 'succeeded' && order?.handedOverAt && !order?.deliveredAt
+    order?.paymentStatus === 'succeeded' && order?.reservation?.status === 'paid' &&
+    order?.handedOverAt && !order?.deliveredAt
   )
   const releaseTime = order?.payoutHold?.earliestReleaseAt
   const releaseDate = releaseTime ? Date.parse(releaseTime) : NaN
-  const holdIsReady = order?.payoutHold?.state === 'held' &&
+  const refundState = payoutRefundState(order)
+  const openPayoutRefund = hasOpenPayoutRefund(order)
+  const payoutAllowed = Boolean(
+    permissions.releasePayout &&
+    refundState === 'not_refunded' &&
+    openPayoutRefund === false &&
+    order?.status === 'held' &&
+    order?.deliveredAt &&
+    order?.reservation?.status === 'paid' &&
+    order?.paymentStatus === 'succeeded' &&
+    order?.payoutHold?.state === 'held' &&
     Number.isFinite(releaseDate) && now >= releaseDate &&
-    order?.status === 'held' && !order?.hasOpenDispute
-  const payoutAllowed = Boolean(permissions.releasePayout && holdIsReady)
+    order?.hasOpenDispute === false
+  )
   let payoutHint = ''
-  if (order?.hasOpenDispute || order?.payoutHold?.state === 'paused_for_dispute') {
+  if (refundState === 'refunded') {
+    payoutHint = 'This order was refunded, so no payout is due to the seller.'
+  } else if (order?.status === 'cancelled') {
+    payoutHint = 'This order was cancelled, so no payout is due.'
+  } else if (Object.hasOwn(order || {}, 'deliveredAt') && !order.deliveredAt) {
+    payoutHint = 'Delivery has not been recorded yet. Mark the order delivered first.'
+  } else if (order?.hasOpenDispute || order?.payoutHold?.state === 'paused_for_dispute') {
     payoutHint = 'Payout release is paused while a dispute is open.'
-  } else if (releaseTime && Number.isFinite(releaseDate) && now < releaseDate) {
+  } else if (order?.deliveredAt && order?.hasOpenDispute === false &&
+      releaseTime && Number.isFinite(releaseDate) && now < releaseDate) {
     payoutHint = `Can be released after ${formatAdminDate(releaseTime)}.`
+  } else if (order?.status && order.status !== 'held') {
+    payoutHint = `Payout is not in a releasable state (${adminStatusLabel(order.status)}).`
   } else if (order?.payoutHold?.state && order.payoutHold.state !== 'held') {
-    payoutHint = 'Payout is not in a releasable hold state.'
+    payoutHint = `Payout is not in a releasable state (${adminStatusLabel(order.payoutHold.state)}).`
   }
+  const payoutStatusLabel = refundState === 'refunded'
+    ? 'Not payable - refunded'
+    : order?.status === 'cancelled'
+      ? 'Not payable - cancelled'
+      : ['released', 'force_released'].includes(order?.payoutHold?.state) || order?.status === 'completed'
+        ? 'Released'
+        : order?.hasOpenDispute || order?.payoutHold?.state === 'paused_for_dispute'
+          ? 'Paused - dispute open'
+          : payoutAllowed
+            ? 'Ready to release'
+            : order?.payoutHold?.state === 'held'
+              ? 'Payout held'
+              : 'Payout unavailable'
+  const payoutStatusTone = payoutStatusLabel === 'Ready to release' || payoutStatusLabel === 'Released'
+    ? 'positive'
+    : payoutStatusLabel.startsWith('Not payable') || payoutStatusLabel === 'Paused - dispute open'
+      ? 'warning'
+      : payoutStatusLabel === 'Payout held'
+        ? 'held'
+        : 'unknown'
   return {
     handover: { allowed: handoverAllowed, hint: handoverAllowed ? '' : 'Handover is available only for funded, paid orders not yet handed over.' },
     delivered: { allowed: deliveredAllowed, hint: deliveredAllowed ? '' : 'Mark delivered after a paid order has been handed to delivery.' },
-    payout: { allowed: payoutAllowed, hint: payoutHint || (payoutAllowed ? '' : 'Payout release is not currently available.') },
+    payout: {
+      allowed: payoutAllowed,
+      hint: payoutHint || (payoutAllowed ? '' : 'Payout release is not currently available.'),
+      statusLabel: payoutStatusLabel,
+      statusTone: payoutStatusTone,
+      notPayable: refundState === 'refunded' || order?.status === 'cancelled',
+    },
   }
 }
 
@@ -334,7 +420,12 @@ export function validateChargebackResolveForm({ outcome, resolutionNote }) {
 
 export function deliveryOutcomeEligibility(order) {
   return ['handed_to_delivery', 'out_for_delivery'].includes(order?.status) &&
+    order?.reservation?.status === 'paid' && Boolean(order?.handedOverAt) &&
     order?.deliveredAt === null
+}
+
+export function deliveryLostEligibility(order) {
+  return deliveryOutcomeEligibility(order) && order?.hasOpenDispute === false
 }
 
 export function returnStatusLabel(status) {
