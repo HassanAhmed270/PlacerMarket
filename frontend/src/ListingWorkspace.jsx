@@ -8,6 +8,7 @@ import { createSingleFlight, formatSellerPrice, sellerStatusLabel } from './lib/
 import { blobToDataUrl, isPreviewableImage } from './lib/imageData.js'
 import { filterSellerListings, sellerStatusFromParam } from './lib/sellerShell.js'
 import { humanizeError } from './lib/humanizeError.js'
+import { buildEditDraftPatch, prefillEditDraft } from './lib/editDraftForm.js'
 import { useToast } from './components/toastContext.js'
 
 const ModerationWorkspace = lazy(() => import('./ModerationWorkspace.jsx'))
@@ -17,6 +18,22 @@ const SLOT_LABELS = [
   ['front', 'Front (required)'], ['back', 'Back (required)'], ['other', 'Other / detail (required)'],
   ['optional_1', 'Optional photo 1'], ['optional_2', 'Optional photo 2'], ['optional_3', 'Optional photo 3'],
 ]
+
+function isDraftPhotoReadinessError(cause) {
+  const message = cause?.payload?.error
+  return (cause?.status === 400 || cause?.status === 422) && typeof message === 'string' && (
+    /A listing needs \d+ to \d+ photos before review/i.test(message) ||
+    /Front, Back, and Other photos must finish processing before submission/i.test(message)
+  )
+}
+
+function listingActionErrorMessage(cause, context) {
+  if (isDraftPhotoReadinessError(cause)) {
+    return 'Add all required photos (Front, Back, Detail) and wait until they show Ready.'
+  }
+  const result = humanizeError(cause, context)
+  return result.message || result.title
+}
 
 function ProtectedWorkspace({ path, onSignOut, role }) {
   const [state, setState] = useState(() => api.isAuthenticated() ? 'ready' : 'checking')
@@ -119,6 +136,14 @@ function SellerListings({ onSignOut }) {
   const [photoFiles, setPhotoFiles] = useState({})
   const [selectedListing, setSelectedListing] = useState('')
   const [editingDraft, setEditingDraft] = useState(null)
+  const [editDraftError, setEditDraftError] = useState('')
+  const [editSubCategories, setEditSubCategories] = useState([])
+  const [editSubCategoriesState, setEditSubCategoriesState] = useState('idle')
+  const [editSubCategoryError, setEditSubCategoryError] = useState('')
+  const [editSizeSystem, setEditSizeSystem] = useState('')
+  const [editSizeOptions, setEditSizeOptions] = useState([])
+  const [editSizeOptionsState, setEditSizeOptionsState] = useState('idle')
+  const [editSizeOptionsError, setEditSizeOptionsError] = useState('')
   const [deleteDraftId, setDeleteDraftId] = useState('')
   const [draftDeleteError, setDraftDeleteError] = useState('')
   const [seoPreview, setSeoPreview] = useState(null)
@@ -134,6 +159,8 @@ function SellerListings({ onSignOut }) {
   const [attributeChoices, setAttributeChoices] = useState({})
   const seoPreviewRequest = useRef(0)
   const mainCategoryRequest = useRef(0)
+  const editSubCategoryRequest = useRef(0)
+  const editSizeRequest = useRef(0)
 
   const showListingError = useCallback((cause, context = 'listing.save') => {
     const result = humanizeError(cause, context)
@@ -188,26 +215,86 @@ function SellerListings({ onSignOut }) {
     setRevisions(Object.fromEntries(history))
   }
 
+  function updateEditDraft(field, value) {
+    setEditingDraft((current) => current ? { ...current, [field]: value } : current)
+  }
+
+  async function loadEditSizeOptions(subCategoryId, preferredSizeId = '') {
+    const requestId = ++editSizeRequest.current
+    setEditSizeSystem('')
+    setEditSizeOptions([])
+    setEditSizeOptionsError('')
+    setEditSizeOptionsState(subCategoryId ? 'loading' : 'idle')
+    if (!subCategoryId) return
+
+    try {
+      const result = await api.getSizeOptions(subCategoryId)
+      if (requestId !== editSizeRequest.current) return
+      setEditSizeSystem(result.sizeSystem)
+      setEditSizeOptions(result.options)
+      setEditSizeOptionsState('ready')
+      setEditingDraft((current) => current?.subCategoryId === subCategoryId
+        ? { ...current, sizeOptionId: result.options.some((option) => option.id === preferredSizeId) ? preferredSizeId : '' }
+        : current)
+    } catch (cause) {
+      if (requestId !== editSizeRequest.current) return
+      const result = humanizeError(cause, 'listing.save')
+      setEditSizeOptionsError(result.message || result.title)
+      setEditSizeOptionsState('error')
+      toast.fromError(cause, 'listing.save')
+    }
+  }
+
+  async function loadEditSubCategories(mainCategoryId, preferredSubCategoryId = '', preferredSizeId = '') {
+    const requestId = ++editSubCategoryRequest.current
+    ++editSizeRequest.current
+    setEditSubCategories([])
+    setEditSubCategoriesState(mainCategoryId ? 'loading' : 'idle')
+    setEditSubCategoryError('')
+    setEditSizeSystem('')
+    setEditSizeOptions([])
+    setEditSizeOptionsState('idle')
+    setEditSizeOptionsError('')
+    if (!mainCategoryId) {
+      setEditingDraft((current) => current ? { ...current, subCategoryId: '', sizeOptionId: '' } : current)
+      return
+    }
+
+    try {
+      const items = await api.getSubCategories(mainCategoryId)
+      if (requestId !== editSubCategoryRequest.current) return
+      setEditSubCategories(items)
+      setEditSubCategoriesState(items.length ? 'ready' : 'empty')
+      const selectedSubCategoryId = items.some((item) => item.id === preferredSubCategoryId) ? preferredSubCategoryId : ''
+      setEditingDraft((current) => current?.mainCategoryId === mainCategoryId
+        ? { ...current, subCategoryId: selectedSubCategoryId, sizeOptionId: '' }
+        : current)
+      if (selectedSubCategoryId) await loadEditSizeOptions(selectedSubCategoryId, preferredSizeId)
+    } catch (cause) {
+      if (requestId !== editSubCategoryRequest.current) return
+      const result = humanizeError(cause, 'listing.save')
+      setEditSubCategoryError(result.message || result.title)
+      setEditSubCategoriesState('error')
+      toast.fromError(cause, 'listing.save')
+    }
+  }
+
+  function changeEditMainCategory(mainCategoryId) {
+    setEditingDraft((current) => current ? { ...current, mainCategoryId, subCategoryId: '', sizeOptionId: '' } : current)
+    void loadEditSubCategories(mainCategoryId)
+  }
+
+  function changeEditSubCategory(subCategoryId) {
+    setEditingDraft((current) => current ? { ...current, subCategoryId, sizeOptionId: '' } : current)
+    void loadEditSizeOptions(subCategoryId)
+  }
+
   function openDraftEditor(item) {
     if (item.status !== 'draft') return
-    setEditingDraft({
-      id: item.id,
-      title: item.title || '',
-      mainCategoryId: item.main_category_id || '',
-      subCategoryId: item.sub_category_id || '',
-      sizeOptionId: item.size_option_id || '',
-      condition: item.condition || '',
-      replicaDisclosure: item.replica_disclosure || '',
-      askingPrice: item.asking_price || '',
-      description: item.description || '',
-      embellishmentDetail: item.embellishment_detail || '',
-      seoChoice: item.seo_choice || 'recommended',
-      seoTitle: item.seo_title || '',
-      seoDescription: item.seo_description || '',
-      color: item.color || '',
-      fabricMaterial: item.fabric_material || '',
-      brand: item.brand || '',
-    })
+    const draft = prefillEditDraft(item, managedAttributes)
+    setEditingDraft(draft)
+    setEditDraftError('')
+    void loadEditSubCategories(draft.mainCategoryId, draft.subCategoryId, draft.sizeOptionId)
   }
 
   async function saveDraft(event) {
@@ -215,25 +302,15 @@ function SellerListings({ onSignOut }) {
     if (!editingDraft) return
     setBusy(true)
     setError('')
+    setEditDraftError('')
     setMessage('')
     const form = new FormData(event.currentTarget)
-    const patch = {
-      title: String(form.get('title') || ''),
-      mainCategoryId: String(form.get('mainCategoryId') || ''),
-      subCategoryId: String(form.get('subCategoryId') || ''),
-      sizeOptionId: String(form.get('sizeOptionId') || '') || null,
-      condition: String(form.get('condition') || ''),
-      replicaDisclosure: String(form.get('replicaDisclosure') || ''),
-      askingPrice: form.get('askingPrice') ? Number(form.get('askingPrice')) : null,
-      description: String(form.get('description') || ''),
-      embellishmentDetail: String(form.get('embellishmentDetail') || ''),
-      seoChoice: String(form.get('seoChoice') || 'recommended'),
-      seoTitle: String(form.get('seoTitle') || ''),
-      seoDescription: String(form.get('seoDescription') || ''),
-      color: String(form.get('color') || ''),
-      fabricMaterial: String(form.get('fabricMaterial') || ''),
-      brand: String(form.get('brand') || ''),
-    }
+    const patch = buildEditDraftPatch(Object.fromEntries(form.entries()), {
+      includeSizeOption: editSizeOptionsState === 'ready' && editSizeSystem !== 'none' && editSizeOptions.length > 0,
+      sizeRequired: isSizeRequired(editSizeSystem, editingDraft.condition),
+      clearSizeOption: editingDraft.subCategoryId !== editingDraft.originalSubCategoryId ||
+        (Boolean(editingDraft.originalSizeOptionId) && !editingDraft.sizeOptionId),
+    })
     try {
       await api.updateListing(editingDraft.id, patch)
       setMessage('Draft updated.')
@@ -241,12 +318,11 @@ function SellerListings({ onSignOut }) {
       setEditingDraft(null)
       await refresh()
     } catch (cause) {
-      const result = humanizeError(cause, 'listing.save')
-      const code = cause?.payload?.code
-      const inlineValidation = code === 'validation_failed' || cause?.status === 400 || cause?.status === 422
-      if (inlineValidation) setError(result.message || result.title)
+      const message = listingActionErrorMessage(cause, 'listing.save')
+      const inlineValidation = cause?.payload?.code === 'validation_failed' || cause?.status === 400 || cause?.status === 422
+      if (inlineValidation) setEditDraftError(message)
       else {
-        setError('')
+        setEditDraftError('')
         toast.fromError(cause, 'listing.save')
       }
     } finally {
@@ -287,7 +363,10 @@ function SellerListings({ onSignOut }) {
       setMessage('Draft submitted to the moderation queue.')
       await refresh()
     } catch (cause) {
-      showListingError(cause, 'listing.submit')
+      const message = listingActionErrorMessage(cause, 'listing.submit')
+      setError(message)
+      if (isDraftPhotoReadinessError(cause)) toast.error(message)
+      else toast.fromError(cause, 'listing.submit')
     } finally {
       setBusy(false)
     }
@@ -716,7 +795,7 @@ function SellerListings({ onSignOut }) {
               </>}
             </div>
           ))}
-          <label>Embellishment detail<input name="embellishmentDetail" /></label>
+          <label>Embellishment detail<textarea name="embellishmentDetail" rows="2" /></label>
           <label>Replica disclosure<textarea name="replicaDisclosure" rows="2" /></label>
           </section>
           <section className="listing-form-section" aria-labelledby="listing-seo-heading">
@@ -811,28 +890,90 @@ function SellerListings({ onSignOut }) {
           </li>
         })}</ul>}
         {editingDraft && (
-          <form id="edit-draft" className="listing-form" onSubmit={saveDraft}>
+          <form id="edit-draft" className="listing-form" onSubmit={saveDraft} onChange={() => setEditDraftError('')}>
             <h3>Edit draft</h3>
             <p>Photo management is not available here. Existing photos cannot be changed in this draft editor.</p>
-            <label>Title<input name="title" required maxLength="150" defaultValue={editingDraft.title} /></label>
-            <label>Main category ID<input name="mainCategoryId" required defaultValue={editingDraft.mainCategoryId} /></label>
-            <label>Sub-category ID<input name="subCategoryId" required defaultValue={editingDraft.subCategoryId} /></label>
-            <label>Size option ID<input name="sizeOptionId" defaultValue={editingDraft.sizeOptionId} /></label>
-            <label>Condition<input name="condition" required defaultValue={editingDraft.condition} /></label>
-            <label>Replica disclosure<input name="replicaDisclosure" defaultValue={editingDraft.replicaDisclosure} /></label>
-            <label>Asking price<input name="askingPrice" type="number" min="0.01" step="0.01" required defaultValue={editingDraft.askingPrice} /></label>
-            <label>Description<textarea name="description" defaultValue={editingDraft.description} /></label>
-            <label>Embellishment detail<input name="embellishmentDetail" defaultValue={editingDraft.embellishmentDetail} /></label>
-            <label>Color<input name="color" defaultValue={editingDraft.color} /></label>
-            <label>Fabric<input name="fabricMaterial" defaultValue={editingDraft.fabricMaterial} /></label>
-            <label>Brand<input name="brand" defaultValue={editingDraft.brand} /></label>
+            <p>To change photos, delete this draft and create it again.</p>
+            <ErrorMessage>{editDraftError}</ErrorMessage>
+            <label>Title<input name="title" required maxLength="150" value={editingDraft.title} onChange={(event) => updateEditDraft('title', event.target.value)} /></label>
+            <label>Main category
+              <select name="mainCategoryId" value={editingDraft.mainCategoryId} required disabled={categoriesState !== 'ready'} onChange={(event) => changeEditMainCategory(event.target.value)}>
+                <option value="">{categoriesState === 'loading' ? 'Loading categories…' : categoriesState === 'ready' ? 'Choose a category' : categoriesState === 'empty' ? 'No categories yet' : 'Categories unavailable'}</option>
+                {categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            {categoriesState === 'loading' && <p role="status">Loading categories…</p>}
+            {(categoriesState === 'empty' || categoriesState === 'error') && <>
+              <p className="workspace-error" role="alert">{categoriesState === 'empty' ? 'No categories yet.' : `We could not load categories. ${categoryError}`}</p>
+              <button className="text-button" type="button" onClick={retryCategories}>Retry categories</button>
+            </>}
+            <label>Sub-category
+              <select name="subCategoryId" value={editingDraft.subCategoryId} required disabled={editSubCategoriesState !== 'ready'} onChange={(event) => changeEditSubCategory(event.target.value)}>
+                <option value="">{!editingDraft.mainCategoryId ? 'Choose a main category first' : editSubCategoriesState === 'loading' ? 'Loading sub-categories…' : editSubCategoriesState === 'ready' ? 'Choose a sub-category' : editSubCategoriesState === 'empty' ? 'No sub-categories yet' : 'Sub-categories unavailable'}</option>
+                {editSubCategories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            {editingDraft.mainCategoryId && editSubCategoriesState === 'loading' && <p role="status">Loading sub-categories…</p>}
+            {editingDraft.mainCategoryId && (editSubCategoriesState === 'empty' || editSubCategoriesState === 'error') && <>
+              <p className="workspace-error" role="alert">{editSubCategoriesState === 'empty' ? 'No sub-categories yet.' : `We could not load sub-categories. ${editSubCategoryError}`}</p>
+              <button className="text-button" type="button" onClick={() => loadEditSubCategories(editingDraft.mainCategoryId, editingDraft.subCategoryId, editingDraft.sizeOptionId)}>Retry sub-categories</button>
+            </>}
+            {editingDraft.subCategoryId && editSizeOptionsState === 'loading' && <p role="status">Loading size options…</p>}
+            {editingDraft.subCategoryId && editSizeOptionsState === 'error' && <>
+              <p className="workspace-error" role="alert">We could not load size options. {editSizeOptionsError}</p>
+              <button className="text-button" type="button" onClick={() => loadEditSizeOptions(editingDraft.subCategoryId, editingDraft.sizeOptionId)}>Retry size options</button>
+            </>}
+            {editSizeOptionsState === 'ready' && editSizeSystem !== 'none' && editSizeOptions.length > 0 && <>
+              <label>Size
+                <select name="sizeOptionId" value={editingDraft.sizeOptionId} required={isSizeRequired(editSizeSystem, editingDraft.condition)} onChange={(event) => updateEditDraft('sizeOptionId', event.target.value)}>
+                  <option value="">Choose a size</option>
+                  {editSizeSystem === 'kids' ? <>
+                    {editSizeOptions.some((option) => /months?|years?/i.test(option.label)) && <optgroup label="Age">
+                      {editSizeOptions.filter((option) => /months?|years?/i.test(option.label)).map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                    </optgroup>}
+                    {editSizeOptions.some((option) => !/months?|years?/i.test(option.label)) && <optgroup label="Numeric">
+                      {editSizeOptions.filter((option) => !/months?|years?/i.test(option.label)).map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                    </optgroup>}
+                  </> : editSizeOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                </select>
+              </label>
+              {editSizeSystem === 'kids' && <p className="form-hint">Use your child's age or chest size.</p>}
+            </>}
+            {editSizeOptionsState === 'ready' && isSizeRequired(editSizeSystem, editingDraft.condition) && editSizeOptions.length === 0 && <>
+              <p className="workspace-error" role="alert">No size options are available for this sub-category.</p>
+              <button className="text-button" type="button" onClick={() => loadEditSizeOptions(editingDraft.subCategoryId, editingDraft.sizeOptionId)}>Retry size options</button>
+            </>}
+            <label>Condition
+              <select name="condition" value={editingDraft.condition} required onChange={(event) => updateEditDraft('condition', event.target.value)}>
+                <option value="">Choose condition</option>{conditions.map((item) => <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>)}
+              </select>
+            </label>
+            <label>Replica disclosure<textarea name="replicaDisclosure" rows="2" value={editingDraft.replicaDisclosure} onChange={(event) => updateEditDraft('replicaDisclosure', event.target.value)} /></label>
+            <label>Asking price<input name="askingPrice" type="number" min="0.01" step="0.01" required value={editingDraft.askingPrice} onChange={(event) => updateEditDraft('askingPrice', event.target.value)} /></label>
+            <label>Description<textarea name="description" rows="3" value={editingDraft.description} onChange={(event) => updateEditDraft('description', event.target.value)} /></label>
+            <label>Embellishment detail<textarea name="embellishmentDetail" rows="2" value={editingDraft.embellishmentDetail} onChange={(event) => updateEditDraft('embellishmentDetail', event.target.value)} /></label>
+            {[
+              ['color', 'Color'],
+              ['brand', 'Brand'],
+              ['fabric', 'Fabric / material'],
+            ].map(([type, label]) => {
+              const choiceField = `${type}Choice`
+              const customField = `${type}Custom`
+              return <div className="managed-attribute-field" key={type}>
+                <label>{label}<select name={choiceField} value={editingDraft[choiceField]} onChange={(event) => updateEditDraft(choiceField, event.target.value)}><option value="">Choose {label.toLowerCase()}</option>{managedAttributes[type].map((item) => <option key={item.id} value={item.id}>{item.value}</option>)}<option value="custom">Enter a custom value</option></select></label>
+                {editingDraft[choiceField] === 'custom' && <>
+                  <label className="custom-attribute-input">Custom {label.toLowerCase()}<input name={customField} value={editingDraft[customField]} maxLength={type === 'color' ? 50 : 100} onChange={(event) => updateEditDraft(customField, event.target.value)} /></label>
+                  <p className="form-hint">This custom value will be shown as pending approval and join catalog filters only after approval.</p>
+                </>}
+              </div>
+            })}
             <fieldset><legend>Search title and description</legend>
               <label><input type="radio" name="seoChoice" value="recommended" defaultChecked={editingDraft.seoChoice !== 'custom'} /> Use recommendation</label>
               <label><input type="radio" name="seoChoice" value="custom" defaultChecked={editingDraft.seoChoice === 'custom'} /> Write my own text</label>
               <label>SEO title<input name="seoTitle" maxLength="60" defaultValue={editingDraft.seoTitle} /></label>
               <label>SEO description<textarea name="seoDescription" maxLength="155" defaultValue={editingDraft.seoDescription} /></label>
             </fieldset>
-            <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save draft'}</button>
+            <button className="button button-primary" type="submit" disabled={busy || categoriesState !== 'ready' || editSubCategoriesState !== 'ready' || (editingDraft.subCategoryId && ['loading', 'error'].includes(editSizeOptionsState)) || (isSizeRequired(editSizeSystem, editingDraft.condition) && (!editingDraft.sizeOptionId || editSizeOptionsState !== 'ready'))}>{busy ? 'Saving…' : 'Save draft'}</button>
             <button className="text-button" type="button" disabled={busy} onClick={() => setEditingDraft(null)}>Cancel</button>
           </form>
         )}

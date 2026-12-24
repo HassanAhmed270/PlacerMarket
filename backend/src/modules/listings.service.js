@@ -462,6 +462,8 @@ async function getOwnListings(sellerId) {
     `SELECT l.id, l.title, l.status, l.asking_price, l.created_at, l.updated_at, l.published_at, l.content_version,
             l.slug, l.short_id, l.seo_choice, l.seo_title, l.seo_description, l.condition,
             l.rejection_reason,
+            l.main_category_id, l.sub_category_id, l.size_option_id, l.description,
+            l.replica_disclosure, l.embellishment_detail,
             l.color, l.fabric_material, l.brand, sc.name AS sub_category_name, c.name AS seller_city,
        coalesce((SELECT jsonb_agg(jsonb_build_object('id', i.id, 'slot', i.slot,
          'processingState', i.processing_state, 'imageUrl', CASE WHEN i.processing_state = 'ready' THEN i.image_url ELSE NULL END)

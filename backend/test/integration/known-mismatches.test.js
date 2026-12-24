@@ -889,6 +889,38 @@ describe('known schema and service mismatches', () => {
     });
   });
 
+  test('FR-08: seller draft list returns edit fields only to the owning seller', async () => {
+    await db.query("UPDATE sub_categories SET size_system = 'alpha' WHERE id = $1", [fixture.subCategoryId]);
+    const { rows: sizes } = await db.query(
+      "SELECT id FROM size_options WHERE size_system = 'alpha' AND label = 'M'"
+    );
+    const created = await listings.createListing(fixture.userId, {
+      title: `Editable draft ${fixture.suffix}`,
+      mainCategoryId: fixture.categoryId,
+      subCategoryId: fixture.subCategoryId,
+      sizeOptionId: sizes[0].id,
+      condition: 'brand_new',
+      askingPrice: 10,
+      description: 'Draft description',
+      replicaDisclosure: 'Draft replica disclosure',
+      embellishmentDetail: 'Draft embellishment',
+    });
+
+    const ownerListings = await listings.getOwnListings(fixture.userId);
+    const otherSellerListings = await listings.getOwnListings(fixture.otherUserId);
+    const listedDraft = ownerListings.find((listing) => listing.id === created.id);
+
+    expect(listedDraft).toMatchObject({
+      main_category_id: fixture.categoryId,
+      sub_category_id: fixture.subCategoryId,
+      size_option_id: sizes[0].id,
+      description: 'Draft description',
+      replica_disclosure: 'Draft replica disclosure',
+      embellishment_detail: 'Draft embellishment',
+    });
+    expect(otherSellerListings.some((listing) => listing.id === created.id)).toBe(false);
+  });
+
   test('FR-15: listing title is validated, trimmed, and retired fields are rejected on creation', async () => {
     await expect(listings.createListing(fixture.userId, {
       title: '  ', mainCategoryId: fixture.categoryId, subCategoryId: fixture.subCategoryId,
