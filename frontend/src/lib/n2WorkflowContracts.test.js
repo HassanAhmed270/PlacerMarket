@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-const [accountSource, adminAppSource, listingSource, appSource, authScreenSource, orderSource, apiSource, backendListingSource, sellerDashboardSource, adminDisputesSource, adminOrdersSource] = await Promise.all([
+const [accountSource, adminAppSource, listingSource, appSource, authScreenSource, orderSource, apiSource, backendListingSource, sellerDashboardSource, adminDisputesSource, adminOrdersSource, editDraftFormSource] = await Promise.all([
   readFile(new URL('../AccountWorkspace.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../AdminApp.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../ListingWorkspace.jsx', import.meta.url), 'utf8'),
@@ -14,6 +14,7 @@ const [accountSource, adminAppSource, listingSource, appSource, authScreenSource
   readFile(new URL('../SellerDashboard.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../AdminDisputes.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../AdminOrders.jsx', import.meta.url), 'utf8'),
+  readFile(new URL('./editDraftForm.js', import.meta.url), 'utf8'),
 ])
 
 test('FR-53: seller application review is routed to Admin, not the buyer account page', () => {
@@ -136,10 +137,15 @@ test('FR-20, FR-90: seller UI exposes edit and delete only for draft listings', 
 test('FR-20: draft editor fields match backend editable and managed constants', () => {
   for (const field of ['title', 'mainCategoryId', 'subCategoryId', 'sizeOptionId', 'condition', 'replicaDisclosure', 'askingPrice', 'description', 'embellishmentDetail', 'seoChoice', 'seoTitle', 'seoDescription']) {
     assert.match(backendListingSource, new RegExp(`\\['${field}'`))
-    assert.ok(listingSource.includes(`name="${field}"`) || listingSource.includes(`name="${field === 'askingPrice' ? 'askingPrice' : field}"`))
-  }
-  for (const field of ['color', 'fabricMaterial', 'brand']) {
     assert.ok(listingSource.includes(`name="${field}"`))
+  }
+  assert.match(listingSource, /name=\{choiceField\}/)
+  for (const [choice, custom, id, value] of [
+    ['colorChoice', 'colorCustom', 'colorId', 'color'],
+    ['fabricChoice', 'fabricCustom', 'fabricId', 'fabricMaterial'],
+    ['brandChoice', 'brandCustom', 'brandId', 'brand'],
+  ]) {
+    assert.ok(editDraftFormSource.includes(`'${choice}', '${custom}', '${id}', '${value}'`))
   }
   assert.match(backendListingSource, /MANAGED_ATTRIBUTE_INPUTS = Object\.freeze/)
 })
