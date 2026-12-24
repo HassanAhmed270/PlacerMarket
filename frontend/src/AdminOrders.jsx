@@ -13,6 +13,7 @@ import {
   payoutReleaseMessage,
   validateHandoverForm,
   validatePayoutForm,
+  deliveryLostEligibility,
   deliveryOutcomeEligibility,
   validateChargebackRecordForm,
 } from './lib/admin.js'
@@ -255,15 +256,21 @@ function AdminOrderDetail({ orderId }) {
 
       <section className="admin-card">
         <h2>Payout hold</h2>
-        <dl className="admin-data-grid">
-          <div><dt>State</dt><dd>{adminStatusLabel(order.payoutHold?.state)}</dd></div>
-          <div><dt>Hold started</dt><dd>{formatAdminDate(order.payoutHold?.holdStartedAt)}</dd></div>
-          <div><dt>Hold window</dt><dd>{order.payoutHold?.holdWindowDays == null ? '—' : `${order.payoutHold.holdWindowDays} ${order.payoutHold.holdWindowDays === 1 ? 'day' : 'days'}`}</dd></div>
-          <div><dt>Complaint window</dt><dd>{order.payoutHold?.complaintWindowDays == null ? '—' : `${order.payoutHold.complaintWindowDays} ${order.payoutHold.complaintWindowDays === 1 ? 'day' : 'days'}`}</dd></div>
-          <div><dt>Earliest release</dt><dd>{formatAdminDate(order.payoutHold?.earliestReleaseAt)}</dd></div>
-        </dl>
+        <span className={`admin-role-chip admin-payout-state-chip admin-payout-state-${eligibility.payout.statusTone}`}>
+          {eligibility.payout.statusLabel}
+        </span>
+        <p><strong>State:</strong> {eligibility.payout.notPayable ? 'Not payable' : adminStatusLabel(order.payoutHold?.state)}</p>
         <p>{eligibility.payout.hint || payoutReleaseMessage(order.payoutHold)}</p>
-        {order.hasOpenDispute && <p className="admin-warning">An open dispute pauses payout release.</p>}
+        <dl className="admin-data-grid admin-payout-dates">
+          <div><dt>Hold started</dt><dd>{formatAdminDate(order.payoutHold?.holdStartedAt)}</dd></div>
+          {!eligibility.payout.notPayable && (
+            <>
+              <div><dt>Hold window</dt><dd>{order.payoutHold?.holdWindowDays == null ? '—' : `${order.payoutHold.holdWindowDays} ${order.payoutHold.holdWindowDays === 1 ? 'day' : 'days'}`}</dd></div>
+              <div><dt>Complaint window</dt><dd>{order.payoutHold?.complaintWindowDays == null ? '—' : `${order.payoutHold.complaintWindowDays} ${order.payoutHold.complaintWindowDays === 1 ? 'day' : 'days'}`}</dd></div>
+              <div><dt>Earliest release</dt><dd>{formatAdminDate(order.payoutHold?.earliestReleaseAt)}</dd></div>
+            </>
+          )}
+        </dl>
       </section>
 
       <section className="admin-card">
@@ -294,7 +301,7 @@ function AdminOrderDetail({ orderId }) {
       {deliveryOutcomeEligibility(order) && (
         <>
           <RefusedDeliveryForm order={order} onSuccess={refresh} onError={setError} onNotice={setNotice} />
-          <LostDeliveryForm order={order} onSuccess={refresh} onError={setError} onNotice={setNotice} />
+          {deliveryLostEligibility(order) && <LostDeliveryForm order={order} onSuccess={refresh} onError={setError} onNotice={setNotice} />}
         </>
       )}
       <ChargebackRecordForm order={order} onSuccess={refresh} onError={setError} onNotice={setNotice} />
@@ -467,7 +474,10 @@ function PayoutForm({ order, onSuccess, onError }) {
       <h2>Release payout</h2>
       <p className="admin-warning">This records a manual payout and cannot be undone. Confirm the transfer has already been made before continuing.</p>
       <form className="admin-form" noValidate onSubmit={submit}>
-        <label>Payout reference<input name="payoutReference" required minLength="3" maxLength="100" onChange={formError.clearError} /></label>
+        <label>Payout reference
+          <input name="payoutReference" required minLength="3" maxLength="100" onChange={formError.clearError} />
+          <small>The transfer ID or receipt number from your bank or wallet app, for example TXN-123456. Do not enter an account number here.</small>
+        </label>
         <label>Note<textarea name="note" required minLength="3" maxLength="500" onChange={formError.clearError} /></label>
         <label><input type="checkbox" checked={confirmed} onChange={(event) => { setConfirmed(event.target.checked); formError.clearError() }} /> I confirm this manual payout is complete and the reference is correct.</label>
         {formError.error && <p ref={formError.errorRef} tabIndex="-1" className="admin-error" role="alert">{formError.error}</p>}

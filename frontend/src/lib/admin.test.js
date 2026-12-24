@@ -30,6 +30,7 @@ import {
   validateChargebackRecordForm,
   validateChargebackResolveForm,
   deliveryOutcomeEligibility,
+  deliveryLostEligibility,
   returnStatusLabel,
   chargebackStatusLabel,
   canResolveDispute,
@@ -107,10 +108,36 @@ test('Stage 6.4b: chargeback amounts reject zero spellings and accept positive d
 })
 
 test('Stage 6.4: delivery outcome eligibility follows handed-out statuses only', () => {
-  assert.equal(deliveryOutcomeEligibility({ status: 'handed_to_delivery', deliveredAt: null }), true)
-  assert.equal(deliveryOutcomeEligibility({ status: 'out_for_delivery', deliveredAt: null }), true)
-  assert.equal(deliveryOutcomeEligibility({ status: 'delivered', deliveredAt: '2026-11-24T10:00:00Z' }), false)
-  assert.equal(deliveryOutcomeEligibility({ status: 'funded', deliveredAt: null }), false)
+  const deliveredOrder = {
+    reservation: { status: 'paid' },
+    handedOverAt: '2026-11-24T09:00:00Z',
+    deliveredAt: null,
+    hasOpenDispute: false,
+  }
+  assert.equal(deliveryOutcomeEligibility({ ...deliveredOrder, status: 'handed_to_delivery' }), true)
+  assert.equal(deliveryOutcomeEligibility({ ...deliveredOrder, status: 'out_for_delivery' }), true)
+  assert.equal(deliveryOutcomeEligibility({
+    ...deliveredOrder,
+    status: 'handed_to_delivery',
+    reservation: { status: 'cancelled' },
+  }), false)
+  assert.equal(deliveryOutcomeEligibility({
+    ...deliveredOrder,
+    status: 'handed_to_delivery',
+    handedOverAt: null,
+  }), false)
+  assert.equal(deliveryOutcomeEligibility({
+    ...deliveredOrder,
+    status: 'delivered',
+    deliveredAt: '2026-11-24T10:00:00Z',
+  }), false)
+  assert.equal(deliveryOutcomeEligibility({ ...deliveredOrder, status: 'funded' }), false)
+  assert.equal(deliveryLostEligibility({ ...deliveredOrder, status: 'handed_to_delivery' }), true)
+  assert.equal(deliveryLostEligibility({
+    ...deliveredOrder,
+    status: 'handed_to_delivery',
+    hasOpenDispute: true,
+  }), false)
 })
 
 test('FR-72: handover form rejects future times, empty notes, and notes over 500 characters', () => {
@@ -250,6 +277,7 @@ test('Admin order eligibility hints follow the order state and available permiss
   const handover = orderActionEligibility({
     status: 'funded',
     paymentStatus: 'succeeded',
+    reservation: { status: 'paid' },
     handoverDeadlineAt: '2026-11-08T10:00:00.000Z',
   }, { markHandover: true }, Date.parse('2026-11-07T10:00:00.000Z'))
   assert.equal(handover.handover.allowed, true)
@@ -264,12 +292,154 @@ test('Admin order eligibility hints follow the order state and available permiss
 
   const payout = orderActionEligibility({
     status: 'held',
+    paymentStatus: 'succeeded',
+    reservation: { status: 'paid' },
+    deliveredAt: '2026-11-06T10:00:00.000Z',
+    hasOpenDispute: false,
+    refunds: [],
+    amounts: { itemPrice: '1000.00', total: '1100.00' },
     payoutHold: { state: 'held', earliestReleaseAt: '2026-11-08T10:00:00.000Z' },
   }, { releasePayout: true }, Date.parse('2026-11-07T10:00:00.000Z'))
   assert.equal(payout.payout.allowed, false)
   assert.match(payout.payout.hint, /Can be released after/)
   assert.match(payoutReleaseMessage({ earliestReleaseAt: '2026-11-08T10:00:00.000Z' }, Date.parse('2026-11-07T10:00:00.000Z')), /Can be released after/)
   assert.match(payoutReleaseMessage({ earliestReleaseAt: '2026-11-06T10:00:00.000Z' }, Date.parse('2026-11-07T10:00:00.000Z')), /can be released now/)
+})
+
+test('FR-65: payout release eligibility explains the first known blocking reason', () => {
+  const now = Date.parse('2026-12-24T12:00:00.000Z')
+  const validOrder = {
+    status: 'held',
+    paymentStatus: 'succeeded',
+    reservation: { status: 'paid' },
+    deliveredAt: '2026-12-20T12:00:00.000Z',
+    hasOpenDispute: false,
+    refunds: [],
+    amounts: { itemPrice: '1000.00', total: '1100.00' },
+    payoutHold: { state: 'held', earliestReleaseAt: '2026-12-23T12:00:00.000Z' },
+  }
+  const cases = [
+    {
+      name: 'refunded screenshot state takes precedence',
+      order: {
+        ...validOrder,
+        status: 'dispute_refund_required',
+        deliveredAt: null,
+        refunds: [{ trigger: 'dispute_admin', status: 'succeeded', amount: '1100.00' }],
+      },
+      allowed: false,
+      hint: 'This order was refunded, so no payout is due to the seller.',
+      statusLabel: 'Not payable - refunded',
+    },
+    {
+      name: 'refunded order status',
+      order: { ...validOrder, status: 'refunded' },
+      allowed: false,
+      hint: 'This order was refunded, so no payout is due to the seller.',
+      statusLabel: 'Not payable - refunded',
+    },
+    {
+      name: 'cancelled order',
+      order: { ...validOrder, status: 'cancelled' },
+      allowed: false,
+      hint: 'This order was cancelled, so no payout is due.',
+      statusLabel: 'Not payable - cancelled',
+    },
+    {
+      name: 'delivery not recorded',
+      order: { ...validOrder, deliveredAt: null },
+      allowed: false,
+      hint: 'Delivery has not been recorded yet. Mark the order delivered first.',
+      statusLabel: 'Payout held',
+    },
+    {
+      name: 'open dispute',
+      order: { ...validOrder, hasOpenDispute: true },
+      allowed: false,
+      hint: 'Payout release is paused while a dispute is open.',
+      statusLabel: 'Paused - dispute open',
+    },
+    {
+      name: 'dispute-paused hold',
+      order: { ...validOrder, payoutHold: { ...validOrder.payoutHold, state: 'paused_for_dispute' } },
+      allowed: false,
+      hint: 'Payout release is paused while a dispute is open.',
+      statusLabel: 'Paused - dispute open',
+    },
+    {
+      name: 'release time has not arrived',
+      order: { ...validOrder, payoutHold: { ...validOrder.payoutHold, earliestReleaseAt: '2026-12-25T12:00:00.000Z' } },
+      allowed: false,
+      hint: 'Can be released after 25 Dec 2026, 5:00 PM PKT.',
+      statusLabel: 'Payout held',
+    },
+    {
+      name: 'order has another status',
+      order: { ...validOrder, status: 'delivered' },
+      allowed: false,
+      hint: 'Payout is not in a releasable state (Delivered).',
+      statusLabel: 'Payout held',
+    },
+    {
+      name: 'payout hold has another state',
+      order: { ...validOrder, payoutHold: { ...validOrder.payoutHold, state: 'released' } },
+      allowed: false,
+      hint: 'Payout is not in a releasable state (Released).',
+      statusLabel: 'Released',
+    },
+    {
+      name: 'paid reservation and payment are required',
+      order: { ...validOrder, reservation: { status: 'cancelled' } },
+      allowed: false,
+      hint: 'Payout release is not currently available.',
+      statusLabel: 'Payout held',
+    },
+    {
+      name: 'unresolved manual refund blocks release',
+      order: { ...validOrder, refunds: [{ trigger: 'manual_admin', status: 'requested', amount: '100.00' }] },
+      allowed: false,
+      hint: 'Payout release is not currently available.',
+      statusLabel: 'Payout held',
+    },
+    {
+      name: 'ambiguous partial refund fails closed',
+      order: { ...validOrder, refunds: [{ trigger: 'manual_admin', status: 'succeeded', amount: '1000.00' }] },
+      allowed: false,
+      hint: 'Payout release is not currently available.',
+      statusLabel: 'Payout held',
+    },
+    {
+      name: 'missing refund detail fails closed',
+      order: { ...validOrder, refunds: undefined },
+      allowed: false,
+      hint: 'Payout release is not currently available.',
+      statusLabel: 'Payout held',
+    },
+    {
+      name: 'missing delivery field fails closed',
+      order: {
+        ...Object.fromEntries(Object.entries(validOrder).filter(([key]) => key !== 'deliveredAt')),
+        payoutHold: { ...validOrder.payoutHold, earliestReleaseAt: '2026-12-25T12:00:00.000Z' },
+      },
+      allowed: false,
+      hint: 'Payout release is not currently available.',
+      statusLabel: 'Payout held',
+    },
+    {
+      name: 'eligible payout',
+      order: { ...validOrder, refunds: [{ trigger: 'manual_admin', status: 'succeeded', amount: '50.00' }] },
+      allowed: true,
+      hint: '',
+      statusLabel: 'Ready to release',
+    },
+  ]
+
+  for (const { name, order, allowed, hint, statusLabel } of cases) {
+    const eligibility = orderActionEligibility(order, { releasePayout: true }, now).payout
+    assert.equal(eligibility.allowed, allowed, name)
+    assert.equal(eligibility.hint, hint, name)
+    assert.equal(eligibility.statusLabel, statusLabel, name)
+  }
 })
 
 test('Admin datetime-local values become ISO timestamps with their local offset', () => {
