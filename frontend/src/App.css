@@ -368,6 +368,8 @@ a:focus-visible {
 .listing-photo-tile label { min-width: 0; }
 .listing-photo-tile input[type="file"] { min-height: auto; padding: .45rem; font-size: .82rem; }
 .listing-photo-tile img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: .4rem; }
+.listing-photo-status-tile { min-width: 0; width: 100%; aspect-ratio: 4 / 3; display: grid; place-content: center; gap: .3rem; padding: .7rem; border-radius: .4rem; background: var(--color-sand); color: var(--green-950); text-align: center; overflow-wrap: anywhere; }
+.listing-photo-ready-check { color: #1d7a47; font-size: 1.75rem; line-height: 1; }
 .listing-photo-tile .text-button { justify-self: start; }
 .workspace-list { list-style: none; padding: 0; display: grid; gap: .8rem; }
 .workspace-list li, .moderation-card { display: grid; gap: .7rem; border: 1px solid rgba(32, 61, 52, .16); border-radius: .8rem; padding: 1rem; }

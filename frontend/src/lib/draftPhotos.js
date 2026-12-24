@@ -26,6 +26,13 @@ export function getDraftPhotoStatuses(listing) {
   })
 }
 
+export function draftPhotoStatusLabel(state) {
+  if (state === 'ready') return 'Uploaded - Ready'
+  if (state === 'failed') return 'Failed - delete the draft and try again'
+  if (state === 'processing') return 'Processing…'
+  return 'Missing'
+}
+
 export function canSubmitDraftForReview(listing) {
   return getDraftPhotoStatuses(listing)
     .filter((photo) => photo.required)

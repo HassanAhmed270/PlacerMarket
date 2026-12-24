@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   canSubmitDraftForReview,
+  draftPhotoStatusLabel,
   draftPhotoUploadErrorMessage,
   getDraftPhotoStatuses,
 } from './draftPhotos.js'
@@ -35,6 +36,19 @@ test('FR-74: only drafts with all three required photos ready can be submitted',
   assert.equal(canSubmitDraftForReview({
     photos: [...requiredReady.slice(0, 2), { slot: 'other', processingState: 'processing' }],
   }), false)
+})
+
+test('FR-74: draft photo status labels describe ready, processing, failed, and missing photos', () => {
+  const cases = [
+    ['ready', 'Uploaded - Ready'],
+    ['processing', 'Processing…'],
+    ['failed', 'Failed - delete the draft and try again'],
+    ['missing', 'Missing'],
+  ]
+
+  for (const [state, expected] of cases) {
+    assert.equal(draftPhotoStatusLabel(state), expected)
+  }
 })
 
 test('FR-74: photo upload errors map to safe, plain-language messages', async (t) => {
