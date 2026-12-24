@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { payoutFailure, validatePayoutForm } from './payoutForm.js'
+import { normalizeAuthenticatorCode, payoutFailure, validatePayoutForm } from './payoutForm.js'
 
 const validBank = {
   method: 'bank',
@@ -77,16 +77,34 @@ test('wallet validation requires a holder and limits the raw number length', () 
   }
 })
 
-test('authenticator codes must contain exactly six digits', () => {
-  for (const authenticatorCode of ['', '12345', '1234567', '12a456']) {
+test('authenticator codes must contain six digits or a normalized 24-character hex recovery code', () => {
+  const recoveryCode = 'a1b2-c3d4 e5f6-a7b8 c9d0-e1f2'
+  const cases = [
+    ['grouped lowercase recovery code', recoveryCode, true, 'A1B2C3D4E5F6A7B8C9D0E1F2'],
+    ['23-character recovery code', 'A'.repeat(23), false],
+    ['25-character recovery code', 'A'.repeat(25), false],
+    ['non-hex recovery code', `${'A'.repeat(23)}G`, false],
+    ['six-digit authenticator code', '123456', true, '123456'],
+    ['empty code', '', false],
+    ['five digits', '12345', false],
+    ['seven digits', '1234567', false],
+    ['non-numeric authenticator code', '12a456', false],
+  ]
+
+  for (const [label, authenticatorCode, expectedValid, normalized] of cases) {
     const result = validatePayoutForm({ ...validBank, authenticatorCode })
-    assert.match(result.errors.authenticatorCode, /six-digit/)
+    assert.equal(result.valid, expectedValid, label)
+    if (expectedValid) {
+      assert.equal(normalizeAuthenticatorCode(authenticatorCode), normalized, label)
+    } else {
+      assert.match(result.errors.authenticatorCode, /six-digit/)
+    }
   }
 })
 
 test('payout failures map statuses to safe copy and field errors', () => {
   const cases = [
-    [{ status: 403 }, 'step-up', 'That code was not accepted. Codes work once and change every 30 seconds — wait for the next code and try again.'],
+    [{ status: 403 }, 'step-up', 'That code was not accepted. Codes work once and change every 30 seconds — wait for the next code and try again. Authenticator codes change every 30 seconds; recovery codes work only once.'],
     [{ status: 403 }, 'save', 'Your approval expired. Enter a new code and save again.'],
     [{ status: 400, payload: { error: 'IBAN must be a valid Pakistani IBAN.' } }, 'save', 'IBAN must be a valid Pakistani IBAN.'],
     [{ status: 400, payload: { error: '{"column":"payout"}' } }, 'save', 'Please check the payout details and try again.'],

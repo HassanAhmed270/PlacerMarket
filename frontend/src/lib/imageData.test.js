@@ -27,10 +27,15 @@ test('FR-19: only image files smaller than 12 MB get previews', () => {
 test('FR-19: object URLs are not used by image sources', () => {
   const srcDirectory = path.resolve(import.meta.dirname, '..')
   const objectUrlCall = ['URL.create', 'ObjectURL'].join('')
-  const occurrences = sourceFiles(srcDirectory).flatMap((filePath) => {
+  const files = sourceFiles(srcDirectory)
+  const occurrences = files.flatMap((filePath) => {
+    return fs.readFileSync(filePath, 'utf8').includes(objectUrlCall) ? [path.basename(filePath)] : []
+  })
+  const imageSources = files.flatMap((filePath) => {
     const source = fs.readFileSync(filePath, 'utf8')
-    return source.includes(objectUrlCall) ? [path.basename(filePath)] : []
+    return /<img\b[^>]*\bsrc\s*=\s*\{[^}]*objectUrl/gs.test(source) ? [path.basename(filePath)] : []
   })
 
-  assert.deepEqual(occurrences, ['AdminSellerPayouts.jsx'])
+  assert.deepEqual(occurrences, ['AdminSellerPayouts.jsx', 'AuthenticatorSetup.jsx'])
+  assert.deepEqual(imageSources, [])
 })

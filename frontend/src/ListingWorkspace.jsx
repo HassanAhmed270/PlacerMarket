@@ -9,7 +9,7 @@ import { blobToDataUrl, isPreviewableImage } from './lib/imageData.js'
 import { filterSellerListings, sellerStatusFromParam } from './lib/sellerShell.js'
 import { humanizeError } from './lib/humanizeError.js'
 import { buildEditDraftPatch, prefillEditDraft } from './lib/editDraftForm.js'
-import { canSubmitDraftForReview, DRAFT_PHOTO_SLOTS, draftPhotoUploadErrorMessage, getDraftPhotoStatuses } from './lib/draftPhotos.js'
+import { canSubmitDraftForReview, DRAFT_PHOTO_SLOTS, draftPhotoStatusLabel, draftPhotoUploadErrorMessage, getDraftPhotoStatuses } from './lib/draftPhotos.js'
 import { useToast } from './components/toastContext.js'
 
 const ModerationWorkspace = lazy(() => import('./ModerationWorkspace.jsx'))
@@ -1023,9 +1023,10 @@ function SellerListings({ onSignOut }) {
                 return <article className={`listing-photo-tile${photo.photo || selectedPhoto ? ' has-preview' : ''}`} key={photo.slot}>
                   {photo.photo ? <>
                     <strong>{photo.label}</strong>
-                    {photo.imageUrl
-                      ? <img src={photo.imageUrl} alt={`${photo.progressLabel} photo`} />
-                      : <span role="status">{photo.state === 'failed' ? 'Failed' : photo.state === 'ready' ? 'Ready' : 'Processing…'}</span>}
+                    <span className="listing-photo-status-tile" role="status">
+                      {photo.state === 'ready' && <span className="listing-photo-ready-check" aria-hidden="true">✓</span>}
+                      {draftPhotoStatusLabel(photo.state)}
+                    </span>
                   </> : <>
                     <label htmlFor={`edit-draft-photo-${photo.slot}`}>
                       <span>{photo.label}</span>
@@ -1044,7 +1045,16 @@ function SellerListings({ onSignOut }) {
                         }}
                       />
                     </label>
-                    {selectedPhoto?.previewUrl && <img src={selectedPhoto.previewUrl} alt={`${photo.progressLabel} preview`} />}
+                    {selectedPhoto?.previewUrl && <img
+                      src={selectedPhoto.previewUrl}
+                      alt={`${photo.progressLabel} preview`}
+                      onError={() => setDraftPhotoFiles((current) => {
+                        const currentPhoto = current[photo.slot]
+                        return currentPhoto
+                          ? { ...current, [photo.slot]: { ...currentPhoto, previewUrl: '', previewUnavailable: true } }
+                          : current
+                      })}
+                    />}
                     {selectedPhoto && !selectedPhoto.previewUrl && <span role="status">{selectedPhoto.previewUnavailable ? 'Preview unavailable' : 'Preparing preview…'}</span>}
                     {selectedPhoto && <button
                       className="text-button"

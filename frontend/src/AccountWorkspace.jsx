@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, DEV_FAKES_BANNER } from './lib/api.js'
-import { payoutFailure, validatePayoutForm } from './lib/payoutForm.js'
+import { isValidAuthenticatorCode, normalizeAuthenticatorCode, payoutFailure, validatePayoutForm } from './lib/payoutForm.js'
 import AuthenticatorSetup from './AuthenticatorSetup.jsx'
 
 function AccountWorkspace({ onSignOut }) {
@@ -156,7 +156,8 @@ function AccountWorkspace({ onSignOut }) {
     setPayoutFieldErrors({})
     let phase = 'step-up'
     try {
-      const { grant: stepUpGrant } = await api.createStepUpGrant('payout.update', payoutForm.authenticatorCode)
+      const code = normalizeAuthenticatorCode(payoutForm.authenticatorCode)
+      const { grant: stepUpGrant } = await api.createStepUpGrant('payout.update', code)
       setPayoutGrant(stepUpGrant)
       phase = 'save'
       const result = await api.updatePayout({ ...validation.input, stepUpGrant })
@@ -191,7 +192,11 @@ function AccountWorkspace({ onSignOut }) {
 
   async function authorizePasswordChange(event) {
     event.preventDefault()
-    const code = new FormData(event.currentTarget).get('passwordStepUpCode')
+    const code = normalizeAuthenticatorCode(new FormData(event.currentTarget).get('passwordStepUpCode'))
+    if (!isValidAuthenticatorCode(code)) {
+      setError('Enter a six-digit authenticator code or a 24-character recovery code.')
+      return
+    }
     await perform(async () => {
       const result = await api.createStepUpGrant('password.change', code)
       setPasswordGrant(result.grant)
@@ -284,7 +289,7 @@ function AccountWorkspace({ onSignOut }) {
             <label>Wallet number<input name="walletNumber" autoComplete="off" maxLength="16" value={payoutForm.walletNumber} onChange={(event) => updatePayoutField('walletNumber', event.target.value)} aria-invalid={Boolean(payoutFieldErrors.walletNumber)} aria-describedby={payoutFieldErrors.walletNumber ? 'payout-wallet-number-error' : undefined} />{payoutFieldErrors.walletNumber && <span id="payout-wallet-number-error" className="payout-field-error">{payoutFieldErrors.walletNumber}</span>}</label>
             <label>Wallet account-holder name<input name="accountHolderName" maxLength="120" value={payoutForm.accountHolderName} onChange={(event) => updatePayoutField('accountHolderName', event.target.value)} aria-invalid={Boolean(payoutFieldErrors.accountHolderName)} aria-describedby={payoutFieldErrors.accountHolderName ? 'payout-account-holder-error' : undefined} />{payoutFieldErrors.accountHolderName && <span id="payout-account-holder-error" className="payout-field-error">{payoutFieldErrors.accountHolderName}</span>}</label>
           </>}
-          <label>Authenticator code<input name="authenticatorCode" autoComplete="one-time-code" inputMode="numeric" maxLength="6" value={payoutForm.authenticatorCode} onChange={(event) => updatePayoutField('authenticatorCode', event.target.value)} aria-invalid={Boolean(payoutFieldErrors.authenticatorCode)} aria-describedby={payoutFieldErrors.authenticatorCode ? 'payout-authenticator-code-error' : undefined} />{payoutFieldErrors.authenticatorCode && <span id="payout-authenticator-code-error" className="payout-field-error">{payoutFieldErrors.authenticatorCode}</span>}</label>
+          <label>Authenticator code or recovery code<input name="authenticatorCode" autoComplete="one-time-code" maxLength="29" value={payoutForm.authenticatorCode} onChange={(event) => updatePayoutField('authenticatorCode', event.target.value)} aria-invalid={Boolean(payoutFieldErrors.authenticatorCode)} aria-describedby={payoutFieldErrors.authenticatorCode ? 'payout-authenticator-code-error' : undefined} />{payoutFieldErrors.authenticatorCode && <span id="payout-authenticator-code-error" className="payout-field-error">{payoutFieldErrors.authenticatorCode}</span>}<span className="form-hint">Use a recovery code only if you cannot open your authenticator app. Each recovery code works once.</span></label>
           </fieldset>
           {payoutError && <p className="auth-error payout-form-error" role="alert">{payoutError}</p>}
           <button className="button button-primary" type="submit" disabled={busy || Boolean(payoutGrant) || payoutRateLimited}>Save payout details</button>
@@ -295,7 +300,7 @@ function AccountWorkspace({ onSignOut }) {
         <p className="eyebrow">Account security</p><h2 id="password-title">Change password</h2>
         <p>Confirm with your authenticator before changing your password.</p>
         {!passwordGrant && <form className="compact-form" onSubmit={authorizePasswordChange}>
-          <label>Authenticator code<input name="passwordStepUpCode" autoComplete="one-time-code" inputMode="numeric" pattern="\d{6}" required /></label>
+          <label>Authenticator code or recovery code<input name="passwordStepUpCode" autoComplete="one-time-code" maxLength="29" pattern="[0-9]{6}|[A-Fa-f0-9\s-]{24,29}" required /><span className="form-hint">Use a recovery code only if you cannot open your authenticator app. Each recovery code works once.</span></label>
           <button className="button button-secondary" disabled={busy}>Authorize password change</button>
         </form>}
         <form className="compact-form" onSubmit={changePassword}>

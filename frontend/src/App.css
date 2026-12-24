@@ -368,6 +368,8 @@ a:focus-visible {
 .listing-photo-tile label { min-width: 0; }
 .listing-photo-tile input[type="file"] { min-height: auto; padding: .45rem; font-size: .82rem; }
 .listing-photo-tile img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: .4rem; }
+.listing-photo-status-tile { min-width: 0; width: 100%; aspect-ratio: 4 / 3; display: grid; place-content: center; gap: .3rem; padding: .7rem; border-radius: .4rem; background: var(--color-sand); color: var(--green-950); text-align: center; overflow-wrap: anywhere; }
+.listing-photo-ready-check { color: #1d7a47; font-size: 1.75rem; line-height: 1; }
 .listing-photo-tile .text-button { justify-self: start; }
 .workspace-list { list-style: none; padding: 0; display: grid; gap: .8rem; }
 .workspace-list li, .moderation-card { display: grid; gap: .7rem; border: 1px solid rgba(32, 61, 52, .16); border-radius: .8rem; padding: 1rem; }
@@ -550,8 +552,19 @@ a:focus-visible {
 .compact-form { max-width: 420px; padding: 14px; background: var(--cream-100); }
 .secret-panel, .backup-codes { margin-top: 18px; padding: 18px; border-left: 3px solid var(--gold-500); background: #f8f5ea; color: #35463d; font-size: 14px; line-height: 1.6; }
 .secret-panel code, .backup-codes code { display: inline-block; padding: 7px 9px; background: var(--color-white); color: var(--green-950); font: 700 14px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.authenticator-setup-steps { display: grid; gap: 18px; margin: 0; padding-left: 24px; }
+.authenticator-setup-steps > li { min-width: 0; padding-left: 4px; }
+.authenticator-setup-steps p { margin: 0 0 10px; }
+.authenticator-qr { display: block; box-sizing: border-box; width: min(220px, 100%); height: auto; aspect-ratio: 1; padding: 8px; border: 1px solid #d5d5d5; border-radius: 4px; background: #fff; }
+.authenticator-manual-key, .recovery-code-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.authenticator-manual-key code { overflow-wrap: anywhere; }
+.authenticator-setup-steps details { margin-top: 10px; }
+.authenticator-setup-steps summary { cursor: pointer; font-weight: 700; }
+.authenticator-setup-steps details > code { max-width: 100%; margin-top: 8px; }
 .break-anywhere { overflow-wrap: anywhere; }
 .backup-codes ul { display: grid; grid-template-columns: repeat(2, minmax(120px, 1fr)); gap: 8px; padding: 0; list-style: none; }
+.backup-codes li { min-width: 0; }
+.backup-codes li code { box-sizing: border-box; max-width: 100%; white-space: nowrap; font-size: clamp(10px, 3.3vw, 14px); }
 .admin-workspace { border-color: #cbb98e; }
 .admin-row { margin-top: 18px; padding: 18px 0 0; border-top: 1px solid var(--cream-200); }
 .admin-row form { max-width: 620px; }
