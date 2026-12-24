@@ -2,6 +2,14 @@ function normalizeText(value) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+export function normalizeAuthenticatorCode(value) {
+  return typeof value === 'string' ? value.trim().toUpperCase().replace(/[\s-]/g, '') : ''
+}
+
+export function isValidAuthenticatorCode(value) {
+  return /^\d{6}$/.test(value) || /^[A-F0-9]{24}$/.test(value)
+}
+
 function normalizeIban(value) {
   return normalizeText(value).toUpperCase().replace(/[\s-]/g, '')
 }
@@ -22,8 +30,10 @@ function isValidPakistaniIban(value) {
 export function validatePayoutForm(form) {
   const errors = {}
   const method = form.method
-  const code = normalizeText(form.authenticatorCode)
-  if (!/^\d{6}$/.test(code)) errors.authenticatorCode = 'Enter a six-digit authenticator code.'
+  const code = normalizeAuthenticatorCode(form.authenticatorCode)
+  if (!isValidAuthenticatorCode(code)) {
+    errors.authenticatorCode = 'Enter a six-digit authenticator code or a 24-character recovery code.'
+  }
 
   if (method === 'bank') {
     const bankName = normalizeText(form.bankName)
@@ -102,7 +112,7 @@ export function payoutFailure(error, phase, now = Date.now()) {
 
   if (phase === 'step-up' && status === 403) {
     return {
-      message: 'That code was not accepted. Codes work once and change every 30 seconds — wait for the next code and try again.',
+      message: 'That code was not accepted. Codes work once and change every 30 seconds — wait for the next code and try again. Authenticator codes change every 30 seconds; recovery codes work only once.',
       fields: [],
     }
   }

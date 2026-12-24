@@ -18,6 +18,7 @@
   "dependencies": {
     "@fontsource-variable/dm-sans": "5.2.8",
     "@fontsource-variable/playfair-display": "5.2.8",
+    "qrcode": "1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
