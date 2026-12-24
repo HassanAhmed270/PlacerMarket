@@ -92,7 +92,10 @@ export function createApiClient({
     }, authenticated && !isRefresh)
     let result = null
     try { result = await response.json() } catch { /* Empty success response. */ }
-    if (!response.ok) throw Object.assign(new ApiError(response.status), { payload: result })
+    if (!response.ok) throw Object.assign(new ApiError(response.status), {
+      payload: result,
+      retryAfter: response.headers?.get?.('Retry-After') || null,
+    })
     return result
   }
 

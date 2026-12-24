@@ -169,6 +169,25 @@ test('FR-03: city changes preserve the backend 409 message', async () => {
   })
 })
 
+test('payout API errors preserve Retry-After for rate-limit handling', async () => {
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test/api',
+    fetchImpl: async () => ({
+      ok: false,
+      status: 429,
+      headers: new Headers({ 'Retry-After': '120' }),
+      json: async () => ({ error: 'Too many requests.' }),
+    }),
+  })
+  client.setAccessToken('short-lived-memory-token')
+
+  await assert.rejects(client.createStepUpGrant('payout.update', '123456'), (cause) => {
+    assert.equal(cause.status, 429)
+    assert.equal(cause.retryAfter, '120')
+    return true
+  })
+})
+
 test('FR-15: size options use the catalog endpoint and search sends repeated size values', async () => {
   const calls = []
   const client = createApiClient({
