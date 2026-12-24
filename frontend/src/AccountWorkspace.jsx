@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, DEV_FAKES_BANNER } from './lib/api.js'
+import { payoutFailure, validatePayoutForm } from './lib/payoutForm.js'
 import AuthenticatorSetup from './AuthenticatorSetup.jsx'
 
 function AccountWorkspace({ onSignOut }) {
@@ -8,9 +9,23 @@ function AccountWorkspace({ onSignOut }) {
   const [application, setApplication] = useState(null)
   const [profile, setProfile] = useState(null)
   const [payout, setPayout] = useState(null)
-  const [grant, setGrant] = useState('')
+  const [payoutGrant, setPayoutGrant] = useState('')
   const [passwordGrant, setPasswordGrant] = useState('')
   const [busy, setBusy] = useState(false)
+  const payoutSubmitting = useRef(false)
+  const [payoutError, setPayoutError] = useState('')
+  const [payoutFieldErrors, setPayoutFieldErrors] = useState({})
+  const [payoutRateLimitUntil, setPayoutRateLimitUntil] = useState(0)
+  const [payoutRateLimited, setPayoutRateLimited] = useState(false)
+  const [payoutForm, setPayoutForm] = useState({
+    method: 'bank',
+    bankName: '',
+    accountTitle: '',
+    iban: '',
+    walletNumber: '',
+    accountHolderName: '',
+    authenticatorCode: '',
+  })
   const [me, setMe] = useState(null)
   const [cities, setCities] = useState([])
   const [meState, setMeState] = useState('loading')
@@ -38,6 +53,16 @@ function AccountWorkspace({ onSignOut }) {
       document.getElementById(targetId)?.scrollIntoView()
     }
   }, [])
+
+  useEffect(() => {
+    if (!payoutRateLimitUntil) return undefined
+    const timer = window.setTimeout(() => {
+      setPayoutRateLimitUntil(0)
+      setPayoutRateLimited(false)
+      setPayoutError((current) => current.startsWith('Too many attempts.') ? '' : current)
+    }, Math.max(0, payoutRateLimitUntil - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [payoutRateLimitUntil])
 
   useEffect(() => {
     let active = true
@@ -100,30 +125,68 @@ function AccountWorkspace({ onSignOut }) {
     setCityRetry((value) => value + 1)
   }
 
-  async function requestGrant(event) {
-    event.preventDefault()
-    const code = new FormData(event.currentTarget).get('stepUpCode')
-    await perform(async () => {
-      const result = await api.createStepUpGrant('payout.update', code)
-      setGrant(result.grant)
-      setMessage(`Payout update approved for ${Math.floor(result.expiresIn / 60)} minutes. Submit your details before it expires.`)
+  function updatePayoutField(field, value) {
+    setPayoutForm((current) => ({ ...current, [field]: value }))
+    setPayoutFieldErrors((current) => {
+      if (!current[field]) return current
+      const next = { ...current }
+      delete next[field]
+      return next
     })
+    setPayoutError((current) => current.startsWith('Too many attempts.') ? current : '')
   }
 
   async function savePayout(event) {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const method = form.get('method')
-    const input = method === 'bank'
-      ? { method, bankName: form.get('bankName'), accountTitle: form.get('accountTitle'), iban: form.get('iban'), stepUpGrant: grant }
-      : { method, walletNumber: form.get('walletNumber'), accountHolderName: form.get('accountHolderName'), stepUpGrant: grant }
-    await perform(async () => {
-      const result = await api.updatePayout(input)
+    if (payoutSubmitting.current || busy || payoutRateLimited || Date.now() < payoutRateLimitUntil) return
+
+    const validation = validatePayoutForm(payoutForm)
+    if (!validation.valid) {
+      setPayoutForm((current) => ({ ...current, authenticatorCode: '' }))
+      setPayoutFieldErrors(validation.errors)
+      setPayoutError('')
+      return
+    }
+
+    payoutSubmitting.current = true
+    setBusy(true)
+    setError('')
+    setMessage('')
+    setPayoutError('')
+    setPayoutFieldErrors({})
+    let phase = 'step-up'
+    try {
+      const { grant: stepUpGrant } = await api.createStepUpGrant('payout.update', payoutForm.authenticatorCode)
+      setPayoutGrant(stepUpGrant)
+      phase = 'save'
+      const result = await api.updatePayout({ ...validation.input, stepUpGrant })
       setPayout(result)
-      setGrant('')
       setMessage(`Payout details saved. Only the last four digits (${result.last4}) are shown.`)
+      setPayoutFieldErrors({})
+      setPayoutError('')
+      setPayoutForm((current) => ({
+        ...current,
+        iban: '',
+        walletNumber: '',
+        authenticatorCode: '',
+      }))
       await refreshSeller()
-    })
+    } catch (cause) {
+      const failure = payoutFailure(cause, phase)
+      setPayoutError(failure.message)
+      if (failure.fields.length) {
+        setPayoutFieldErrors(Object.fromEntries(failure.fields.map((field) => [field, failure.message])))
+      }
+      if (failure.retryAt) {
+        setPayoutRateLimitUntil(failure.retryAt)
+        setPayoutRateLimited(failure.retryAt > Date.now())
+      }
+    } finally {
+      setPayoutGrant('')
+      setPayoutForm((current) => ({ ...current, authenticatorCode: '' }))
+      payoutSubmitting.current = false
+      setBusy(false)
+    }
   }
 
   async function authorizePasswordChange(event) {
@@ -209,20 +272,22 @@ function AccountWorkspace({ onSignOut }) {
       <section className="workspace-card" aria-labelledby="payout-title">
         <p className="eyebrow">Seller payout</p><h2 id="payout-title">Payout details</h2>
         <p>{payout?.configured ? `${payout.method} ending in ${payout.last4}` : payout?.needsUpdate ? 'Existing payout details need updating.' : 'No payout details saved.'}</p>
-        <form className="compact-form" onSubmit={requestGrant}>
-          <label>Authenticator code for payout change<input name="stepUpCode" autoComplete="one-time-code" inputMode="numeric" pattern="\d{6}" required /></label>
-          <button className="button button-secondary" disabled={busy}>Verify &amp; authorize change</button>
-        </form>
-        <form onSubmit={savePayout}>
-          <label>Method<select name="method"><option value="bank">Bank account</option><option value="easypaisa">Easypaisa</option><option value="jazzcash">JazzCash</option></select></label>
+        <form className="payout-form" onSubmit={savePayout}>
+          <fieldset className="payout-form-fields" disabled={busy}>
+          <label>Method<select name="method" value={payoutForm.method} onChange={(event) => updatePayoutField('method', event.target.value)} aria-invalid={Boolean(payoutFieldErrors.method)} aria-describedby={payoutFieldErrors.method ? 'payout-method-error' : undefined}><option value="bank">Bank account</option><option value="easypaisa">Easypaisa</option><option value="jazzcash">JazzCash</option></select>{payoutFieldErrors.method && <span id="payout-method-error" className="payout-field-error">{payoutFieldErrors.method}</span>}</label>
           <p className="form-hint">Bank: enter bank name, account title, and Pakistani IBAN. Wallet methods: enter the account holder and Pakistan mobile number.</p>
-          <label>Bank name<input name="bankName" maxLength="120" /></label>
-          <label>Account title<input name="accountTitle" maxLength="120" /></label>
-          <label>Pakistani IBAN<input name="iban" autoComplete="off" maxLength="34" /></label>
-          <label>Wallet number<input name="walletNumber" autoComplete="off" maxLength="16" /></label>
-          <label>Wallet account-holder name<input name="accountHolderName" maxLength="120" /></label>
-          <button className="button button-primary" disabled={busy || !grant}>Save payout details</button>
-          {!grant && <p className="form-hint">Verify your authenticator above to enable saving.</p>}
+          {payoutForm.method === 'bank' ? <>
+            <label>Bank name<input name="bankName" maxLength="120" value={payoutForm.bankName} onChange={(event) => updatePayoutField('bankName', event.target.value)} aria-invalid={Boolean(payoutFieldErrors.bankName)} aria-describedby={payoutFieldErrors.bankName ? 'payout-bank-name-error' : undefined} />{payoutFieldErrors.bankName && <span id="payout-bank-name-error" className="payout-field-error">{payoutFieldErrors.bankName}</span>}</label>
+            <label>Account title<input name="accountTitle" maxLength="120" value={payoutForm.accountTitle} onChange={(event) => updatePayoutField('accountTitle', event.target.value)} aria-invalid={Boolean(payoutFieldErrors.accountTitle)} aria-describedby={payoutFieldErrors.accountTitle ? 'payout-account-title-error' : undefined} />{payoutFieldErrors.accountTitle && <span id="payout-account-title-error" className="payout-field-error">{payoutFieldErrors.accountTitle}</span>}</label>
+            <label>Pakistani IBAN<input name="iban" autoComplete="off" maxLength="34" value={payoutForm.iban} onChange={(event) => updatePayoutField('iban', event.target.value)} aria-invalid={Boolean(payoutFieldErrors.iban)} aria-describedby={payoutFieldErrors.iban ? 'payout-iban-error' : undefined} />{payoutFieldErrors.iban && <span id="payout-iban-error" className="payout-field-error">{payoutFieldErrors.iban}</span>}</label>
+          </> : <>
+            <label>Wallet number<input name="walletNumber" autoComplete="off" maxLength="16" value={payoutForm.walletNumber} onChange={(event) => updatePayoutField('walletNumber', event.target.value)} aria-invalid={Boolean(payoutFieldErrors.walletNumber)} aria-describedby={payoutFieldErrors.walletNumber ? 'payout-wallet-number-error' : undefined} />{payoutFieldErrors.walletNumber && <span id="payout-wallet-number-error" className="payout-field-error">{payoutFieldErrors.walletNumber}</span>}</label>
+            <label>Wallet account-holder name<input name="accountHolderName" maxLength="120" value={payoutForm.accountHolderName} onChange={(event) => updatePayoutField('accountHolderName', event.target.value)} aria-invalid={Boolean(payoutFieldErrors.accountHolderName)} aria-describedby={payoutFieldErrors.accountHolderName ? 'payout-account-holder-error' : undefined} />{payoutFieldErrors.accountHolderName && <span id="payout-account-holder-error" className="payout-field-error">{payoutFieldErrors.accountHolderName}</span>}</label>
+          </>}
+          <label>Authenticator code<input name="authenticatorCode" autoComplete="one-time-code" inputMode="numeric" maxLength="6" value={payoutForm.authenticatorCode} onChange={(event) => updatePayoutField('authenticatorCode', event.target.value)} aria-invalid={Boolean(payoutFieldErrors.authenticatorCode)} aria-describedby={payoutFieldErrors.authenticatorCode ? 'payout-authenticator-code-error' : undefined} />{payoutFieldErrors.authenticatorCode && <span id="payout-authenticator-code-error" className="payout-field-error">{payoutFieldErrors.authenticatorCode}</span>}</label>
+          </fieldset>
+          {payoutError && <p className="auth-error payout-form-error" role="alert">{payoutError}</p>}
+          <button className="button button-primary" type="submit" disabled={busy || Boolean(payoutGrant) || payoutRateLimited}>Save payout details</button>
         </form>
       </section>
 
