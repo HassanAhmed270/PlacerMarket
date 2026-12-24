@@ -104,6 +104,9 @@
 .seller-listing-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; }
 .seller-row-photo,
 .seller-row-photo-placeholder { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; background: var(--color-sand); }
+.seller-draft-submit-actions { display: flex; min-width: 0; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.seller-draft-submit-actions > span { color: var(--muted); font-size: .9rem; }
+.seller-draft-submit-actions .text-button { min-height: 44px; }
 
 @media (min-width: 1024px) {
   .seller-summary-grid,
@@ -151,6 +154,7 @@
   .seller-listing-row > button,
   .seller-listing-row > a,
   .seller-listing-row > .seller-delete-confirm { grid-column: 1 / -1; width: 100%; }
+  .seller-listing-row > .seller-draft-submit-actions { grid-column: 1 / -1; width: 100%; }
   .seller-listing-row > button,
   .seller-listing-row > a { min-height: 44px; }
   .seller-delete-confirm { min-width: 0; max-width: 100%; }

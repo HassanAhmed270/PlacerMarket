@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-const [accountSource, adminAppSource, listingSource, appSource, authScreenSource, orderSource, apiSource, backendListingSource, sellerDashboardSource, adminDisputesSource, adminOrdersSource, editDraftFormSource] = await Promise.all([
+const [accountSource, adminAppSource, listingSource, appSource, authScreenSource, orderSource, apiSource, backendListingSource, sellerDashboardSource, adminDisputesSource, adminOrdersSource, editDraftFormSource, draftPhotoSource] = await Promise.all([
   readFile(new URL('../AccountWorkspace.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../AdminApp.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../ListingWorkspace.jsx', import.meta.url), 'utf8'),
@@ -15,6 +15,7 @@ const [accountSource, adminAppSource, listingSource, appSource, authScreenSource
   readFile(new URL('../AdminDisputes.jsx', import.meta.url), 'utf8'),
   readFile(new URL('../AdminOrders.jsx', import.meta.url), 'utf8'),
   readFile(new URL('./editDraftForm.js', import.meta.url), 'utf8'),
+  readFile(new URL('./draftPhotos.js', import.meta.url), 'utf8'),
 ])
 
 test('FR-53: seller application review is routed to Admin, not the buyer account page', () => {
@@ -30,7 +31,8 @@ test('FR-08: listing form submits pass through the single-flight guard', () => {
 })
 
 test('FR-74: front, back, and detail photo inputs are required', () => {
-  assert.match(listingSource, /\['front', 'Front \(required\)'\][\s\S]*\['back', 'Back \(required\)'\][\s\S]*\['other', 'Other \/ detail \(required\)'\]/)
+  assert.match(draftPhotoSource, /slot: 'front', label: 'Front \(required\)'[\s\S]*slot: 'back', label: 'Back \(required\)'[\s\S]*slot: 'other', label: 'Other \/ detail \(required\)'/)
+  assert.match(listingSource, /DRAFT_PHOTO_SLOTS\.map\(\(\{ slot, label \}\) => \[slot, label\]\)/)
   assert.match(listingSource, /required={!slot\.startsWith\('optional'\)}/)
 })
 

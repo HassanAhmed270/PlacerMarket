@@ -9,15 +9,13 @@ import { blobToDataUrl, isPreviewableImage } from './lib/imageData.js'
 import { filterSellerListings, sellerStatusFromParam } from './lib/sellerShell.js'
 import { humanizeError } from './lib/humanizeError.js'
 import { buildEditDraftPatch, prefillEditDraft } from './lib/editDraftForm.js'
+import { canSubmitDraftForReview, DRAFT_PHOTO_SLOTS, draftPhotoUploadErrorMessage, getDraftPhotoStatuses } from './lib/draftPhotos.js'
 import { useToast } from './components/toastContext.js'
 
 const ModerationWorkspace = lazy(() => import('./ModerationWorkspace.jsx'))
 const BecomeSellerPage = lazy(() => import('./SellerDashboard.jsx').then((module) => ({ default: module.BecomeSellerPage })))
 
-const SLOT_LABELS = [
-  ['front', 'Front (required)'], ['back', 'Back (required)'], ['other', 'Other / detail (required)'],
-  ['optional_1', 'Optional photo 1'], ['optional_2', 'Optional photo 2'], ['optional_3', 'Optional photo 3'],
-]
+const SLOT_LABELS = DRAFT_PHOTO_SLOTS.map(({ slot, label }) => [slot, label])
 
 function isDraftPhotoReadinessError(cause) {
   const message = cause?.payload?.error
@@ -33,6 +31,21 @@ function listingActionErrorMessage(cause, context) {
   }
   const result = humanizeError(cause, context)
   return result.message || result.title
+}
+
+async function readSellerRevisionHistory(items) {
+  const history = await Promise.all(items.filter((item) => item.published_at).map(async (item) => {
+    try {
+      return [item.id, await api.getListingRevisions(item.id)]
+    } catch (cause) {
+      if (cause?.status === 400 && /^Listing revisions are disabled by (the production )?feature flag$/.test(cause?.payload?.error || '')) {
+        console.warn('Seller listing revision history is unavailable; showing an empty history.', cause)
+        return [item.id, []]
+      }
+      throw cause
+    }
+  }))
+  return Object.fromEntries(history)
 }
 
 function ProtectedWorkspace({ path, onSignOut, role }) {
@@ -134,6 +147,9 @@ function SellerListings({ onSignOut }) {
   const [draftId, setDraftId] = useState('')
   const [uploadState, setUploadState] = useState('')
   const [photoFiles, setPhotoFiles] = useState({})
+  const [draftPhotoFiles, setDraftPhotoFiles] = useState({})
+  const [draftPhotoUploadState, setDraftPhotoUploadState] = useState('')
+  const [draftPhotoError, setDraftPhotoError] = useState('')
   const [selectedListing, setSelectedListing] = useState('')
   const [editingDraft, setEditingDraft] = useState(null)
   const [editDraftError, setEditDraftError] = useState('')
@@ -172,47 +188,55 @@ function SellerListings({ onSignOut }) {
   const pendingDraft = useRef({ id: '' })
   const photoInputs = useRef({})
   const photoPreviewTokens = useRef({})
+  const draftPhotoInputs = useRef({})
+  const draftPhotoPreviewTokens = useRef({})
+  const draftPhotoUploadInFlight = useRef(false)
 
   useEffect(() => () => {
     photoPreviewTokens.current = {}
+    draftPhotoPreviewTokens.current = {}
   }, [])
 
-  function choosePhoto(slot, event) {
+  function choosePhoto(slot, event, { setFiles = setPhotoFiles, isDraft = false } = {}) {
     const file = event.currentTarget.files?.[0]
     const previewToken = Symbol(slot)
-    photoPreviewTokens.current[slot] = previewToken
+    if (isDraft) draftPhotoPreviewTokens.current[slot] = previewToken
+    else photoPreviewTokens.current[slot] = previewToken
+    const isCurrentPreview = () => isDraft
+      ? draftPhotoPreviewTokens.current[slot] === previewToken
+      : photoPreviewTokens.current[slot] === previewToken
     if (!file) {
-      setPhotoFiles((current) => ({ ...current, [slot]: null }))
+      setFiles((current) => ({ ...current, [slot]: null }))
       return
     }
     const previewUnavailable = !isPreviewableImage(file)
-    setPhotoFiles((current) => ({ ...current, [slot]: { file, previewUrl: '', previewUnavailable } }))
+    setFiles((current) => ({ ...current, [slot]: { file, previewUrl: '', previewUnavailable } }))
     if (previewUnavailable) return
 
     blobToDataUrl(file).then((previewUrl) => {
-      if (photoPreviewTokens.current[slot] !== previewToken) return
-      setPhotoFiles((current) => current[slot]?.file === file
+      if (!isCurrentPreview()) return
+      setFiles((current) => current[slot]?.file === file
         ? { ...current, [slot]: { file, previewUrl, previewUnavailable: false } }
         : current)
     }).catch(() => {
-      if (photoPreviewTokens.current[slot] !== previewToken) return
-      setPhotoFiles((current) => current[slot]?.file === file
+      if (!isCurrentPreview()) return
+      setFiles((current) => current[slot]?.file === file
         ? { ...current, [slot]: { file, previewUrl: '', previewUnavailable: true } }
         : current)
     })
   }
 
-  function removePhoto(slot) {
-    photoPreviewTokens.current[slot] = null
-    if (photoInputs.current[slot]) photoInputs.current[slot].value = ''
-    setPhotoFiles((current) => ({ ...current, [slot]: null }))
+  function removePhoto(slot, { setFiles = setPhotoFiles, isDraft = false, inputs = photoInputs } = {}) {
+    if (isDraft) draftPhotoPreviewTokens.current[slot] = null
+    else photoPreviewTokens.current[slot] = null
+    if (inputs.current[slot]) inputs.current[slot].value = ''
+    setFiles((current) => ({ ...current, [slot]: null }))
   }
 
   async function refresh() {
     const result = await api.getMyListings()
     setListings(result)
-    const history = await Promise.all(result.filter((item) => item.published_at).map(async (item) => [item.id, await api.getListingRevisions(item.id)]))
-    setRevisions(Object.fromEntries(history))
+    setRevisions(await readSellerRevisionHistory(result))
   }
 
   function updateEditDraft(field, value) {
@@ -289,12 +313,98 @@ function SellerListings({ onSignOut }) {
     void loadEditSizeOptions(subCategoryId)
   }
 
-  function openDraftEditor(item) {
+  function clearDraftPhotoSelection() {
+    for (const { slot } of DRAFT_PHOTO_SLOTS) {
+      draftPhotoPreviewTokens.current[slot] = null
+      if (draftPhotoInputs.current[slot]) draftPhotoInputs.current[slot].value = ''
+    }
+    setDraftPhotoFiles({})
+    setDraftPhotoUploadState('')
+    setDraftPhotoError('')
+  }
+
+  function scrollToDraftPhotos() {
+    window.requestAnimationFrame(() => {
+      document.getElementById('edit-draft-photos')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  }
+
+  function openDraftEditor(item, { scrollToPhotos = false } = {}) {
     if (item.status !== 'draft') return
-    const draft = prefillEditDraft(item, managedAttributes)
-    setEditingDraft(draft)
-    setEditDraftError('')
-    void loadEditSubCategories(draft.mainCategoryId, draft.subCategoryId, draft.sizeOptionId)
+    if (editingDraft?.id !== item.id) {
+      clearDraftPhotoSelection()
+      const draft = prefillEditDraft(item, managedAttributes)
+      setEditingDraft(draft)
+      setEditDraftError('')
+      void loadEditSubCategories(draft.mainCategoryId, draft.subCategoryId, draft.sizeOptionId)
+    }
+    if (scrollToPhotos) scrollToDraftPhotos()
+  }
+
+  async function uploadDraftPhotos() {
+    if (!editingDraft || draftPhotoUploadInFlight.current) return
+    const chosenFiles = DRAFT_PHOTO_SLOTS.map((definition) => ({
+      ...definition,
+      file: draftPhotoFiles[definition.slot]?.file,
+    })).filter(({ file }) => file instanceof File && file.size > 0)
+    if (!chosenFiles.length) return
+
+    draftPhotoUploadInFlight.current = true
+    setBusy(true)
+    setDraftPhotoError('')
+    setDraftPhotoUploadState('')
+    try {
+      for (const { slot, progressLabel, file } of chosenFiles) {
+        setDraftPhotoUploadState(`Uploading ${progressLabel}…`)
+        try {
+          await api.uploadListingImage(editingDraft.id, slot, file)
+        } catch (cause) {
+          setDraftPhotoUploadState('')
+          const message = `${progressLabel} photo upload failed. ${draftPhotoUploadErrorMessage(cause)}`
+          setDraftPhotoError(message)
+          toast.error('Photo upload failed', message)
+          try {
+            setListings(await api.getMyListings())
+          } catch (refreshCause) {
+            console.warn('Could not refresh seller listings after a photo upload failure.', refreshCause)
+          }
+          return
+        }
+        removePhoto(slot, {
+          setFiles: setDraftPhotoFiles,
+          isDraft: true,
+          inputs: draftPhotoInputs,
+        })
+      }
+
+      setDraftPhotoUploadState('Processing photos…')
+      let requiredPhotosReady = false
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        const own = await api.getMyListings()
+        setListings(own)
+        const current = own.find((item) => item.id === editingDraft.id)
+        if (canSubmitDraftForReview(current)) {
+          requiredPhotosReady = true
+          break
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 1000))
+      }
+      if (requiredPhotosReady) {
+        setDraftPhotoUploadState('')
+        toast.success('Photos ready', 'Front, Back and Detail photos are ready.')
+      } else {
+        setDraftPhotoUploadState('Photos are still processing. Check back in a moment.')
+      }
+    } catch (cause) {
+      console.warn('Could not check uploaded photo processing status.', cause)
+      setDraftPhotoUploadState('')
+      const message = 'Could not check photo processing status. Your upload may still be processing.'
+      setDraftPhotoError(message)
+      toast.warning('Photo status unavailable', message)
+    } finally {
+      draftPhotoUploadInFlight.current = false
+      setBusy(false)
+    }
   }
 
   async function saveDraft(event) {
@@ -404,8 +514,8 @@ function SellerListings({ onSignOut }) {
         setConditions(conditionList)
         setManagedAttributes({ color: colors, fabric: fabrics, brand: brands })
         setListings(own)
-        const history = await Promise.all(own.filter((item) => item.published_at).map(async (item) => [item.id, await api.getListingRevisions(item.id)]))
-        if (active) setRevisions(Object.fromEntries(history))
+        const history = await readSellerRevisionHistory(own)
+        if (active) setRevisions(history)
       }).catch((cause) => { if (active) showListingError(cause, 'listing.save') })
     return () => { active = false }
   }, [showListingError])
@@ -691,6 +801,12 @@ function SellerListings({ onSignOut }) {
   }
 
   const filteredListings = filterSellerListings(listings, listingStatus)
+  const editingDraftListing = editingDraft ? listings.find((item) => item.id === editingDraft.id) : null
+  const editDraftPhotoStatuses = editingDraft ? getDraftPhotoStatuses(editingDraftListing) : []
+  const hasDraftPhotoFiles = DRAFT_PHOTO_SLOTS.some(({ slot }) => {
+    const file = draftPhotoFiles[slot]?.file
+    return file instanceof File && file.size > 0
+  })
   const statusCounts = {
     all: listings.length,
     draft: listings.filter((item) => item.status === 'draft').length,
@@ -854,6 +970,7 @@ function SellerListings({ onSignOut }) {
         </div>
         {filteredListings.length === 0 ? <p>No listings match this status.</p> : <ul className="workspace-list">{filteredListings.map((item) => {
           const pending = (revisions[item.id] || []).find((revision) => revision.status === 'pending_review')
+          const requiredPhotosReady = canSubmitDraftForReview(item)
           return <li key={item.id} className="seller-listing-row">
             {item.coverImageUrl || item.images?.[0]?.image_url
               ? <img className="seller-row-photo" src={item.coverImageUrl || item.images[0].image_url} alt="" width="56" height="56" />
@@ -874,7 +991,13 @@ function SellerListings({ onSignOut }) {
               setRevisionSeoDescriptionValue(item.seo_description || '')
               setRevisionSeoIssues([])
             }}>Edit published content</button>}
-            {item.status === 'draft' && <button className="text-button" type="button" disabled={busy} onClick={() => submitDraft(item.id)}>Submit for review</button>}
+            {item.status === 'draft' && <div className="seller-draft-submit-actions">
+              <button className="text-button" type="button" disabled={busy || !requiredPhotosReady} onClick={() => submitDraft(item.id)}>Submit for review</button>
+              {!requiredPhotosReady && <>
+                <span>Add Front, Back and Detail photos first.</span>
+                <button className="text-button" type="button" disabled={busy} onClick={() => openDraftEditor(item, { scrollToPhotos: true })}>Add photos</button>
+              </>}
+            </div>}
             {item.status === 'draft' && <button className="text-button" type="button" disabled={busy} onClick={() => openDraftEditor(item)}>Edit draft</button>}
             {item.status === 'draft' && <button className="text-button" type="button" disabled={busy} onClick={() => { setDeleteDraftId(item.id); setDraftDeleteError('') }}>Delete draft</button>}
             {item.status === 'draft' && deleteDraftId === item.id && (
@@ -892,8 +1015,57 @@ function SellerListings({ onSignOut }) {
         {editingDraft && (
           <form id="edit-draft" className="listing-form" onSubmit={saveDraft} onChange={() => setEditDraftError('')}>
             <h3>Edit draft</h3>
-            <p>Photo management is not available here. Existing photos cannot be changed in this draft editor.</p>
-            <p>To change photos, delete this draft and create it again.</p>
+            <fieldset id="edit-draft-photos" className="listing-photo-fieldset">
+              <legend>Photos</legend>
+              <p className="form-hint">Add the photos that are missing. Photos already uploaded cannot be replaced here.</p>
+              <div className="listing-photo-grid">{editDraftPhotoStatuses.map((photo) => {
+                const selectedPhoto = draftPhotoFiles[photo.slot]
+                return <article className={`listing-photo-tile${photo.photo || selectedPhoto ? ' has-preview' : ''}`} key={photo.slot}>
+                  {photo.photo ? <>
+                    <strong>{photo.label}</strong>
+                    {photo.imageUrl
+                      ? <img src={photo.imageUrl} alt={`${photo.progressLabel} photo`} />
+                      : <span role="status">{photo.state === 'failed' ? 'Failed' : photo.state === 'ready' ? 'Ready' : 'Processing…'}</span>}
+                  </> : <>
+                    <label htmlFor={`edit-draft-photo-${photo.slot}`}>
+                      <span>{photo.label}</span>
+                      <input
+                        ref={(element) => { draftPhotoInputs.current[photo.slot] = element }}
+                        id={`edit-draft-photo-${photo.slot}`}
+                        type="file"
+                        accept="image/jpeg,image/png"
+                        disabled={busy}
+                        onChange={(event) => {
+                          setDraftPhotoError('')
+                          choosePhoto(photo.slot, event, {
+                            setFiles: setDraftPhotoFiles,
+                            isDraft: true,
+                          })
+                        }}
+                      />
+                    </label>
+                    {selectedPhoto?.previewUrl && <img src={selectedPhoto.previewUrl} alt={`${photo.progressLabel} preview`} />}
+                    {selectedPhoto && !selectedPhoto.previewUrl && <span role="status">{selectedPhoto.previewUnavailable ? 'Preview unavailable' : 'Preparing preview…'}</span>}
+                    {selectedPhoto && <button
+                      className="text-button"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setDraftPhotoError('')
+                        removePhoto(photo.slot, {
+                          setFiles: setDraftPhotoFiles,
+                          isDraft: true,
+                          inputs: draftPhotoInputs,
+                        })
+                      }}
+                    >Remove selected photo</button>}
+                  </>}
+                </article>
+              })}</div>
+              <ErrorMessage>{draftPhotoError}</ErrorMessage>
+              {draftPhotoUploadState && <p role="status">{draftPhotoUploadState}</p>}
+              <button className="button button-secondary" type="button" disabled={busy || !hasDraftPhotoFiles} onClick={uploadDraftPhotos}>Upload photos</button>
+            </fieldset>
             <ErrorMessage>{editDraftError}</ErrorMessage>
             <label>Title<input name="title" required maxLength="150" value={editingDraft.title} onChange={(event) => updateEditDraft('title', event.target.value)} /></label>
             <label>Main category
