@@ -2,12 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from './lib/api.js'
 import { formatPakistanDateTime } from './lib/pakistanTime.js'
 import {
-  getHeldFundsBanner,
   getSellerDisputeLabel,
   getSellerEarningsRows,
   getSellerHandoverDeadline,
   getSellerOrderStatusMessage,
-  getSellerPayoutLabel,
   getSellerPayoutStatusLabel,
 } from './lib/sellerOrders.js'
 import {
@@ -156,8 +154,12 @@ function SellerOrderPage({ orderId }) {
     : getSellerHandoverDeadline(order.status, order.handoverDeadlineAt, now)
   const disputeLabel = getSellerDisputeLabel(order.disputeStatus)
   const earningsRows = getSellerEarningsRows(order)
-  const payoutStatusLabel = getSellerPayoutStatusLabel(order.payout)
-  const heldFundsBanner = getHeldFundsBanner(order)
+  const payoutStatusLabel = getSellerPayoutStatusLabel(
+    order.payout,
+    order.payoutHoldState,
+    order.payoutHoldEarliestReleaseAt,
+    order.fundsHeldForVerification
+  )
   const allowedActions = getSellerOrderAllowedActions(order)
 
   function openPayoutProof(payoutId) {
@@ -284,7 +286,6 @@ function SellerOrderPage({ orderId }) {
               )}
             </div>
           )}
-          {heldFundsBanner && <p className="seller-held-funds-banner" role="status">{heldFundsBanner}</p>}
         </section>
         <dl className="seller-order-details">
           <div><dt>Item price</dt><dd>{order.currency} {order.itemPrice}</dd></div>
@@ -322,7 +323,6 @@ function SellerOrderPage({ orderId }) {
               <dd><time dateTime={order.cancelledAt}>{formatPakistanDateTime(order.cancelledAt)}</time></dd>
             </div>
           )}
-          <div><dt>Payout</dt><dd>{getSellerPayoutLabel(order.payoutHoldState)}</dd></div>
           {disputeLabel && <div><dt>Dispute</dt><dd>{disputeLabel}</dd></div>}
         </dl>
         {success && <p className="seller-flow-success" role="status">{success}</p>}

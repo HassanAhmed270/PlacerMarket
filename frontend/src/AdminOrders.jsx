@@ -262,6 +262,9 @@ function AdminOrderDetail({ orderId }) {
         </span>
         <p><strong>State:</strong> {eligibility.payout.notPayable ? 'Not payable' : adminStatusLabel(order.payoutHold?.state)}</p>
         <p>{eligibility.payout.hint || payoutReleaseMessage(order.payoutHold)}</p>
+        {['released', 'force_released'].includes(order.payoutHold?.state) && (
+          <p><a href="/admin/seller-payouts">Open Seller payouts</a></p>
+        )}
         <dl className="admin-data-grid admin-payout-dates">
           <div><dt>Hold started</dt><dd>{formatAdminDate(order.payoutHold?.holdStartedAt)}</dd></div>
           {!eligibility.payout.notPayable && (
@@ -320,6 +323,9 @@ function AdminOrderDetail({ orderId }) {
           <h2>Recorded payout amounts</h2>
           <p>Seller net: {formatAdminAmount(payoutReceipt.payout.sellerNetAmount, payoutReceipt.payout.currency)}</p>
           <p>Commission: {formatAdminAmount(payoutReceipt.payout.commissionAmount, payoutReceipt.payout.currency)}</p>
+          {payoutReceipt.payout.heldFundsId && (
+            <p><a href="/admin/held-funds">Opened Held funds record: {payoutReceipt.payout.heldFundsId}</a></p>
+          )}
         </section>
       )}
     </section>
@@ -482,6 +488,9 @@ function PayoutForm({ order, onSuccess, onError }) {
   return (
     <section className="admin-card">
       <h2>Release payout</h2>
+      {order.sellerPayoutDetails?.idVerified !== true && (
+        <p className="admin-warning">This seller's identity is not verified. Releasing will move the funds to Held funds, where they need a second release after verification.</p>
+      )}
       <p className="admin-warning">This records a manual payout and cannot be undone. Confirm the transfer has already been made before continuing.</p>
       <form className="admin-form" noValidate onSubmit={submit}>
         <label>Payout reference

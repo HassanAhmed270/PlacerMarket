@@ -43,7 +43,7 @@ async function sellerOrderResponses(ordersForSeller, sellerId) {
   ]);
   const listingsById = new Map(listingSummaries.map((listing) => [listing.listingId, listing]));
   const reservationsById = new Map(reservationCities.map((reservation) => [reservation.reservationId, reservation]));
-  const holdStatesByOrderId = new Map(holdStates.map((hold) => [hold.orderId, hold.state]));
+  const holdStatesByOrderId = new Map(holdStates.map((hold) => [hold.orderId, hold]));
   const disputesByOrderId = new Map(disputeStatuses.map((dispute) => [dispute.orderId, dispute]));
   const settlementsByOrderId = new Map(orderSettlements.map((settlementRow) => [settlementRow.orderId, settlementRow]));
   const payoutsByOrderId = new Map(orderPayouts.map((payoutRow) => [payoutRow.orderId, payoutRow]));
@@ -98,7 +98,8 @@ async function sellerOrderResponses(ordersForSeller, sellerId) {
         proofUploadedAt: payoutValues.proofUploadedAt,
       } : null,
       fundsHeldForVerification: Boolean(heldFlagsByOrderId.get(order.orderId)),
-      payoutHoldState: holdStatesByOrderId.get(order.orderId) ?? null,
+      payoutHoldState: holdStatesByOrderId.get(order.orderId)?.state ?? null,
+      payoutHoldEarliestReleaseAt: holdStatesByOrderId.get(order.orderId)?.earliestReleaseAt ?? null,
       disputeStatus: disputeValues?.status ?? null,
       disputeOutcome: disputeValues?.outcome ?? null,
       disputeReason: disputeValues?.reason ?? null,

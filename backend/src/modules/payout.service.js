@@ -226,12 +226,23 @@ async function getReservationOrderHold(client, orderId) {
 async function getSellerOrderHoldStates(orderIds) {
   if (!orderIds.length) return [];
   const { rows } = await db.read(
-    `SELECT order_id, state
-     FROM payout_holds
-     WHERE order_id = ANY($1::uuid[])`,
+    `SELECT ph.order_id, ph.state,
+            CASE WHEN o.delivered_at IS NULL THEN NULL
+                 ELSE GREATEST(
+                   ph.hold_started_at + (ph.hold_window_days::text || ' days')::interval,
+                   o.delivered_at + (ph.complaint_window_days::text || ' days')::interval
+                 )
+            END AS earliest_release_at
+     FROM payout_holds ph
+     JOIN orders o ON o.id = ph.order_id
+     WHERE ph.order_id = ANY($1::uuid[])`,
     [orderIds]
   );
-  return rows.map((row) => ({ orderId: row.order_id, state: row.state }));
+  return rows.map((row) => ({
+    orderId: row.order_id,
+    state: row.state,
+    earliestReleaseAt: row.earliest_release_at,
+  }));
 }
 
 /** FR-68: read a payout hold and compute release eligibility time using PostgreSQL timestamp arithmetic. */

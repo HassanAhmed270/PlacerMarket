@@ -380,6 +380,7 @@ describe('FR-65: held funds for unverified sellers', () => {
     const decisionGrant = await insertStepUpGrant(harness.adminId, initiatorSession);
     await decideHeldFunds(heldFundsId, harness.adminId, initiatorSession, {
       decision: 'release',
+      note: 'Identity verification reviewed',
       stepUpGrant: decisionGrant,
     }).expect(409);
     expect(await grantConsumedAt(decisionGrant)).toBeNull();
@@ -399,6 +400,7 @@ describe('FR-65: held funds for unverified sellers', () => {
     await setThreshold('0.01');
     const released = await decideHeldFunds(heldFundsId, harness.adminId, initiatorSession, {
       decision: 'release',
+      note: 'Identity verification reviewed',
       stepUpGrant: decisionGrant,
     }).expect(200);
     expect(released.body.heldFunds.state).toBe('released');
@@ -429,6 +431,7 @@ describe('FR-65: held funds for unverified sellers', () => {
     const responses = await Promise.all(
       grants.map((stepUpGrant) => decideHeldFunds(heldFundsId, harness.adminId, sessionId, {
         decision: 'release',
+        note: 'Release after identity verification',
         stepUpGrant,
       }))
     );
@@ -504,6 +507,7 @@ describe('FR-65: held funds for unverified sellers', () => {
     const decisionGrant = await insertStepUpGrant(harness.adminId, sessionId);
     const released = await decideHeldFunds(heldFundsId, harness.adminId, sessionId, {
       decision: 'release',
+      note: 'Release after identity verification',
       stepUpGrant: decisionGrant,
     }).expect(200);
 

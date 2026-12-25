@@ -93,17 +93,18 @@ test('FR-49, FR-65: seller earnings rows format string amounts and handle missin
 })
 
 test('FR-48, FR-65: seller payout status labels expose only seller-safe details', () => {
-  assert.equal(getSellerPayoutStatusLabel(null), 'Not yet released')
-  assert.equal(getSellerPayoutStatusLabel({ status: 'initiated' }), 'Payout being prepared')
+  assert.equal(getSellerPayoutStatusLabel(null, null, null, true), 'Waiting for identity verification')
+  assert.equal(getSellerPayoutStatusLabel(null, 'held', '2026-12-26T10:00:00.000Z', false, Date.parse('2026-12-25T10:00:00.000Z')), 'Held until 26 Dec 2026, 3:00 PM PKT')
+  assert.equal(getSellerPayoutStatusLabel({ status: 'initiated' }), 'Payout approved. The admin is preparing your transfer.')
   assert.equal(getSellerPayoutStatusLabel({
     status: 'paid',
     paidOn: '2026-11-16',
     method: 'bank',
     transferReference: 'BANK-123',
-  }), 'Paid on 2026-11-16 by bank, reference BANK-123')
+  }), 'Paid on 2026-11-16 via bank - Reference BANK-123')
   assert.equal(
     getSellerPayoutStatusLabel({ status: 'failed', failureReason: 'private admin detail' }),
-    'Payout could not be completed. Our team will retry it.'
+    'Payout failed. Support will contact you.'
   )
   assert.equal(getSellerPayoutStatusLabel({ status: 'unknown' }), 'Not yet released')
 })
