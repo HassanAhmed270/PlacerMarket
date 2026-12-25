@@ -2721,3 +2721,13 @@ CREATE TRIGGER seller_payout_proof_no_delete
   BEFORE DELETE ON seller_payouts
   FOR EACH ROW
   EXECUTE FUNCTION prevent_seller_payout_proof_mutation();
+
+-- Migration: 047_identity_verify_step_up.sql
+ALTER TABLE step_up_grants
+  DROP CONSTRAINT step_up_grants_action_check,
+  ADD CONSTRAINT step_up_grants_action_check
+    CHECK (action IN (
+      'payout.update', 'password.change', 'security.change', 'payout.force_release',
+      'refund.request', 'refund.decide', 'payout.record', 'payout.approve',
+      'payout.export', 'commission.update', 'payout.reveal', 'identity.verify'
+    ));

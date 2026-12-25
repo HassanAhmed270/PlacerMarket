@@ -43,7 +43,6 @@ const routes = adminRouter.stack
 // FR-05a: admin-only actions a Moderator/Ops account must NOT reach.
 const ADMIN_ONLY_PATHS = [
   '/api/admin/users/x/suspend',
-  '/api/admin/sellers/x/identity-verification',
   '/api/admin/payouts',
   '/api/admin/payouts/x/hold',
   '/api/admin/payouts/x/hold/clear',
@@ -78,6 +77,7 @@ const PAYOUT_ADMIN_ONLY_PATHS = [
   { method: 'post', path: '/api/admin/seller-payouts/x/retry' },
   { method: 'get', path: '/api/admin/held-funds' },
   { method: 'post', path: '/api/admin/held-funds/x/decision' },
+  { method: 'post', path: '/api/admin/sellers/x/verify-identity' },
 ];
 
 beforeAll(() => jest.spyOn(console, 'error').mockImplementation(() => {})); // errorHandler logs 5xx
@@ -151,8 +151,8 @@ describe('admin routes: permission gates at the route layer', () => {
   });
 
   test('FR-66: manual verification rejects identity document or number fields without persisting them', async () => {
-    const res = await request(appAs('admin')).post('/api/admin/sellers/x/identity-verification')
-      .send({ note: 'Identity checked', cnic: 'must-not-be-accepted' });
+    const res = await request(appAs('admin')).post('/api/admin/sellers/x/verify-identity')
+      .send({ note: 'Identity checked', stepUpGrant: 'A'.repeat(43), cnic: 'must-not-be-accepted' });
     expect(res.status).toBe(400);
     expect(res.body).not.toHaveProperty('cnic');
   });

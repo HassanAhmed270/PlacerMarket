@@ -35,6 +35,7 @@ import {
   chargebackStatusLabel,
   canResolveDispute,
   validateSellerApplicationDecision,
+  validateIdentityVerification,
 } from './admin.js'
 
 test('FR-53: seller application decisions require confirmation and rejection reason', () => {
@@ -43,6 +44,18 @@ test('FR-53: seller application decisions require confirmation and rejection rea
   assert.match(validateSellerApplicationDecision({ decision: 'rejected', confirmed: true }), /reason is required/)
   assert.equal(validateSellerApplicationDecision({ decision: 'rejected', reason: 'Missing details', confirmed: true }), '')
   assert.match(validateSellerApplicationDecision({ decision: 'rejected', reason: 'x'.repeat(501), confirmed: true }), /500 characters/)
+})
+
+test('FR-66: identity verification validates its note, confirmation, and authenticator code locally', () => {
+  assert.match(validateIdentityVerification({ note: 'ok', confirmed: true, authenticatorCode: '123456' }), /3 to 300/)
+  assert.match(validateIdentityVerification({ note: 'x'.repeat(301), confirmed: true, authenticatorCode: '123456' }), /3 to 300/)
+  assert.match(validateIdentityVerification({ note: 'Identity checked', authenticatorCode: '123456' }), /Confirm/)
+  assert.match(validateIdentityVerification({ note: 'Identity checked', confirmed: true, authenticatorCode: '12345x' }), /six-digit/)
+  assert.equal(validateIdentityVerification({
+    note: ' Identity checked ',
+    confirmed: true,
+    authenticatorCode: '123456',
+  }), '')
 })
 
 test('Stage 6.4: return and chargeback operations validate the backend forms', () => {
@@ -382,9 +395,9 @@ test('FR-65: payout release eligibility explains the first known blocking reason
     },
     {
       name: 'payout hold has another state',
-      order: { ...validOrder, payoutHold: { ...validOrder.payoutHold, state: 'released' } },
+      order: { ...validOrder, payoutHold: { ...validOrder.payoutHold, state: 'released' }, latestPayout: null },
       allowed: false,
-      hint: 'Payout is not in a releasable state (Released).',
+      hint: 'Hold released. Payout status: Not created',
       statusLabel: 'Released',
     },
     {
