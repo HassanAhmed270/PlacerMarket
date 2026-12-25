@@ -321,22 +321,21 @@ export function orderActionEligibility(order, permissions = {}, now = Date.now()
     payoutHint = 'Delivery has not been recorded yet. Mark the order delivered first.'
   } else if (order?.hasOpenDispute || order?.payoutHold?.state === 'paused_for_dispute') {
     payoutHint = 'Payout release is paused while a dispute is open.'
+  } else if (['released', 'force_released'].includes(order?.payoutHold?.state)) {
+    const payoutStatus = order.latestPayout?.status
+    const payoutStatusLabel = !order.latestPayout ? 'Not created'
+      : payoutStatus === 'initiated' ? 'Initiated'
+        : payoutStatus === 'paid' ? 'Paid'
+          : payoutStatus === 'failed' ? 'Failed'
+            : 'Unavailable'
+    payoutHint = `Hold released. Payout status: ${payoutStatusLabel}`
   } else if (order?.deliveredAt && order?.hasOpenDispute === false &&
       releaseTime && Number.isFinite(releaseDate) && now < releaseDate) {
     payoutHint = `Can be released after ${formatAdminDate(releaseTime)}.`
   } else if (order?.status && order.status !== 'held') {
     payoutHint = `Payout is not in a releasable state (${adminStatusLabel(order.status)}).`
   } else if (order?.payoutHold?.state && order.payoutHold.state !== 'held') {
-    if (['released', 'force_released'].includes(order.payoutHold.state)) {
-      const payoutStatus = order.latestPayout?.status
-      const payoutStatusLabel = payoutStatus === 'initiated' ? 'Initiated'
-        : payoutStatus === 'paid' ? 'Paid'
-          : payoutStatus === 'failed' ? 'Failed'
-            : 'Not created'
-      payoutHint = `Hold released. Payout status: ${payoutStatusLabel}`
-    } else {
-      payoutHint = `Payout is not in a releasable state (${adminStatusLabel(order.payoutHold.state)}).`
-    }
+    payoutHint = `Payout is not in a releasable state (${adminStatusLabel(order.payoutHold.state)}).`
   }
   const payoutStatusLabel = refundState === 'refunded'
     ? 'Not payable - refunded'

@@ -9,6 +9,7 @@ import { attentionListBuilder, maskPayoutLabel } from './lib/sellerShell.js'
 import { getSellerOrderAllowedActions } from './lib/orderFlows.js'
 import { formatPakistanDateTime } from './lib/pakistanTime.js'
 import { formatPkr, payoutMethodLabel, payoutOrderLabel } from './lib/payouts.js'
+import { blobToDataUrl } from './lib/imageData.js'
 import './SellerWorkspace.css'
 
 export function SellerAreaShell({ children, user, path }) {
@@ -179,11 +180,10 @@ export default function SellerDashboard({ user }) {
   useEffect(() => {
     if (!proofPayoutId) return undefined
     let active = true
-    let objectUrl = ''
     api.getSellerPayoutProof(proofPayoutId).then((blob) => {
-      objectUrl = URL.createObjectURL(blob)
-      if (active) setProofUrl(objectUrl)
-      else URL.revokeObjectURL(objectUrl)
+      return blobToDataUrl(blob)
+    }).then((dataUrl) => {
+      if (active) setProofUrl(dataUrl)
     }).catch((cause) => {
       if (!active) return
       const result = humanizeError(cause, 'seller')
@@ -193,7 +193,6 @@ export default function SellerDashboard({ user }) {
     })
     return () => {
       active = false
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
   }, [proofPayoutId])
 
@@ -210,6 +209,13 @@ export default function SellerDashboard({ user }) {
     setProofError('')
     setProofLoading(true)
     setProofPayoutId(payoutId)
+  }
+
+  function closePaidPayoutProof() {
+    setProofPayoutId(null)
+    setProofUrl('')
+    setProofError('')
+    setProofLoading(false)
   }
 
   async function loadMorePaidPayouts() {
@@ -294,7 +300,7 @@ export default function SellerDashboard({ user }) {
             </>}
       {proofPayoutId && <dialog open className="seller-proof-dialog" aria-label="Transfer proof" aria-modal="true">
         <div>
-          <button className="seller-proof-close" type="button" onClick={() => setProofPayoutId(null)}>Close proof</button>
+          <button className="seller-proof-close" type="button" onClick={closePaidPayoutProof}>Close proof</button>
           {proofLoading && <p role="status">Loading proof…</p>}
           {proofError && <p role="alert">{proofError}</p>}
           {proofUrl && <img src={proofUrl} alt="Transfer proof" />}

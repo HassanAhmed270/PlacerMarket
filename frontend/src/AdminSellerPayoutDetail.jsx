@@ -17,6 +17,7 @@ import {
   validatePaidForm,
   validatePayoutProofFile,
 } from './lib/payouts.js'
+import { blobToDataUrl } from './lib/imageData.js'
 import { pakistanToday } from './lib/pakistanTime.js'
 
 
@@ -150,7 +151,7 @@ export default function AdminSellerPayoutDetail({ payoutId, currentAdminId }) {
   const [reload, setReload] = useState(0)
   const [proofSelection, setProofSelection] = useState(null)
   const [proofRetry, setProofRetry] = useState(null)
-  const proofPreviewUrlRef = useRef('')
+  const proofReadSequence = useRef(0)
   const proofFile = proofSelection?.payoutId === payoutId ? proofSelection.file : null
   const proofPreviewUrl = proofSelection?.payoutId === payoutId ? proofSelection.previewUrl : ''
   const activeProofRetry = proofRetry?.payoutId === payoutId ? proofRetry : null
@@ -167,21 +168,13 @@ export default function AdminSellerPayoutDetail({ payoutId, currentAdminId }) {
     return () => { active = false }
   }, [payoutId, reload])
 
-  useEffect(() => {
-    return () => {
-      if (proofPreviewUrlRef.current) URL.revokeObjectURL(proofPreviewUrlRef.current)
-      proofPreviewUrlRef.current = ''
-    }
-  }, [payoutId])
-
   function updatePaidForm(name, value) {
     setPaidForm((current) => ({ ...current, [name]: value }))
   }
 
-  function chooseProofFile(event) {
+  async function chooseProofFile(event) {
     const file = event.currentTarget.files?.[0] || null
-    if (proofPreviewUrlRef.current) URL.revokeObjectURL(proofPreviewUrlRef.current)
-    proofPreviewUrlRef.current = ''
+    const sequence = ++proofReadSequence.current
     if (!file) {
       setProofSelection(null)
       return
@@ -194,15 +187,23 @@ export default function AdminSellerPayoutDetail({ payoutId, currentAdminId }) {
       return
     }
     setError('')
-    const previewUrl = URL.createObjectURL(file)
-    proofPreviewUrlRef.current = previewUrl
-    setProofSelection({ payoutId, file, previewUrl })
+    setProofSelection({ payoutId, file, previewUrl: '' })
     setProofRetry(null)
+    try {
+      const previewUrl = await blobToDataUrl(file)
+      if (sequence === proofReadSequence.current) {
+        setProofSelection({ payoutId, file, previewUrl })
+      }
+    } catch (cause) {
+      if (sequence === proofReadSequence.current) {
+        setProofSelection(null)
+        setError(cause.message || 'The image preview could not be read.')
+      }
+    }
   }
 
   function clearProofSelection() {
-    if (proofPreviewUrlRef.current) URL.revokeObjectURL(proofPreviewUrlRef.current)
-    proofPreviewUrlRef.current = ''
+    proofReadSequence.current += 1
     setProofSelection(null)
   }
 

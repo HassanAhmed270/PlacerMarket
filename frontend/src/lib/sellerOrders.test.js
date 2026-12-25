@@ -92,21 +92,76 @@ test('FR-49, FR-65: seller earnings rows format string amounts and handle missin
   ])
 })
 
-test('FR-48, FR-65: seller payout status labels expose only seller-safe details', () => {
-  assert.equal(getSellerPayoutStatusLabel(null, null, null, true), 'Waiting for identity verification')
-  assert.equal(getSellerPayoutStatusLabel(null, 'held', '2026-12-26T10:00:00.000Z', false, Date.parse('2026-12-25T10:00:00.000Z')), 'Held until 26 Dec 2026, 3:00 PM PKT')
-  assert.equal(getSellerPayoutStatusLabel({ status: 'initiated' }), 'Payout approved. The admin is preparing your transfer.')
-  assert.equal(getSellerPayoutStatusLabel({
-    status: 'paid',
-    paidOn: '2026-11-16',
-    method: 'bank',
-    transferReference: 'BANK-123',
-  }), 'Paid on 2026-11-16 via bank - Reference BANK-123')
-  assert.equal(
-    getSellerPayoutStatusLabel({ status: 'failed', failureReason: 'private admin detail' }),
-    'Payout failed. Support will contact you.'
-  )
-  assert.equal(getSellerPayoutStatusLabel({ status: 'unknown' }), 'Not yet released')
+test('FR-48, FR-65: seller payout state labels prioritize refunds and expose safe payout details', () => {
+  const cases = [
+    {
+      name: 'identity hold',
+      order: { fundsHeldForVerification: true },
+      expected: 'Waiting for identity verification',
+    },
+    {
+      name: 'held window',
+      order: { payoutHoldState: 'held', payoutHoldEarliestReleaseAt: '2026-12-26T10:00:00.000Z' },
+      now: Date.parse('2026-12-25T10:00:00.000Z'),
+      expected: 'Held until 26 Dec 2026, 3:00 PM PKT',
+    },
+    {
+      name: 'released and not created',
+      order: { payoutHoldState: 'released', payout: null },
+      expected: 'Payout is being set up by the admin',
+    },
+    {
+      name: 'initiated',
+      order: { payout: { status: 'initiated' } },
+      expected: 'Payout approved. The admin is preparing your transfer.',
+    },
+    {
+      name: 'paid',
+      order: {
+        payout: {
+          status: 'paid',
+          paidOn: '2026-11-16',
+          method: 'bank',
+          transferReference: 'BANK-123',
+        },
+      },
+      expected: 'Paid on 2026-11-16 via bank. Reference BANK-123.',
+    },
+    {
+      name: 'failed',
+      order: { payout: { status: 'failed', failureReason: 'private admin detail' } },
+      expected: 'Payout failed. Support will contact you.',
+    },
+    {
+      name: 'unknown status',
+      order: { payout: { status: 'unknown' } },
+      expected: 'Not yet released',
+    },
+    {
+      name: 'refunded order with no payout',
+      order: { status: 'refunded', payout: null, payoutHoldState: 'released' },
+      expected: 'Refunded to the buyer. No payout for this order.',
+    },
+    {
+      name: 'cancelled order',
+      order: { status: 'cancelled', payout: null },
+      expected: 'Refunded to the buyer. No payout for this order.',
+    },
+    {
+      name: 'dispute resolved for buyer',
+      order: { disputeStatus: 'resolved_refund', disputeOutcome: 'buyer_favor', payout: null },
+      expected: 'Refunded to the buyer. No payout for this order.',
+    },
+    {
+      name: 'buyer-favor outcome',
+      order: { disputeOutcome: 'buyer_favor', payout: null },
+      expected: 'Refunded to the buyer. No payout for this order.',
+    },
+  ]
+
+  for (const { name, order, now, expected } of cases) {
+    assert.equal(getSellerPayoutStatusLabel(order, now), expected, name)
+  }
 })
 
 test('FR-65: held-funds banner appears only while identity verification holds the payout', () => {

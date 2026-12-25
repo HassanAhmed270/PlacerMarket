@@ -17,6 +17,7 @@ import {
 } from './lib/orderFlows.js'
 import { useToast } from './components/toastContext.js'
 import { humanizeError } from './lib/humanizeError.js'
+import { blobToDataUrl } from './lib/imageData.js'
 
 function SellerOrderPage({ orderId }) {
   const toast = useToast()
@@ -117,11 +118,10 @@ function SellerOrderPage({ orderId }) {
   useEffect(() => {
     if (!proofPayoutId) return undefined
     let active = true
-    let objectUrl = ''
     api.getSellerPayoutProof(proofPayoutId).then((blob) => {
-      objectUrl = URL.createObjectURL(blob)
-      if (active) setProofUrl(objectUrl)
-      else URL.revokeObjectURL(objectUrl)
+      return blobToDataUrl(blob)
+    }).then((dataUrl) => {
+      if (active) setProofUrl(dataUrl)
     }).catch((cause) => {
       if (!active) return
       const result = humanizeError(cause, 'seller')
@@ -131,7 +131,6 @@ function SellerOrderPage({ orderId }) {
     })
     return () => {
       active = false
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
   }, [proofPayoutId])
 
@@ -154,12 +153,7 @@ function SellerOrderPage({ orderId }) {
     : getSellerHandoverDeadline(order.status, order.handoverDeadlineAt, now)
   const disputeLabel = getSellerDisputeLabel(order.disputeStatus)
   const earningsRows = getSellerEarningsRows(order)
-  const payoutStatusLabel = getSellerPayoutStatusLabel(
-    order.payout,
-    order.payoutHoldState,
-    order.payoutHoldEarliestReleaseAt,
-    order.fundsHeldForVerification
-  )
+  const payoutStatusLabel = getSellerPayoutStatusLabel(order, now === null ? undefined : now)
   const allowedActions = getSellerOrderAllowedActions(order)
 
   function openPayoutProof(payoutId) {
@@ -168,6 +162,13 @@ function SellerOrderPage({ orderId }) {
     setProofError('')
     setProofLoading(true)
     setProofPayoutId(payoutId)
+  }
+
+  function closePayoutProof() {
+    setProofPayoutId(null)
+    setProofUrl('')
+    setProofError('')
+    setProofLoading(false)
   }
 
   async function respondToReturn(event) {
@@ -280,7 +281,6 @@ function SellerOrderPage({ orderId }) {
           <p className="seller-payout-status">{payoutStatusLabel}</p>
           {order.payout?.status === 'paid' && (
             <div className="seller-order-paid-payout">
-              <p>Reference {order.payout.transferReference || 'not available'} via {order.payout.method || 'method unavailable'}.</p>
               {order.payout.hasProof && order.payout.payoutId && (
                 <button className="seller-proof-button" type="button" onClick={() => openPayoutProof(order.payout.payoutId)}>View proof</button>
               )}
@@ -328,7 +328,7 @@ function SellerOrderPage({ orderId }) {
         {success && <p className="seller-flow-success" role="status">{success}</p>}
         {proofPayoutId && <dialog open className="seller-proof-dialog" aria-label="Transfer proof" aria-modal="true">
           <div>
-            <button className="seller-proof-close" type="button" onClick={() => setProofPayoutId(null)}>Close proof</button>
+            <button className="seller-proof-close" type="button" onClick={closePayoutProof}>Close proof</button>
             {proofLoading && <p role="status">Loading proof…</p>}
             {proofError && <p role="alert">{proofError}</p>}
             {proofUrl && <img src={proofUrl} alt="Transfer proof" />}
