@@ -201,7 +201,7 @@ router.get('/me', requireAuth, async (req, res) => {
   res.set('Cache-Control', 'private, no-store').json(await users.getCurrentUser(req.user.id)); // FR-03
 });
 
-router.get('/me/payouts', requireAuth, requireSeller, limiters.security, async (req, res) => {
+router.get('/me/payouts', requireAuth, requireSeller, limiters.payments, async (req, res) => {
   if (Object.keys(req.query).some((key) => key !== 'before')) {
     throw new ValidationError('Only the before payout cursor is accepted.');
   }
@@ -209,7 +209,7 @@ router.get('/me/payouts', requireAuth, requireSeller, limiters.security, async (
     .json(await sellerPayouts.listOwnPaidPayouts(req.user.id, req.query));
 });
 
-router.get('/me/payouts/:payoutId/proof', requireAuth, requireSeller, limiters.security, async (req, res) => {
+router.get('/me/payouts/:payoutId/proof', requireAuth, requireSeller, limiters.payments, async (req, res) => {
   const proof = await sellerPayouts.getOwnPayoutProof(req.user.id, req.params.payoutId);
   const bytes = await media.getPayoutProof(proof.key);
   res.set({
@@ -269,7 +269,7 @@ router.patch('/me/payout-method', requireAuth, limiters.security, async (req, re
   res.set('Cache-Control', 'private, no-store').json(await users.updateSellerPayoutMethod(req.user.id, { ...req.body, sessionId: req.authSessionId })); // FR-09a / SEC-35
 });
 
-router.get('/me/payout', requireAuth, limiters.security, async (req, res) => {
+router.get('/me/payout', requireAuth, limiters.payments, async (req, res) => {
   res.set('Cache-Control', 'private, no-store').json(await users.getSellerPayoutSummary(req.user.id)); // FR-09a
 });
 
