@@ -5,6 +5,7 @@ const payout = require('../modules/payout.service');
 const settlement = require('../modules/settlement.service');
 const sellerPayouts = require('../modules/sellerPayouts.service');
 const sellerHeldFunds = require('../modules/sellerHeldFunds.service');
+const media = require('../modules/media.service');
 const settlementConsistency = require('../modules/settlementConsistency.service');
 const reservations = require('../modules/reservations.service');
 const accountDeletion = require('../modules/accountDeletion.service');
@@ -340,6 +341,45 @@ router.get(
 );
 
 router.post(
+  '/seller-payouts/reveal-details',
+  noStoreOrderResponses,
+  requirePermission('payout.record'),
+  limiters.adminOps,
+  async (req, res) => {
+    res.json(await sellerPayouts.revealSellerPayoutDetails(
+      req.user.id,
+      req.authSessionId,
+      req.body,
+      payout.getReservationOrderHold,
+      payout.getDisputePayoutGuards()
+    ));
+  }
+);
+
+router.post(
+  '/seller-payouts/:payoutId/proof',
+  noStoreOrderResponses,
+  requirePermission('payout.record'),
+  limiters.adminOps,
+  async (req, res) => {
+    const proof = await media.storePayoutProof(req.body);
+    try {
+      const result = await sellerPayouts.addPayoutProof(
+        req.params.payoutId,
+        req.user.id,
+        proof,
+        payout.getReservationOrderHold,
+        payout.getDisputePayoutGuards()
+      );
+      return res.status(201).json(result);
+    } catch (error) {
+      await media.deletePayoutProof(proof.key);
+      throw error;
+    }
+  }
+);
+
+router.post(
   '/seller-payouts/export',
   noStoreOrderResponses,
   requirePermission('payout.record'),
@@ -366,7 +406,8 @@ router.get(
   async (req, res) => {
     res.json(await sellerPayouts.getSellerPayout(
       req.params.payoutId,
-      payout.getDisputeHoldStatus
+      payout.getDisputeHoldStatus,
+      payout.getReservationOrderHold
     ));
   }
 );

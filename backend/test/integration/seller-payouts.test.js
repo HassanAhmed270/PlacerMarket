@@ -1,4 +1,21 @@
 const crypto = require('crypto');
+const sharp = require('sharp');
+const originalProofTestEnvironment = {
+  NODE_ENV: process.env.NODE_ENV,
+  MEDIA_STORAGE_ADAPTER: process.env.MEDIA_STORAGE_ADAPTER,
+  ALLOW_FAKE_ADAPTERS: process.env.ALLOW_FAKE_ADAPTERS,
+  PAYOUT_ENCRYPTION_KEYS_JSON: process.env.PAYOUT_ENCRYPTION_KEYS_JSON,
+  PAYOUT_ENCRYPTION_ACTIVE_KEY_ID: process.env.PAYOUT_ENCRYPTION_ACTIVE_KEY_ID,
+  STAFF_TOTP_ENCRYPTION_SECRET: process.env.STAFF_TOTP_ENCRYPTION_SECRET,
+};
+process.env.NODE_ENV = 'test';
+process.env.MEDIA_STORAGE_ADAPTER = 'fake';
+process.env.ALLOW_FAKE_ADAPTERS = 'true';
+process.env.PAYOUT_ENCRYPTION_KEYS_JSON = JSON.stringify({
+  integration: Buffer.alloc(32, 37).toString('base64'),
+});
+process.env.PAYOUT_ENCRYPTION_ACTIVE_KEY_ID = 'integration';
+process.env.STAFF_TOTP_ENCRYPTION_SECRET = 'integration-payout-reveal-totp-encryption-key';
 const {
   adminDeliveredRequest,
   authHeader,
@@ -12,6 +29,7 @@ const {
   request,
   restoreHandoverTestEnvironment,
 } = require('./delivery-handover.helpers');
+const nextTestPhone = require('../helpers/testPhone');
 const { signAccessToken } = require('../../src/lib/jwt');
 const { getSharedRedisClient, setSharedRedisClient } = require('../../src/lib/redis');
 const { decryptEmailPayload } = require('../../src/lib/emailQueuePayload');
@@ -20,6 +38,14 @@ const events = require('../../src/lib/events');
 const eventBus = require('../../src/lib/eventBus');
 const notifications = require('../../src/modules/notifications.service');
 const settlement = require('../../src/modules/settlement.service');
+const media = require('../../src/modules/media.service');
+const { encryptPayoutDetails } = require('../../src/lib/payoutEncryption');
+const {
+  decryptStaffTotpSecret,
+  encryptStaffTotpSecret,
+  generateTotpCode,
+  generateTotpSecret,
+} = require('../../src/lib/totp');
 
 const JWT_SECRET = 'delivery-handover-integration-secret';
 
@@ -27,6 +53,8 @@ let harness;
 let scenario;
 let businessDate;
 const dateBoundaryScenarios = [];
+const proofKeys = new Set();
+let createdAdminTotpCredential = false;
 
 const TEST_TIME_ZONES = Object.freeze([
   'America/Los_Angeles',
@@ -118,6 +146,76 @@ function releasePayout(orderId, adminId, body = { note: 'Manual release' }) {
     .send(body);
 }
 
+async function setTestPayoutDetails(sellerId, { needsUpdate = false, details = true } = {}) {
+  const envelope = details
+    ? encryptPayoutDetails({
+        accountTitle: 'Test Seller',
+        bankName: 'Test Bank',
+        iban: 'PK38TEST0000000000000001',
+      }, sellerId)
+    : null;
+  await db.query(
+    `UPDATE seller_profiles
+        SET payout_method = 'bank',
+            payout_last4 = '0001',
+            payout_details_encrypted = $2::jsonb,
+            payout_needs_update = $3,
+            payout_bank_account = NULL,
+            payout_wallet_number = NULL
+      WHERE user_id = $1`,
+    [sellerId, envelope ? JSON.stringify(envelope) : null, needsUpdate]
+  );
+}
+
+async function createApprovedTestSeller() {
+  const { rows } = await db.query(
+    `INSERT INTO users (full_name, phone, password_hash, city_id, role)
+     VALUES ($1, $2, 'fixture-hash', $3, 'seller')
+     RETURNING id`,
+    [`Test Seller ${crypto.randomUUID()}`, nextTestPhone(), harness.fixture.cityId]
+  );
+  const sellerId = rows[0].id;
+  harness.extraUserIds.push(sellerId);
+  await db.query(
+    `INSERT INTO seller_profiles (user_id, is_approved, approved_at, id_verified)
+     VALUES ($1, true, now(), true)`,
+    [sellerId]
+  );
+  return sellerId;
+}
+
+async function createPaidPayout(target, transferReference = 'TEST-ORDER3-0001') {
+  const released = await releasePayout(target.orderId, harness.adminId, {
+    note: 'Test payout proof flow',
+  }).expect(200);
+  const sessionId = await createAdminSession(harness.adminId);
+  const grant = await insertStepUpGrant(harness.adminId, sessionId, 'payout.record');
+  await request(getApp())
+    .post(`/api/admin/seller-payouts/${released.body.payout.id}/paid`)
+    .set('Authorization', adminAuthHeader(harness.adminId, sessionId))
+    .send({
+      method: 'bank',
+      transferReference,
+      paidOn: businessDate,
+      stepUpGrant: grant,
+    })
+    .expect(200);
+  return released.body.payout.id;
+}
+
+async function validProofImageWithExif() {
+  return sharp({
+    create: {
+      width: 48,
+      height: 48,
+      channels: 3,
+      background: { r: 20, g: 100, b: 80 },
+    },
+  }).jpeg().withMetadata({
+    exif: { IFD0: { Artist: 'Test Seller' } },
+  }).toBuffer();
+}
+
 beforeAll(async () => {
   harness = await createHarness();
   businessDate = await getBusinessDate();
@@ -131,6 +229,20 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await global.drainIntegrationListeners(5000);
+  if (createdAdminTotpCredential) {
+    await db.query('DELETE FROM staff_totp_credentials WHERE user_id = $1', [harness.adminId]);
+    createdAdminTotpCredential = false;
+  }
+  const targets = [...dateBoundaryScenarios, ...(scenario ? [scenario] : [])];
+  for (const target of targets) {
+    const { rows } = await db.query(
+      'SELECT proof_key FROM seller_payouts WHERE order_id = $1 AND proof_key IS NOT NULL',
+      [target.orderId]
+    );
+    for (const row of rows) proofKeys.add(row.proof_key);
+  }
+  for (const key of proofKeys) await media.deletePayoutProof(key);
+  proofKeys.clear();
   for (const target of dateBoundaryScenarios.splice(0)) {
     await cleanupScenario(harness, target);
   }
@@ -142,6 +254,10 @@ afterEach(async () => {
 afterAll(async () => {
   await cleanupHarness(harness);
   restoreHandoverTestEnvironment();
+  for (const [key, value] of Object.entries(originalProofTestEnvironment)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
 });
 
 describe('seller payouts lifecycle integration', () => {
@@ -890,5 +1006,199 @@ describe('seller payouts lifecycle integration', () => {
     } finally {
       await cleanupScenario(harness, target);
     }
+  });
+
+  test('FR-48: Admin payout detail reveal is order-bound, step-up protected, one-use, and audited without details', async () => {
+    await setTestPayoutDetails(scenario.sellerId);
+    const sessionId = await createAdminSession(harness.adminId);
+    const { rows: existingCredential } = await db.query(
+      'SELECT user_id, encrypted_secret, nonce, auth_tag FROM staff_totp_credentials WHERE user_id = $1',
+      [harness.adminId]
+    );
+    let secret;
+    if (existingCredential.length === 0) {
+      secret = generateTotpSecret();
+      const encrypted = encryptStaffTotpSecret(secret);
+      await db.query(
+        `INSERT INTO staff_totp_credentials
+           (user_id, encrypted_secret, nonce, auth_tag, key_version, enabled_at)
+         VALUES ($1, $2, $3, $4, $5, now())`,
+        [harness.adminId, encrypted.encryptedSecret, encrypted.nonce, encrypted.authTag, encrypted.keyVersion]
+      );
+      createdAdminTotpCredential = true;
+    } else {
+      secret = decryptStaffTotpSecret(existingCredential[0]);
+    }
+    const reveal = (sellerId, stepUpGrant) => request(getApp())
+      .post('/api/admin/seller-payouts/reveal-details')
+      .set('Authorization', adminAuthHeader(harness.adminId, sessionId))
+      .send({ sellerId, orderId: scenario.orderId, ...(stepUpGrant ? { stepUpGrant } : {}) });
+
+    await reveal(scenario.sellerId).expect(403);
+    const unrelatedSellerId = await createApprovedTestSeller();
+    const stepUp = await request(getApp())
+      .post('/api/users/auth/step-up')
+      .set('Authorization', adminAuthHeader(harness.adminId, sessionId))
+      .send({ action: 'payout.reveal', code: generateTotpCode(secret) })
+      .expect(200);
+    await reveal(unrelatedSellerId, stepUp.body.grant).expect(404);
+
+    const revealed = await reveal(scenario.sellerId, stepUp.body.grant).expect(200);
+    expect(revealed.headers['cache-control']).toContain('private');
+    expect(revealed.headers['cache-control']).toContain('no-store');
+    expect(revealed.body).toMatchObject({
+      sellerId: scenario.sellerId,
+      orderId: scenario.orderId,
+      method: 'bank',
+      accountTitle: 'Test Seller',
+      bankName: 'Test Bank',
+      accountType: 'IBAN',
+      accountValue: 'PK38TEST0000000000000001',
+    });
+    await reveal(scenario.sellerId, stepUp.body.grant).expect(403);
+
+    const { rows: revealAudits } = await db.query(
+      `SELECT actor_id, action, order_id, metadata
+         FROM money_audit_events
+        WHERE order_id = $1 AND action = 'seller_payout_details_revealed'`,
+      [scenario.orderId]
+    );
+    expect(revealAudits).toHaveLength(1);
+    expect(revealAudits[0].actor_id).toBe(harness.adminId);
+    expect(revealAudits[0].metadata.sellerId).toBe(scenario.sellerId);
+    expect(JSON.stringify(revealAudits[0].metadata)).not.toContain('PK38TEST');
+    expect(JSON.stringify(revealAudits[0].metadata)).not.toContain('Test Bank');
+
+    await setTestPayoutDetails(scenario.sellerId, { needsUpdate: true });
+    const updateGrant = await insertStepUpGrant(harness.adminId, sessionId, 'payout.reveal');
+    await reveal(scenario.sellerId, updateGrant).expect(409);
+    await setTestPayoutDetails(scenario.sellerId, { details: false });
+    const missingGrant = await insertStepUpGrant(harness.adminId, sessionId, 'payout.reveal');
+    await reveal(scenario.sellerId, missingGrant).expect(409);
+  });
+
+  test('FR-48: payout proof accepts one paid image, strips metadata, and is private to its seller', async () => {
+    const released = await releasePayout(scenario.orderId, harness.adminId, {
+      note: 'Proof upload test',
+    }).expect(200);
+    const payoutId = released.body.payout.id;
+    const adminAuthorization = authHeader(harness.adminId);
+    const upload = (id, bytes) => request(getApp())
+      .post(`/api/admin/seller-payouts/${id}/proof`)
+      .set('Authorization', adminAuthorization)
+      .set('Content-Type', 'application/octet-stream')
+      .send(bytes);
+    const png = await sharp({
+      create: { width: 48, height: 48, channels: 3, background: { r: 20, g: 100, b: 80 } },
+    }).png().toBuffer();
+
+    await upload(payoutId, Buffer.alloc(24, 7)).expect(400);
+    await upload(payoutId, Buffer.alloc(5 * 1024 * 1024 + 1, 7)).expect(413);
+    await upload(payoutId, png).expect(409);
+
+    const paidSessionId = await createAdminSession(harness.adminId);
+    const paidGrant = await insertStepUpGrant(harness.adminId, paidSessionId, 'payout.record');
+    await request(getApp())
+      .post(`/api/admin/seller-payouts/${payoutId}/paid`)
+      .set('Authorization', adminAuthHeader(harness.adminId, paidSessionId))
+      .send({
+        method: 'bank',
+        transferReference: 'TEST-ORDER3-0001',
+        paidOn: businessDate,
+        stepUpGrant: paidGrant,
+      })
+      .expect(200);
+
+    const jpegWithExif = await validProofImageWithExif();
+    expect((await sharp(jpegWithExif).metadata()).exif).toBeDefined();
+    const uploaded = await upload(payoutId, jpegWithExif).expect(201);
+    expect(uploaded.body).toMatchObject({ payoutId, hasProof: true });
+    await upload(payoutId, jpegWithExif).expect(409);
+
+    const { rows: proofRows } = await db.query(
+      `SELECT proof_key, proof_content_type, proof_uploaded_by, proof_uploaded_at
+         FROM seller_payouts WHERE id = $1`,
+      [payoutId]
+    );
+    expect(proofRows[0]).toMatchObject({
+      proof_content_type: 'image/webp',
+      proof_uploaded_by: harness.adminId,
+    });
+    expect(proofRows[0].proof_uploaded_at).toBeTruthy();
+    proofKeys.add(proofRows[0].proof_key);
+    const storedProof = await media.getPayoutProof(proofRows[0].proof_key);
+    const storedMetadata = await sharp(storedProof).metadata();
+    expect(storedMetadata.format).toBe('webp');
+    expect(storedMetadata.exif).toBeUndefined();
+
+    await expect(db.query(
+      'UPDATE seller_payouts SET proof_key = NULL WHERE id = $1',
+      [payoutId]
+    )).rejects.toThrow(/immutable/i);
+    await expect(db.query(
+      'DELETE FROM seller_payouts WHERE id = $1',
+      [payoutId]
+    )).rejects.toThrow(/immutable/i);
+
+    const { rows: proofAudits } = await db.query(
+      `SELECT actor_id, action, order_id, metadata
+         FROM money_audit_events
+        WHERE order_id = $1 AND action = 'seller_payout_proof_added'`,
+      [scenario.orderId]
+    );
+    expect(proofAudits).toHaveLength(1);
+    expect(proofAudits[0].actor_id).toBe(harness.adminId);
+    expect(JSON.stringify(proofAudits[0].metadata)).not.toContain(proofRows[0].proof_key);
+
+    const ownHistory = await request(getApp())
+      .get('/api/users/me/payouts')
+      .set('Authorization', authHeader(scenario.sellerId))
+      .expect(200);
+    expect(ownHistory.body.payouts).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        payoutId,
+        orderId: scenario.orderId,
+        amount: expect.any(String),
+        currency: 'PKR',
+        method: 'bank',
+        transferReference: 'TEST-ORDER3-0001',
+        paidOn: businessDate,
+        hasProof: true,
+      }),
+    ]));
+
+    const ownProof = await request(getApp())
+      .get(`/api/users/me/payouts/${payoutId}/proof`)
+      .set('Authorization', authHeader(scenario.sellerId))
+      .expect(200);
+    expect(ownProof.headers['cache-control']).toContain('no-store');
+    expect(ownProof.headers['x-content-type-options']).toBe('nosniff');
+    expect(ownProof.headers['content-disposition']).toContain('inline');
+    expect(ownProof.headers['content-type']).toContain('image/webp');
+    expect(Buffer.isBuffer(ownProof.body)).toBe(true);
+    await request(getApp()).get(`/api/users/me/payouts/${payoutId}/proof`).expect(401);
+    await request(getApp())
+      .get(`/api/users/me/payouts/${payoutId}/proof`)
+      .set('Authorization', authHeader(scenario.buyerId))
+      .expect(403);
+
+    const sellerBId = await createApprovedTestSeller();
+    const scenarioB = await createScenario(harness, sellerBId);
+    dateBoundaryScenarios.push(scenarioB);
+    await deliverScenario(scenarioB);
+    await elapsePayoutWindows(scenarioB);
+    const payoutBId = await createPaidPayout(scenarioB, 'TEST-ORDER3-0002');
+    const proofB = await upload(payoutBId, png).expect(201);
+    expect(proofB.body.hasProof).toBe(true);
+    const { rows: proofBRows } = await db.query(
+      'SELECT proof_key FROM seller_payouts WHERE id = $1',
+      [payoutBId]
+    );
+    proofKeys.add(proofBRows[0].proof_key);
+    await request(getApp())
+      .get(`/api/users/me/payouts/${payoutBId}/proof`)
+      .set('Authorization', authHeader(scenario.sellerId))
+      .expect(404);
+    expect(ownHistory.body.payouts.some((item) => item.payoutId === payoutBId)).toBe(false);
   });
 });

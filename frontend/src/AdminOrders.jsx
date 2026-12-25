@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './lib/api.js'
+import { AdminSellerPayoutReveal } from './AdminSellerPayoutDetail.jsx'
 import {
   adminErrorMessage,
   adminHandoverErrorMessage,
@@ -271,6 +272,15 @@ function AdminOrderDetail({ orderId }) {
             </>
           )}
         </dl>
+        <AdminSellerPayoutReveal
+          key={`${order.seller?.id || ''}:${order.orderId}`}
+          sellerId={order.seller?.id}
+          orderId={order.orderId}
+          summary={order.sellerPayoutDetails}
+          canReveal={eligibility.payout.allowed &&
+            Boolean(order.sellerPayoutDetails?.configured) &&
+            !order.sellerPayoutDetails?.needsUpdate}
+        />
       </section>
 
       <section className="admin-card">

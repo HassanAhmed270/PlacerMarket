@@ -668,6 +668,48 @@ test('FR-48, FR-58, FR-65: payout Admin APIs use protected paths and keep step-u
   assert.equal(calls[7].options.headers.Accept.includes('text/csv'), true)
 })
 
+test('FR-48: seller payout history, proof, Admin reveal, and upload use authenticated routes', async () => {
+  const calls = []
+  const proof = new Blob(['proof'], { type: 'image/webp' })
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test/api',
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options })
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ payouts: [], nextBefore: null }),
+        blob: async () => proof,
+      }
+    },
+  })
+  client.setAccessToken('short-lived-memory-token')
+  await client.getMyPayouts({ before: 'payout-2' })
+  assert.equal(await client.getSellerPayoutProof('payout-2'), proof)
+  await client.revealAdminSellerPayoutDetails({
+    sellerId: 'seller-1',
+    orderId: 'order-1',
+    stepUpGrant: 'reveal-grant',
+  })
+  await client.uploadAdminSellerPayoutProof('payout-2', proof)
+
+  assert.deepEqual(calls.map(({ url, options }) => [url, options.method]), [
+    ['https://api.example.test/api/users/me/payouts?before=payout-2', 'GET'],
+    ['https://api.example.test/api/users/me/payouts/payout-2/proof', 'GET'],
+    ['https://api.example.test/api/admin/seller-payouts/reveal-details', 'POST'],
+    ['https://api.example.test/api/admin/seller-payouts/payout-2/proof', 'POST'],
+  ])
+  assert.deepEqual(JSON.parse(calls[2].options.body), {
+    sellerId: 'seller-1',
+    orderId: 'order-1',
+    stepUpGrant: 'reveal-grant',
+  })
+  assert.equal(calls[3].options.headers['Content-Type'], 'application/octet-stream')
+  assert.equal(calls[3].options.body, proof)
+  assert.ok(calls.every(({ options }) => options.headers.Authorization === 'Bearer short-lived-memory-token'))
+  client.clearAccessToken()
+})
+
 test('FR-58: commission update includes its step-up grant and sends no request without one', async () => {
   const calls = []
   const client = createApiClient({

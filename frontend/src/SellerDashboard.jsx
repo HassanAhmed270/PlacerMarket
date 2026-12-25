@@ -7,6 +7,8 @@ import { useToast } from './components/toastContext.js'
 import { humanizeError } from './lib/humanizeError.js'
 import { attentionListBuilder, maskPayoutLabel } from './lib/sellerShell.js'
 import { getSellerOrderAllowedActions } from './lib/orderFlows.js'
+import { formatPakistanDateTime } from './lib/pakistanTime.js'
+import { formatPkr, payoutMethodLabel, payoutOrderLabel } from './lib/payouts.js'
 import './SellerWorkspace.css'
 
 export function SellerAreaShell({ children, user, path }) {
@@ -97,6 +99,15 @@ export default function SellerDashboard({ user }) {
   const [orderState, setOrderState] = useState('loading')
   const [orderError, setOrderError] = useState('')
   const [orderRetry, setOrderRetry] = useState(0)
+  const [paidPayouts, setPaidPayouts] = useState([])
+  const [paidPayoutsState, setPaidPayoutsState] = useState('loading')
+  const [paidPayoutsError, setPaidPayoutsError] = useState('')
+  const [paidPayoutsRetry, setPaidPayoutsRetry] = useState(0)
+  const [paidPayoutsNextBefore, setPaidPayoutsNextBefore] = useState(null)
+  const [proofPayoutId, setProofPayoutId] = useState(null)
+  const [proofUrl, setProofUrl] = useState('')
+  const [proofLoading, setProofLoading] = useState(false)
+  const [proofError, setProofError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -147,12 +158,76 @@ export default function SellerDashboard({ user }) {
     return () => { active = false }
   }, [orderRetry, toast])
 
+  useEffect(() => {
+    if (user?.role !== 'seller') return undefined
+    let active = true
+    api.getMyPayouts().then((result) => {
+      if (!active) return
+      setPaidPayouts(Array.isArray(result.payouts) ? result.payouts : [])
+      setPaidPayoutsNextBefore(result.nextBefore || null)
+      setPaidPayoutsState('ready')
+      setPaidPayoutsError('')
+    }).catch((cause) => {
+      if (!active) return
+      setPaidPayoutsError("Payments sent to you couldn't be loaded right now.")
+      setPaidPayoutsState('error')
+      toast.fromError(cause, 'seller')
+    })
+    return () => { active = false }
+  }, [paidPayoutsRetry, toast, user?.role])
+
+  useEffect(() => {
+    if (!proofPayoutId) return undefined
+    let active = true
+    let objectUrl = ''
+    api.getSellerPayoutProof(proofPayoutId).then((blob) => {
+      objectUrl = URL.createObjectURL(blob)
+      if (active) setProofUrl(objectUrl)
+      else URL.revokeObjectURL(objectUrl)
+    }).catch((cause) => {
+      if (!active) return
+      const result = humanizeError(cause, 'seller')
+      setProofError(result.message || result.title)
+    }).finally(() => {
+      if (active) setProofLoading(false)
+    })
+    return () => {
+      active = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [proofPayoutId])
+
   const summary = summarizeSellerListings(listings)
   const changesCount = listings.filter((item) => ['rejected', 'unpublished'].includes(item.status)).length
   const orderCount = orders.filter((order) => getSellerOrderAllowedActions(order).length > 0).length
   const attention = attentionListBuilder({ draftCount: summary.draft, changesCount, orderCount })
   const firstName = user?.fullName?.trim().split(/\s+/)[0]
   const heading = firstName ? `Hello, ${firstName}` : 'Your seller workspace'
+
+  function openPaidPayoutProof(payoutId) {
+    if (proofPayoutId === payoutId) return
+    setProofUrl('')
+    setProofError('')
+    setProofLoading(true)
+    setProofPayoutId(payoutId)
+  }
+
+  async function loadMorePaidPayouts() {
+    if (!paidPayoutsNextBefore || paidPayoutsState !== 'ready') return
+    setPaidPayoutsState('loading-more')
+    setPaidPayoutsError('')
+    try {
+      const result = await api.getMyPayouts({ before: paidPayoutsNextBefore })
+      setPaidPayouts((current) => [...current, ...(result.payouts || [])])
+      setPaidPayoutsNextBefore(result.nextBefore || null)
+      setPaidPayoutsState('ready')
+    } catch (cause) {
+      setPaidPayoutsError("Payments sent to you couldn't be loaded right now.")
+      setPaidPayoutsState('ready')
+      toast.fromError(cause, 'seller')
+    }
+  }
+
   return <section className="seller-dashboard">
     <div className="seller-dashboard-heading">
       <div><p className="eyebrow">Seller overview</p><h1>{heading}</h1></div>
@@ -189,6 +264,43 @@ export default function SellerDashboard({ user }) {
           ? <p>{maskPayoutLabel(payout)}</p>
           : <><p>Add payout details</p><a className="button button-secondary" href="/account#payout-title">Add payout details</a></>}
     </section>
+
+    {user?.role === 'seller' && <section className="seller-dashboard-list seller-paid-payouts" aria-labelledby="seller-paid-payouts-title">
+      <div className="seller-section-heading"><h2 id="seller-paid-payouts-title">Payments sent to you</h2></div>
+      {paidPayoutsState === 'loading'
+        ? <p role="status">Loading payments…</p>
+        : paidPayoutsState === 'error'
+          ? <div className="seller-inline-error" role="alert"><p>{paidPayoutsError}</p><button type="button" onClick={() => {
+            setPaidPayoutsState('loading')
+            setPaidPayoutsRetry((value) => value + 1)
+          }}>Retry</button></div>
+          : paidPayouts.length === 0
+            ? <p>No payments sent yet.</p>
+            : <>
+              {paidPayouts.map((item) => {
+                const sentOn = item.paidOn
+                  ? formatPakistanDateTime(`${item.paidOn}T12:00:00+05:00`)
+                  : 'date unavailable'
+                return <article className="seller-paid-payout" key={item.payoutId}>
+                  <p>{payoutOrderLabel(item.orderRef)} - {formatPkr(item.amount)} - sent on {sentOn} via {payoutMethodLabel(item.method)} - Reference {item.transferReference || 'not available'}</p>
+                  <p>Please check your account. If you did not receive this money, contact support.</p>
+                  {item.hasProof && <button className="seller-proof-button" type="button" onClick={() => openPaidPayoutProof(item.payoutId)}>View proof</button>}
+                </article>
+              })}
+              {paidPayoutsError && <div className="seller-inline-error" role="alert"><p>{paidPayoutsError}</p><button type="button" onClick={loadMorePaidPayouts}>Retry</button></div>}
+              {paidPayoutsNextBefore && <button className="seller-proof-button" type="button" disabled={paidPayoutsState === 'loading-more'} onClick={loadMorePaidPayouts}>
+                {paidPayoutsState === 'loading-more' ? 'Loading…' : 'Load more payments'}
+              </button>}
+            </>}
+      {proofPayoutId && <dialog open className="seller-proof-dialog" aria-label="Transfer proof" aria-modal="true">
+        <div>
+          <button className="seller-proof-close" type="button" onClick={() => setProofPayoutId(null)}>Close proof</button>
+          {proofLoading && <p role="status">Loading proof…</p>}
+          {proofError && <p role="alert">{proofError}</p>}
+          {proofUrl && <img src={proofUrl} alt="Transfer proof" />}
+        </div>
+      </dialog>}
+    </section>}
 
     <section className="seller-dashboard-list">
       <div className="seller-section-heading"><h2>Recent listings</h2><a href="/seller/listings">Open listings →</a></div>

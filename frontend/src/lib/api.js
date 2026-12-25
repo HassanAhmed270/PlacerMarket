@@ -169,6 +169,22 @@ export function createApiClient({
     return dataUrl
   }
 
+  async function getAuthenticatedBlob(path) {
+    const imageUrl = path.startsWith('/api/')
+      ? (normalizedBaseUrl.startsWith('/') ? path : `${new URL(normalizedBaseUrl).origin}${path}`)
+      : `${normalizedBaseUrl}/${path.replace(/^\/+/, '')}`
+    const response = await authenticatedFetch(imageUrl, {
+      method: 'GET',
+      headers: { ...(accessTokenInMemory ? { [AUTHORIZATION_HEADER]: `Bearer ${accessTokenInMemory}` } : {}) },
+    }, true)
+    if (!response.ok) {
+      let payload = null
+      try { payload = await response.json() } catch { /* Non-JSON error response. */ }
+      throw Object.assign(new ApiError(response.status), { payload })
+    }
+    return response.blob()
+  }
+
   function queryString(values) {
     const params = new URLSearchParams()
     for (const [key, value] of Object.entries(values || {})) {
@@ -389,6 +405,7 @@ export function createApiClient({
       return discoveryCache.get(`search:${query}`, () => get(`discovery/search${query}`))
     },
     getAuthenticatedImage,
+    getAuthenticatedBlob,
     login: (input) => post('users/login', input),
     staffLogin: (input) => post('users/login/totp', input),
     verifyEmailCode: (input) => post('users/login/verify-email-code', input),
@@ -406,6 +423,10 @@ export function createApiClient({
     confirmAuthenticatorEnrollment: (code) => post('users/me/authenticator/confirm', { code }, { authenticated: true }),
     createStepUpGrant: (action, code) => post('users/auth/step-up', { action, code }, { authenticated: true }),
     getPayout: () => get('users/me/payout', { authenticated: true }),
+    getMyPayouts: (filters = {}) => get(`users/me/payouts${queryString(filters)}`, { authenticated: true }),
+    getSellerPayoutProof: (payoutId) => getAuthenticatedBlob(
+      `users/me/payouts/${encodeURIComponent(payoutId)}/proof`,
+    ),
     updatePayout: (input) => send('PATCH', 'users/me/payout-method', input, { authenticated: true }),
     updatePassword: (input) => post('users/auth/password/change', input, { authenticated: true }),
     getAdminApplications: (status = 'pending') => get(`admin/seller-applications${queryString({ status })}`, { authenticated: true }),
@@ -430,6 +451,11 @@ export function createApiClient({
     },
     getAdminSellerPayouts: (filters = {}) => get(`admin/seller-payouts${queryString(filters)}`, { authenticated: true }),
     getAdminSellerPayout: (id) => get(`admin/seller-payouts/${encodeURIComponent(id)}`, { authenticated: true }),
+    revealAdminSellerPayoutDetails: (input) => post('admin/seller-payouts/reveal-details', input, { authenticated: true }),
+    uploadAdminSellerPayoutProof: (id, file) => upload(
+      `admin/seller-payouts/${encodeURIComponent(id)}/proof`,
+      file,
+    ),
     approveAdminSellerPayout: (id, input) => post(`admin/seller-payouts/${encodeURIComponent(id)}/approve`, input, { authenticated: true }),
     markAdminSellerPayoutPaid: (id, input) => post(`admin/seller-payouts/${encodeURIComponent(id)}/paid`, input, { authenticated: true }),
     markAdminSellerPayoutFailed: (id, input) => post(`admin/seller-payouts/${encodeURIComponent(id)}/failed`, input, { authenticated: true }),

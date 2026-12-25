@@ -35,7 +35,7 @@ const {
 const { NotFoundError, ForbiddenError, ValidationError, ConflictError } = require('../lib/errors');
 const { createIdentityVerifier } = require('../lib/adapters/identityVerifier');
 const { keyProviderFromEnv } = require('../lib/keyProvider');
-const { encryptPayoutDetails } = require('../lib/payoutEncryption');
+const { encryptPayoutDetails, decryptPayoutDetails } = require('../lib/payoutEncryption');
 const { getSecurityLimits } = require('../config');
 const {
   makeCode, addressDigest, queueCodeEmail, queueEmail, reserveAddressSend, emailVerificationLocked,
@@ -46,7 +46,7 @@ const STAFF_ROLES = new Set(['admin', 'moderator']);
 const STEP_UP_ACTIONS = Object.freeze([
   'payout.update', 'password.change', 'security.change', 'payout.force_release',
   'refund.request', 'refund.decide', 'payout.record', 'payout.approve', 'payout.export',
-  'commission.update',
+  'commission.update', 'payout.reveal',
 ]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -1290,6 +1290,77 @@ async function getSellerPayoutSummary(userId) {
   };
 }
 
+/** FR-48: return only the masked payout fields needed by Admin payout pages. */
+async function getAdminSellerPayoutSummary(sellerId) {
+  const { rows } = await db.query(
+    `SELECT payout_method, payout_last4, payout_needs_update,
+            payout_details_encrypted IS NOT NULL AS has_encrypted_details,
+            payout_bank_account IS NOT NULL OR payout_wallet_number IS NOT NULL AS has_legacy_details
+       FROM seller_profiles
+      WHERE user_id = $1`,
+    [sellerId]
+  );
+  if (!rows[0]) {
+    return { method: null, last4: null, configured: false, needsUpdate: true };
+  }
+  return {
+    method: rows[0].payout_method,
+    last4: rows[0].payout_last4,
+    configured: Boolean(rows[0].has_encrypted_details),
+    needsUpdate: Boolean(rows[0].payout_needs_update ||
+      (rows[0].has_legacy_details && !rows[0].has_encrypted_details)),
+  };
+}
+
+/** FR-48: decrypt seller details only for a verified order-bound Admin reveal. */
+async function getAdminSellerPayoutDetails(client, sellerId) {
+  const { rows } = await client.query(
+    `SELECT u.role, sp.payout_method, sp.payout_needs_update, sp.payout_details_encrypted
+       FROM seller_profiles sp
+       JOIN users u ON u.id = sp.user_id
+      WHERE sp.user_id = $1
+      FOR UPDATE OF sp`,
+    [sellerId]
+  );
+  const profile = rows[0];
+  if (!profile || profile.role !== 'seller' || profile.payout_needs_update ||
+      !profile.payout_details_encrypted) {
+    throw new ConflictError('Seller payout details are unavailable. Ask the seller to update them.');
+  }
+
+  const details = decryptPayoutDetails(profile.payout_details_encrypted, sellerId);
+  const accountTitle = details.accountTitle || details.accountHolderName;
+  if (profile.payout_method === 'bank') {
+    const accountValue = details.iban || details.accountNumber;
+    if (typeof accountTitle !== 'string' || !accountTitle ||
+        typeof details.bankName !== 'string' || !details.bankName ||
+        typeof accountValue !== 'string' || !accountValue) {
+      throw new ConflictError('Seller payout details are unavailable. Ask the seller to update them.');
+    }
+    return {
+      method: profile.payout_method,
+      accountTitle,
+      bankName: details.bankName,
+      accountType: details.iban ? 'IBAN' : 'Account number',
+      accountValue,
+    };
+  }
+  if (['easypaisa', 'jazzcash'].includes(profile.payout_method)) {
+    if (typeof accountTitle !== 'string' || !accountTitle ||
+        typeof details.walletNumber !== 'string' || !details.walletNumber) {
+      throw new ConflictError('Seller payout details are unavailable. Ask the seller to update them.');
+    }
+    return {
+      method: profile.payout_method,
+      accountTitle,
+      bankName: null,
+      accountType: 'Wallet number',
+      accountValue: details.walletNumber,
+    };
+  }
+  throw new ConflictError('Seller payout details are unavailable. Ask the seller to update them.');
+}
+
 /** FR-09a / SEC-35: Admin sees only masked details and recent-change/hold flags. */
 async function getSellerPayoutAdminQueue() {
   const recentDays = getSecurityLimits().PAYOUT_CHANGED_RECENT_DAYS;
@@ -1432,6 +1503,8 @@ module.exports = {
   getSellerCityName,
   updateSellerPayoutMethod,
   getSellerPayoutSummary,
+  getAdminSellerPayoutSummary,
+  getAdminSellerPayoutDetails,
   getSellerPayoutAdminQueue,
   setSellerPayoutHold,
   clearSellerPayoutHold,

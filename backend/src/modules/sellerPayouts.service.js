@@ -178,6 +178,10 @@ function formatPayoutRow(row) {
     failedAt: row.failed_at || null,
     ...(Object.hasOwn(row, 'requires_approval') ? { requiresApproval: row.requires_approval } : {}),
     disputeHold: row.dispute_hold === true,
+    ...(Object.hasOwn(row, 'proof_key') ? {
+      hasProof: Boolean(row.proof_key),
+      proofUploadedAt: row.proof_uploaded_at || null,
+    } : {}),
   };
 }
 
@@ -198,6 +202,82 @@ async function assertNoDisputeHold(client, orderId, guards) {
   if (await guards.hasOpenDisputeRefund(client, orderId)) {
     throw new ConflictError('Payout is blocked while the dispute refund is unresolved.');
   }
+}
+
+/** FR-48: enforce current order/refund/dispute conditions before revealing details or attaching proof. */
+async function assertPayoutActionableForDetails(client, {
+  sellerId,
+  orderId,
+  payoutStatus,
+  getReservationOrderHold,
+  guards,
+}) {
+  if (typeof getReservationOrderHold !== 'function') {
+    throw new TypeError('The payout hold owner is required to validate payout details.');
+  }
+  const order = await orders.lockReservationOrderForPayout(client, orderId);
+  if (!order || order.seller_id !== sellerId) throw new NotFoundError('seller_payout', orderId);
+  if (!order.delivered_at || order.status === 'cancelled') {
+    throw new ConflictError('Payout details are unavailable for this order.');
+  }
+
+  let hold;
+  try {
+    hold = await getReservationOrderHold(client, orderId);
+  } catch (error) {
+    if (error instanceof NotFoundError) {
+      throw new ConflictError('Payout details are unavailable for this order.');
+    }
+    throw error;
+  }
+  const heldOrder = order.status === 'held' && hold.state === 'held';
+  const releasedOrder = order.status === 'completed' && hold.state === 'released';
+  if (!heldOrder && !releasedOrder) {
+    throw new ConflictError('Payout details are unavailable for this order.');
+  }
+
+  const { rows: payoutRows } = await client.query(
+    `SELECT id, status
+       FROM seller_payouts
+      WHERE order_id = $1 AND seller_id = $2 AND status IN ('initiated', 'paid')
+      FOR UPDATE`,
+    [orderId, sellerId]
+  );
+  if (heldOrder ? payoutRows.length > 0 : !payoutRows.some((row) => row.status === payoutStatus)) {
+    throw new ConflictError('Payout details are unavailable for this order.');
+  }
+
+  if (heldOrder) {
+    const { rows: timingRows } = await client.query(
+      `SELECT now() >= GREATEST(
+                $1::timestamptz + ($2::text || ' days')::interval,
+                $3::timestamptz + ($4::text || ' days')::interval
+              ) AS windows_elapsed`,
+      [hold.hold_started_at, hold.hold_window_days, order.delivered_at, hold.complaint_window_days]
+    );
+    if (timingRows[0]?.windows_elapsed !== true) {
+      throw new ConflictError('Payout details are unavailable for this order.');
+    }
+  }
+
+  await assertNoDisputeHold(client, orderId, guards);
+  const reservation = await reservations.lockReservationForPayout(client, order.reservation_id);
+  if (!reservation || reservation.status !== 'paid') {
+    throw new ConflictError('Payout details are unavailable for this order.');
+  }
+  const paymentRows = await escrowPayments.lockPaymentsForOrder(client, orderId);
+  if (paymentRows.filter((payment) => payment.status === 'succeeded').length !== 1) {
+    throw new ConflictError('Payout details are unavailable for this order.');
+  }
+  const refundStatus = await escrowPayments.getPayoutRefundStatus(
+    client,
+    orderId,
+    reservation.item_price_snapshot
+  );
+  if (refundStatus.hasOpenRefund || refundStatus.fullyRefunded || refundStatus.itemFullyRefunded) {
+    throw new ConflictError('Payout details are unavailable for this order.');
+  }
+  return order;
 }
 
 async function lockOrderAndPayoutContext(client, payoutId) {
@@ -778,8 +858,9 @@ async function getSellerOrderPayoutSummaries(orderIds) {
 
   const { rows } = await db.read(
     `SELECT DISTINCT ON (order_id)
-        order_id, status, amount::text AS amount, currency,
-        method, transfer_reference AS transfer_reference, paid_on
+        id, order_id, status, amount::text AS amount, currency,
+        method, transfer_reference AS transfer_reference, paid_on,
+        proof_key, proof_uploaded_at
      FROM seller_payouts
      WHERE order_id = ANY($1::uuid[])
      ORDER BY order_id, attempt DESC, initiated_at DESC, id DESC`,
@@ -791,10 +872,163 @@ async function getSellerOrderPayoutSummaries(orderIds) {
     status: row.status,
     amount: row.amount,
     currency: row.currency,
+    payoutId: row.status === 'paid' ? row.id : null,
     method: row.status === 'paid' ? row.method : null,
     transferReference: row.status === 'paid' ? row.transfer_reference : null,
     paidOn: row.status === 'paid' ? dateOnly(row.paid_on) : null,
+    hasProof: row.status === 'paid' && Boolean(row.proof_key),
+    proofUploadedAt: row.status === 'paid' ? row.proof_uploaded_at || null : null,
   }));
+}
+
+/** FR-48: reveal seller payout details only after a one-use, order-bound step-up grant. */
+async function revealSellerPayoutDetails(adminId, sessionId, input, getReservationOrderHold, guards) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) ||
+      Object.keys(input).some((key) => !['sellerId', 'orderId', 'stepUpGrant'].includes(key))) {
+    throw new ValidationError('Only sellerId, orderId, and stepUpGrant are accepted.');
+  }
+  const { sellerId, orderId, stepUpGrant } = input;
+  assertUuid(sellerId, 'sellerId');
+  assertUuid(orderId, 'orderId');
+  if (typeof stepUpGrant !== 'string' || !stepUpGrant) {
+    throw new ForbiddenError('A valid step-up grant is required.', 'step_up_required');
+  }
+
+  return db.withTransaction(async (client) => {
+    await assertPayoutActionableForDetails(client, {
+      sellerId,
+      orderId,
+      payoutStatus: 'initiated',
+      getReservationOrderHold,
+      guards,
+    });
+    const details = await users.getAdminSellerPayoutDetails(client, sellerId);
+    await users.consumeStepUpGrantWithClient(client, adminId, sessionId, 'payout.reveal', stepUpGrant);
+    await moneyAudit.recordMoneyAuditEvent(client, {
+      actorId: adminId,
+      action: 'seller_payout_details_revealed',
+      orderId,
+      metadata: { sellerId },
+    });
+    return { sellerId, orderId, ...details };
+  });
+}
+
+/** FR-48: attach exactly one re-encoded proof image to an actionable paid payout. */
+async function addPayoutProof(payoutId, adminId, proof, getReservationOrderHold, guards) {
+  assertUuid(payoutId, 'payoutId');
+  if (!proof || typeof proof !== 'object' || Array.isArray(proof) ||
+      typeof proof.key !== 'string' || !/^[a-f0-9]{2}\/[a-f0-9]{64}\/proof$/i.test(proof.key) ||
+      proof.contentType !== 'image/webp') {
+    throw new ValidationError('A validated transfer proof image is required.');
+  }
+
+  return db.withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `SELECT id, order_id, seller_id, status, proof_key
+         FROM seller_payouts
+        WHERE id = $1
+        FOR UPDATE`,
+      [payoutId]
+    );
+    const payout = rows[0];
+    if (!payout) throw new NotFoundError('seller_payout', payoutId);
+    if (payout.status !== 'paid') throw new ConflictError('Proof can only be added to a paid payout.');
+    if (payout.proof_key) throw new ConflictError('Transfer proof has already been uploaded.');
+
+    await assertPayoutActionableForDetails(client, {
+      sellerId: payout.seller_id,
+      orderId: payout.order_id,
+      payoutStatus: 'paid',
+      getReservationOrderHold,
+      guards,
+    });
+    const { rows: updatedRows } = await client.query(
+      `UPDATE seller_payouts
+          SET proof_key = $2,
+              proof_content_type = 'image/webp',
+              proof_uploaded_by = $3,
+              proof_uploaded_at = now()
+        WHERE id = $1 AND status = 'paid' AND proof_key IS NULL
+        RETURNING proof_uploaded_at`,
+      [payoutId, proof.key, adminId]
+    );
+    if (!updatedRows[0]) throw new ConflictError('Transfer proof has already been uploaded.');
+    await moneyAudit.recordMoneyAuditEvent(client, {
+      actorId: adminId,
+      action: 'seller_payout_proof_added',
+      orderId: payout.order_id,
+      metadata: { payoutId, contentType: 'image/webp' },
+    });
+    return { payoutId, hasProof: true, proofUploadedAt: updatedRows[0].proof_uploaded_at };
+  });
+}
+
+/** FR-48: return only the caller's paid payouts in newest-first pages of 20. */
+async function listOwnPaidPayouts(sellerId, query = {}) {
+  assertUuid(sellerId, 'sellerId');
+  const before = query?.before;
+  let cursor = null;
+  if (before !== undefined && before !== null && before !== '') {
+    assertUuid(before, 'before');
+    const { rows } = await db.query(
+      `SELECT paid_at, id
+         FROM seller_payouts
+        WHERE id = $1 AND seller_id = $2 AND status = 'paid'`,
+      [before, sellerId]
+    );
+    if (!rows[0]) throw new ValidationError('before must identify one of your paid payouts.');
+    cursor = rows[0];
+  }
+
+  const values = [sellerId];
+  let cursorCondition = '';
+  if (cursor) {
+    values.push(cursor.paid_at, cursor.id);
+    cursorCondition = `AND (p.paid_at, p.id) < ($2::timestamptz, $3::uuid)`;
+  }
+  values.push(21);
+  const { rows } = await db.query(
+    `SELECT p.id, p.order_id, p.amount::text AS amount, p.currency,
+          p.order_id::text AS order_ref, p.method, p.transfer_reference, p.paid_on,
+            p.proof_key IS NOT NULL AS has_proof
+       FROM seller_payouts p
+      WHERE p.seller_id = $1 AND p.status = 'paid' ${cursorCondition}
+      ORDER BY p.paid_at DESC, p.id DESC
+      LIMIT $${values.length}`,
+    values
+  );
+  const hasMore = rows.length > 20;
+  const page = rows.slice(0, 20).map((row) => ({
+    payoutId: row.id,
+    orderId: row.order_id,
+    orderRef: row.order_ref,
+    amount: row.amount,
+    currency: row.currency,
+    method: row.method,
+    transferReference: row.transfer_reference,
+    paidOn: dateOnly(row.paid_on),
+    hasProof: Boolean(row.has_proof),
+  }));
+  return {
+    payouts: page,
+    nextBefore: hasMore ? page[page.length - 1].payoutId : null,
+  };
+}
+
+/** FR-48: resolve a proof only for the seller who owns the paid payout. */
+async function getOwnPayoutProof(sellerId, payoutId) {
+  assertUuid(sellerId, 'sellerId');
+  assertUuid(payoutId, 'payoutId');
+  const { rows } = await db.query(
+    `SELECT proof_key, proof_content_type
+       FROM seller_payouts
+      WHERE id = $1 AND seller_id = $2 AND status = 'paid'
+        AND proof_key IS NOT NULL`,
+    [payoutId, sellerId]
+  );
+  if (!rows[0]) throw new NotFoundError('payout proof', 'unavailable');
+  return { key: rows[0].proof_key, contentType: rows[0].proof_content_type };
 }
 
 /** FR-48: list seller payouts with optional status filter and limit. */
@@ -856,10 +1090,13 @@ async function listSellerPayouts(query = {}) {
 }
 
 /** FR-48, FR-69: get payout details and dispute-hold status without seller account data. */
-async function getSellerPayout(payoutId, getDisputeHoldStatus) {
+async function getSellerPayout(payoutId, getDisputeHoldStatus, getReservationOrderHold) {
   assertUuid(payoutId, 'payoutId');
   if (typeof getDisputeHoldStatus !== 'function') {
     throw new TypeError('The payout hold owner is required to read dispute status.');
+  }
+  if (typeof getReservationOrderHold !== 'function') {
+    throw new TypeError('The payout hold owner is required to read payout state.');
   }
   const threshold = await getPayoutApprovalThreshold();
   const { rows } = await db.query(
@@ -867,6 +1104,7 @@ async function getSellerPayout(payoutId, getDisputeHoldStatus) {
             amount::text, currency, initiated_by,
             initiated_at, method, transfer_reference,
             paid_on, paid_by, paid_at,
+            proof_key, proof_content_type, proof_uploaded_at,
             failure_reason, failed_by, failed_at,
             CASE
               WHEN $2::text IS NULL THEN true
@@ -879,10 +1117,30 @@ async function getSellerPayout(payoutId, getDisputeHoldStatus) {
     [payoutId, threshold]
   );
   if (!rows[0]) throw new NotFoundError('seller_payout', payoutId);
-  return formatPayoutRow({
-    ...rows[0],
-    dispute_hold: await getDisputeHoldStatus(rows[0].order_id),
-  });
+  const row = rows[0];
+  const [disputeHold, order, hold, sellerPayoutDetails] = await Promise.all([
+    getDisputeHoldStatus(row.order_id),
+    orders.getAdminReservationOrderContext(row.order_id),
+    getReservationOrderHold(db, row.order_id),
+    users.getAdminSellerPayoutSummary(row.seller_id),
+  ]);
+  if (!order) throw new NotFoundError('order', row.order_id);
+  const reservation = await reservations.getAdminOrderReservationSnapshot(order.reservation_id);
+  const refundStatus = await escrowPayments.getPayoutRefundStatus(
+    db,
+    row.order_id,
+    reservation.amounts.itemPrice
+  );
+  const payoutActionable = order.status === 'completed' && Boolean(order.delivered_at) &&
+    hold.state === 'released' && !disputeHold &&
+    !refundStatus.hasOpenRefund && !refundStatus.fullyRefunded && !refundStatus.itemFullyRefunded;
+  return {
+    ...formatPayoutRow({ ...row, dispute_hold: disputeHold }),
+    sellerPayoutDetails,
+    canRevealDetails: row.status === 'initiated' && payoutActionable &&
+      sellerPayoutDetails.configured && !sellerPayoutDetails.needsUpdate,
+    canUploadProof: row.status === 'paid' && payoutActionable && !row.proof_key,
+  };
 }
 
 /** FR-48: export a capped, step-up-protected payout CSV without account details. */
@@ -1005,6 +1263,10 @@ module.exports = {
   failInitiatedPayoutForReturn,
   failInitiatedPayoutForChargeback,
   getSellerOrderPayoutSummaries,
+  revealSellerPayoutDetails,
+  addPayoutProof,
+  listOwnPaidPayouts,
+  getOwnPayoutProof,
   markPaid,
   approvePayout,
   markFailed,

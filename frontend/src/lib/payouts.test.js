@@ -6,12 +6,16 @@ import {
   canMarkPaid,
   canRetry,
   formatPkr,
+  payoutMaskedLabel,
+  payoutMethodLabel,
+  payoutOrderLabel,
   payoutStatusLabel,
   validateCommissionPercent,
   validateExportFilters,
   validateFailedForm,
   validateHeldDecision,
   validatePaidForm,
+  validatePayoutProofFile,
 } from './payouts.js'
 import { pakistanToday } from './pakistanTime.js'
 
@@ -29,6 +33,20 @@ test('FR-48: payout status labels cover initiated, paid, failed, and unknown sta
   assert.equal(payoutStatusLabel('failed'), 'Payout could not be completed. Our team will retry it.')
   assert.equal(payoutStatusLabel(null), 'Payout status unavailable')
   assert.equal(payoutStatusLabel('constructor'), 'Payout status unavailable')
+})
+
+test('FR-48: seller payout labels and proof file validation are safe for incomplete data', () => {
+  assert.equal(payoutMethodLabel('bank'), 'Bank transfer')
+  assert.equal(payoutMethodLabel('unknown'), 'Method unavailable')
+  assert.equal(payoutMaskedLabel({ method: 'bank', last4: '0001', configured: true }), 'Bank transfer · ending in 0001')
+  assert.equal(payoutMaskedLabel({ method: 'bank', needsUpdate: true }), 'Bank transfer · payout details need updating')
+  assert.equal(payoutMaskedLabel({}), 'Method unavailable · payout details not configured')
+  assert.equal(payoutOrderLabel('order-12345678'), 'Order #12345678')
+  assert.equal(payoutOrderLabel(null), 'Order reference unavailable')
+  assert.equal(validatePayoutProofFile({ size: 5 * 1024 * 1024, type: 'image/png' }), '')
+  assert.match(validatePayoutProofFile({ size: 5 * 1024 * 1024 + 1, type: 'image/png' }), /5 MB/)
+  assert.match(validatePayoutProofFile({ size: 10, type: 'image/svg+xml' }), /JPEG, PNG, or WebP/)
+  assert.match(validatePayoutProofFile(null), /Choose/)
 })
 
 test('FR-48: payout action helpers enforce approval, payment, and retry eligibility', () => {

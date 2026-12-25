@@ -24,6 +24,15 @@ function detectedMime(buffer) {
   return null;
 }
 
+function detectedPayoutProofMime(buffer) {
+  if (!Buffer.isBuffer(buffer)) return null;
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
+  if (buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' &&
+      buffer.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
 function mediaKey(bytes, variant) {
   const digest = createHash('sha256').update(bytes).digest('hex');
   return { key: `${digest.slice(0, 2)}/${digest}/${variant}`, digest };
@@ -143,6 +152,46 @@ async function uploadListingImage({ listingId, sellerId, slot, bytes }) {
   }
 }
 
+/** FR-48: validate and re-encode one transfer proof image without retaining metadata. */
+async function reencodePayoutProof(bytes, sharpFactory = require('sharp')) {
+  if (!Buffer.isBuffer(bytes) || bytes.length < 16 || bytes.length > MAX_IMAGE_BYTES) {
+    throw new ValidationError('Image must be between 16 bytes and 5 MiB', 'upload_rejected');
+  }
+  const mime = detectedPayoutProofMime(bytes);
+  if (!mime) throw new ValidationError('Only JPEG, PNG, and WebP images are accepted', 'upload_rejected');
+
+  const metadata = await sharpFactory(bytes, { limitInputPixels: 40_000_000, failOn: 'warning' }).metadata();
+  const expectedFormat = { 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/webp': 'webp' }[mime];
+  if (metadata.format !== expectedFormat || !metadata.width || !metadata.height) {
+    throw new ValidationError('Image dimensions or format are not supported', 'upload_rejected');
+  }
+  return sharpFactory(bytes, { limitInputPixels: 40_000_000, failOn: 'warning' })
+    .rotate().webp({ quality: 82 }).toBuffer();
+}
+
+/** FR-48: store one re-encoded transfer proof image in private storage. */
+async function storePayoutProof(bytes, sharpFactory = require('sharp')) {
+  const proof = await reencodePayoutProof(bytes, sharpFactory);
+  const key = `${randomBytes(1).toString('hex')}/${randomBytes(32).toString('hex')}/proof`;
+  await storage.put(proof, { key, contentType: 'image/webp' });
+  return { key, contentType: 'image/webp' };
+}
+
+async function deletePayoutProof(key) {
+  if (typeof key !== 'string' || !/^[a-f0-9]{2}\/[a-f0-9]{64}\/proof$/i.test(key)) {
+    throw new ValidationError('Invalid payout proof key.');
+  }
+  await storage.delete(key);
+}
+
+async function getPayoutProof(key) {
+  if (typeof key !== 'string' || !/^[a-f0-9]{2}\/[a-f0-9]{64}\/proof$/i.test(key)) {
+    throw new ValidationError('Invalid payout proof key.');
+  }
+  if (!await storage.exists(key)) throw new NotFoundError('payout proof', 'unavailable');
+  return storage.get(key);
+}
+
 /** FR-74: serve only an immutable processed variant of a published listing. */
 async function publicVariant(imageId, variant, contentHash) {
   const column = ({ thumbnail: 'thumbnail_key', medium: 'medium_key', large: 'large_key', social: 'social_key' })[variant];
@@ -185,4 +234,23 @@ async function signedOriginal(imageId, sellerId) {
   return storage.signedRead(rows[0].original_key);
 }
 
-module.exports = { MAX_IMAGE_BYTES, detectedMime, verifyPrivateSignature, watermarkSvg, transformImage, processListingImage, cleanupListingObjects, uploadListingImage, publicVariant, moderationVariant, privateObject, signedOriginal, storage };
+module.exports = {
+  MAX_IMAGE_BYTES,
+  detectedMime,
+  detectedPayoutProofMime,
+  reencodePayoutProof,
+  verifyPrivateSignature,
+  watermarkSvg,
+  transformImage,
+  processListingImage,
+  cleanupListingObjects,
+  uploadListingImage,
+  storePayoutProof,
+  deletePayoutProof,
+  getPayoutProof,
+  publicVariant,
+  moderationVariant,
+  privateObject,
+  signedOriginal,
+  storage,
+};

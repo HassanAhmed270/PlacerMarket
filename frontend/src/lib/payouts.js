@@ -8,6 +8,11 @@ const PAYOUT_STATUS_LABELS = Object.freeze({
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 const COMMISSION_ERROR = 'Enter a percentage from 0 to 100 with at most 2 decimal places.'
+const PAYOUT_METHOD_LABELS = Object.freeze({
+  bank: 'Bank transfer',
+  easypaisa: 'Easypaisa',
+  jazzcash: 'JazzCash',
+})
 
 function isValidDate(value) {
   if (typeof value !== 'string' || !DATE_PATTERN.test(value)) return false
@@ -27,6 +32,35 @@ export function formatPkr(amount) {
   if (!match) return '—'
   const whole = match[2].replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   return `PKR ${match[1]}${whole}${match[3] || ''}`
+}
+
+export function payoutMethodLabel(method) {
+  return Object.hasOwn(PAYOUT_METHOD_LABELS, method) ? PAYOUT_METHOD_LABELS[method] : 'Method unavailable'
+}
+
+export function payoutMaskedLabel(details = {}) {
+  const { method, last4, configured, needsUpdate } = details || {}
+  const methodLabel = payoutMethodLabel(method)
+  if (needsUpdate) return `${methodLabel} · payout details need updating`
+  if (configured && typeof last4 === 'string' && /^\d{4}$/.test(last4)) {
+    return `${methodLabel} · ending in ${last4}`
+  }
+  return `${methodLabel} · payout details not configured`
+}
+
+export function payoutOrderLabel(orderRef) {
+  if (typeof orderRef !== 'string' || !orderRef.trim()) return 'Order reference unavailable'
+  const compact = orderRef.trim().replace(/-/g, '')
+  return `Order #${compact.slice(-8).toUpperCase()}`
+}
+
+export function validatePayoutProofFile(file) {
+  if (!file) return 'Choose a transfer screenshot.'
+  if (file.size > 5 * 1024 * 1024) return 'Transfer screenshot must be 5 MB or smaller.'
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    return 'Choose a JPEG, PNG, or WebP image.'
+  }
+  return ''
 }
 
 export function payoutStatusLabel(status) {

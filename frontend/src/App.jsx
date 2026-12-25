@@ -351,7 +351,8 @@ function App() {
   } else if (path === '/seller/orders') {
     page = <SellerAreaShell user={user} path={path}><SellerOrdersPage /></SellerAreaShell>
   } else if (/^\/seller\/orders\/[^/]+$/.test(path)) {
-    page = <SellerAreaShell user={user} path={path}><SellerOrderPage orderId={decodeURIComponent(path.slice('/seller/orders/'.length))} /></SellerAreaShell>
+    const sellerOrderId = decodeURIComponent(path.slice('/seller/orders/'.length))
+    page = <SellerAreaShell user={user} path={path}><SellerOrderPage key={sellerOrderId} orderId={sellerOrderId} /></SellerAreaShell>
   } else if (/^\/orders\/[^/]+\/payment-return$/.test(path)) {
     page = <PaymentReturnPage orderId={decodeURIComponent(path.split('/')[2])} />
   } else if (/^\/orders\/[^/]+\/report-problem$/.test(path)) {
