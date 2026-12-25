@@ -1068,6 +1068,7 @@ async function getAdminOrderDetail(orderId) {
     disputeSummary,
     deliveryMetadata,
     sellerPayoutDetails,
+    latestPayout,
   ] = await Promise.all([
     listings.getAdminOrderSummary(order.listing_id),
     users.getAdminOrderParties(order.buyer_id, order.seller_id),
@@ -1077,6 +1078,7 @@ async function getAdminOrderDetail(orderId) {
     disputes.getAdminOrderDisputes(order.id),
     getAdminOrderDeliveryMetadata(order.id),
     users.getAdminSellerPayoutSummary(order.seller_id),
+    sellerPayouts.getSellerOrderPayoutSummaries([order.id]).then((rows) => rows[0] || null),
   ]);
   if (!listing || !parties || !reservation) throw new NotFoundError('order', orderId);
 
@@ -1107,6 +1109,7 @@ async function getAdminOrderDetail(orderId) {
     handoverRecordedAt: order.handover_recorded_at,
     trackingNumber: deliveryMetadata.trackingNumber,
     payoutHold,
+    latestPayout,
     disputes: disputeSummary.disputes,
     exceptions: deliveryMetadata.exceptions,
     deliveryOutcomes: deliveryMetadata.deliveryOutcomes,

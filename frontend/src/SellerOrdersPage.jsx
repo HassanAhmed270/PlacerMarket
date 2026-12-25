@@ -107,7 +107,12 @@ function SellerOrdersPage() {
                     {order.deliveryOutcome && (
                       <span className="seller-flow-badge">Delivery: {getDeliveryOutcomeLabel(order.deliveryOutcome)}</span>
                     )}
-                    <span className="seller-payout-status">{getSellerPayoutStatusLabel(order.payout)}</span>
+                    <span className="seller-payout-status">{getSellerPayoutStatusLabel(
+                      order.payout,
+                      order.payoutHoldState,
+                      order.payoutHoldEarliestReleaseAt,
+                      order.fundsHeldForVerification
+                    )}</span>
                     <span>{order.currency} {order.itemPrice}</span>
                     <span>{order.deliveryCity}</span>
                     {order.fundedAt && (

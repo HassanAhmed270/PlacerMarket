@@ -546,12 +546,19 @@ router.post('/payouts/:sellerId/hold/clear', requirePermission('payout.hold'), l
   res.set('Cache-Control', 'private, no-store').json(await admin.clearSellerPayoutHold(req.params.sellerId, { adminId: req.user.id, reason: req.body.reason.trim() })); // FR-83l
 });
 
-router.post('/sellers/:id/identity-verification', requirePermission('seller_identity.verify'), limiters.adminOps, async (req, res) => {
+router.post('/sellers/:sellerId/verify-identity', noStoreOrderResponses, requirePermission('payout.record'), limiters.adminOps, async (req, res) => {
   const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
-  if (Object.keys(body).some((key) => key !== 'note') || typeof body.note !== 'string' || !body.note.trim() || body.note.trim().length > 500) {
-    throw new ValidationError('A short verification note is required. Identity documents and numbers are not accepted.');
+  if (Object.keys(body).some((key) => !['note', 'stepUpGrant'].includes(key)) ||
+      typeof body.note !== 'string' || body.note.trim().length < 3 || body.note.trim().length > 300 ||
+      typeof body.stepUpGrant !== 'string') {
+    throw new ValidationError('A verification note of 3 to 300 characters and an authenticator step-up grant are required. Identity documents and numbers are not accepted.');
   }
-  res.json(await admin.verifySellerIdentity(req.params.id, { adminId: req.user.id, note: body.note.trim() })); // FR-66
+  res.json(await admin.verifySellerIdentity(req.params.sellerId, {
+    adminId: req.user.id,
+    sessionId: req.authSessionId,
+    note: body.note.trim(),
+    stepUpGrant: body.stepUpGrant,
+  })); // FR-66
 });
 
 router.post(

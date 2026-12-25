@@ -133,9 +133,8 @@ export function validateHeldDecision(input = {}) {
   if (!['release', 'keep_held'].includes(decision)) {
     return 'Choose Release or Keep held.'
   }
-  if (decision === 'keep_held' &&
-      (typeof note !== 'string' || note.trim().length < 3 || note.trim().length > 300)) {
-    return 'A note between 3 and 300 characters is required to keep funds held.'
+  if (typeof note !== 'string' || note.trim().length < 3 || note.trim().length > 300) {
+    return 'A note between 3 and 300 characters is required.'
   }
   return ''
 }

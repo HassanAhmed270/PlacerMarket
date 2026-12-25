@@ -60,7 +60,7 @@ export default function AdminHeldFunds() {
       const stepUp = await api.createStepUpGrant('payout.record', code)
       const input = {
         decision,
-        ...(decision === 'keep_held' ? { note: note.trim() } : {}),
+        note: note.trim(),
         stepUpGrant: stepUp.grant,
       }
       await api.decideAdminHeldFunds(held.id, input)
@@ -133,7 +133,7 @@ export default function AdminHeldFunds() {
               </dl>
               {held.state === 'held' && (
                 <div className="admin-form admin-held-decision">
-                  <label>Decision note (required to keep funds held; 3–300 characters)
+                  <label>Note (required, 3-300 characters)
                     <textarea
                       value={notes[held.id] || ''}
                       onChange={(event) => setNotes((current) => ({ ...current, [held.id]: event.target.value }))}
@@ -153,10 +153,10 @@ export default function AdminHeldFunds() {
                   </label>
                   <div className="admin-filter">
                     <button className="admin-button" type="button" onClick={() => decide(held, 'keep_held')} disabled={Boolean(pendingId)}>
-                      {pendingId === held.id ? 'Saving…' : 'Keep held'}
+                      {pendingId === held.id ? 'Saving…' : 'Keep funds held'}
                     </button>
                     <button className="admin-button admin-button-primary" type="button" onClick={() => decide(held, 'release')} disabled={Boolean(pendingId)}>
-                      {pendingId === held.id ? 'Saving…' : 'Release'}
+                      {pendingId === held.id ? 'Saving…' : 'Release funds to seller'}
                     </button>
                   </div>
                 </div>

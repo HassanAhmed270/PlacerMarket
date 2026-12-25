@@ -348,9 +348,20 @@ async function main() {
   if (!blockedBeforeIdentity) throw new Error('Payout guard should refuse before manual identity verification.');
   console.log('9. Payout guard refused disbursement before identity verification.');
 
-  await call(`admin/sellers/${application.user_id}/identity-verification`, { method: 'POST', token: adminToken, body: {
-    note: 'Demo-only manual identity check completed.',
-  } });
+  await waitForNewTotpStep();
+  const identityGrant = await call('users/auth/step-up', {
+    method: 'POST',
+    token: adminToken,
+    body: { action: 'identity.verify', code: totpCode(adminTotpSecret) },
+  });
+  await call(`admin/sellers/${application.user_id}/verify-identity`, {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      note: 'Demo-only manual identity check completed.',
+      stepUpGrant: identityGrant.grant,
+    },
+  });
   const adminPayouts = await call('admin/payouts', { token: adminToken });
   const payoutRow = adminPayouts.find((item) => item.sellerId === application.user_id);
   if (!payoutRow?.idVerified || !payoutRow.changedRecently || payoutRow.last4 !== '6702') {

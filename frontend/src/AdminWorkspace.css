@@ -72,6 +72,9 @@
 .admin-sidebar-brand { display: grid; gap: 10px; padding: 0 10px 24px; }
 .admin-brand { color: var(--green-950, #203d34); font: 700 22px var(--font-display, serif); text-decoration: none; }
 .admin-role-chip { width: fit-content; padding: 4px 9px; border: 1px solid var(--cream-200, #e6e1d6); border-radius: 999px; color: var(--color-muted-strong, #5f6b62); font-size: 11px; font-weight: 800; letter-spacing: .04em; }
+.admin-seller-identity { display: grid; justify-items: start; gap: 12px; }
+.admin-identity-verified { border-color: var(--color-success-border, #9cbba4); background: var(--color-success-bg, #edf7ee); color: var(--color-success-ink, #285c35); }
+.admin-identity-unverified { border-color: var(--color-warning-border, #e4c782); background: var(--color-warning-bg, #fff8e6); color: var(--color-warning-ink, #755315); }
 .admin-sidebar nav { display: grid; gap: 10px; }
 .admin-nav-group { display: grid; gap: 6px; min-width: 0; }
 .admin-nav-group h2,

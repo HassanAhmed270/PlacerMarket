@@ -137,9 +137,11 @@ async function resolveChargeback(chargebackId, adminId, sessionId, input) {
   return chargebacks.resolveChargeback(chargebackId, adminId, sessionId, input);
 }
 
-/** FR-66: Admin-only manual identity check delegates storage to users.service. */
-async function verifySellerIdentity(sellerId, { adminId, note }) {
-  return users.verifySellerIdentity(sellerId, { adminId, note });
+/** FR-66: Admin manual identity check with one-use step-up delegates storage to users.service. */
+async function verifySellerIdentity(sellerId, { adminId, sessionId, note, stepUpGrant }) {
+  return users.verifyApprovedSellerIdentity(sellerId, {
+    adminId, sessionId, note, stepUpGrant,
+  });
 }
 
 // ---- FR-54: listings ----

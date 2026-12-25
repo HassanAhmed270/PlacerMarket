@@ -78,14 +78,25 @@ export function getSellerEarningsRows(order) {
   ]
 }
 
-export function getSellerPayoutStatusLabel(payout) {
-  if (!payout) return 'Not yet released'
-  if (payout.status === 'initiated') return 'Payout being prepared'
-  if (payout.status === 'paid') {
-    return `Paid on ${payout.paidOn || 'date unavailable'} by ${payout.method || 'method unavailable'}, reference ${payout.transferReference || 'not available'}`
+export function getSellerPayoutStatusLabel(payout, holdState = null, earliestReleaseAt = null, fundsHeldForVerification = false, now = Date.now()) {
+  if (payout?.status === 'initiated') {
+    return 'Payout approved. The admin is preparing your transfer.'
   }
-  if (payout.status === 'failed') {
-    return 'Payout could not be completed. Our team will retry it.'
+  if (payout?.status === 'paid') {
+    return `Paid on ${payout.paidOn || 'date unavailable'} via ${payout.method || 'method unavailable'} - Reference ${payout.transferReference || 'not available'}`
+  }
+  if (payout?.status === 'failed') {
+    return 'Payout failed. Support will contact you.'
+  }
+  if (fundsHeldForVerification) return 'Waiting for identity verification'
+  if (holdState === 'held' && earliestReleaseAt) {
+    const releaseTime = Date.parse(earliestReleaseAt)
+    if (Number.isFinite(releaseTime) && now < releaseTime) {
+      return `Held until ${formatPakistanDateTime(earliestReleaseAt)}`
+    }
+  }
+  if (holdState === 'released' || holdState === 'force_released') {
+    return payout ? 'Payout status unavailable' : 'Payout approved. The admin is preparing your transfer.'
   }
   return 'Not yet released'
 }

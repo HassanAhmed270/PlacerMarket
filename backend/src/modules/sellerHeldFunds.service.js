@@ -169,13 +169,10 @@ async function decideHeldFunds(id, adminId, sessionId, input, payoutGuards) {
   if (!['release', 'keep_held'].includes(decision)) {
     throw new ValidationError('decision must be release or keep_held.');
   }
-  let trimmedNote = null;
-  if (decision === 'keep_held') {
-    if (typeof note !== 'string') throw new ValidationError('A note is required to keep funds held.');
-    trimmedNote = note.trim();
-    if (trimmedNote.length < 3 || trimmedNote.length > 300) {
-      throw new ValidationError('note must be 3 to 300 characters.');
-    }
+  if (typeof note !== 'string') throw new ValidationError('A note is required for this held-funds decision.');
+  const trimmedNote = note.trim();
+  if (trimmedNote.length < 3 || trimmedNote.length > 300) {
+    throw new ValidationError('note must be 3 to 300 characters.');
   }
   if (!stepUpGrant || typeof stepUpGrant !== 'string') {
     throw new ForbiddenError('A valid step-up grant is required.');

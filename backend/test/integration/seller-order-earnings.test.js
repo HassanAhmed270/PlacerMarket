@@ -293,7 +293,7 @@ describe('seller order earnings and payout reads', () => {
     const decisionRes = await request(getApp())
       .post(`/api/admin/held-funds/${heldFundsId}/decision`)
       .set('Authorization', adminAuthHeader(harness.adminId, sessionId))
-      .send({ decision: 'release', stepUpGrant: grant })
+      .send({ decision: 'release', note: 'Identity verification reviewed', stepUpGrant: grant })
       .expect(200);
 
     expect(decisionRes.body.payout).toMatchObject({

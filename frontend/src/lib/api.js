@@ -438,7 +438,7 @@ export function createApiClient({
       { authenticated: true },
     ),
     reviewSellerApplication: (id, decision, reason) => post(`admin/seller-applications/${encodeURIComponent(id)}/review`, { decision, reason }, { authenticated: true }),
-    verifySellerIdentity: (id, note) => post(`admin/sellers/${encodeURIComponent(id)}/identity-verification`, { note }, { authenticated: true }),
+    verifySellerIdentity: (id, input) => post(`admin/sellers/${encodeURIComponent(id)}/verify-identity`, input, { authenticated: true }),
     getAdminPayouts: () => get('admin/payouts', { authenticated: true }),
     setPayoutHold: (id, reason) => post(`admin/payouts/${encodeURIComponent(id)}/hold`, { reason }, { authenticated: true }),
     clearPayoutHold: (id, reason) => post(`admin/payouts/${encodeURIComponent(id)}/hold/clear`, { reason }, { authenticated: true }),

@@ -86,6 +86,17 @@ export function validateSellerApplicationDecision({ decision, reason = '', confi
   return ''
 }
 
+export function validateIdentityVerification({ note, confirmed = false, authenticatorCode } = {}) {
+  if (typeof note !== 'string' || note.trim().length < 3 || note.trim().length > 300) {
+    return 'Verification note must be 3 to 300 characters.'
+  }
+  if (!confirmed) return "Confirm that you checked this seller's identity documents."
+  if (typeof authenticatorCode !== 'string' || !/^\d{6}$/.test(authenticatorCode.trim())) {
+    return 'Enter a valid six-digit authenticator code.'
+  }
+  return ''
+}
+
 export function normalizeDisputeResolutionAmount(amount) {
   if (typeof amount !== 'string') return null
   const trimmed = amount.trim()
@@ -316,7 +327,16 @@ export function orderActionEligibility(order, permissions = {}, now = Date.now()
   } else if (order?.status && order.status !== 'held') {
     payoutHint = `Payout is not in a releasable state (${adminStatusLabel(order.status)}).`
   } else if (order?.payoutHold?.state && order.payoutHold.state !== 'held') {
-    payoutHint = `Payout is not in a releasable state (${adminStatusLabel(order.payoutHold.state)}).`
+    if (['released', 'force_released'].includes(order.payoutHold.state)) {
+      const payoutStatus = order.latestPayout?.status
+      const payoutStatusLabel = payoutStatus === 'initiated' ? 'Initiated'
+        : payoutStatus === 'paid' ? 'Paid'
+          : payoutStatus === 'failed' ? 'Failed'
+            : 'Not created'
+      payoutHint = `Hold released. Payout status: ${payoutStatusLabel}`
+    } else {
+      payoutHint = `Payout is not in a releasable state (${adminStatusLabel(order.payoutHold.state)}).`
+    }
   }
   const payoutStatusLabel = refundState === 'refunded'
     ? 'Not payable - refunded'

@@ -8,6 +8,10 @@ const ENV_KEYS = [
   'PAYMENT_GATEWAY_PROVIDER',
   'RATE_LIMIT_ADMIN_OPS_IP_MAX',
   'RATE_LIMIT_ADMIN_OPS_ACCOUNT_MAX',
+  'RATE_LIMIT_SECURITY_IP_MAX',
+  'RATE_LIMIT_SECURITY_ACCOUNT_MAX',
+  'RATE_LIMIT_PAYMENTS_IP_MAX',
+  'RATE_LIMIT_PAYMENTS_ACCOUNT_MAX',
 ];
 const originalEnvironment = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 const JWT_SECRET = 'admin-ops-rate-limits-integration-secret-material';
@@ -16,6 +20,10 @@ process.env.JWT_ACCESS_SECRET = JWT_SECRET;
 process.env.PAYMENT_GATEWAY_PROVIDER = 'fake';
 process.env.RATE_LIMIT_ADMIN_OPS_IP_MAX = '100';
 process.env.RATE_LIMIT_ADMIN_OPS_ACCOUNT_MAX = '1';
+process.env.RATE_LIMIT_SECURITY_IP_MAX = '100';
+process.env.RATE_LIMIT_SECURITY_ACCOUNT_MAX = '5';
+process.env.RATE_LIMIT_PAYMENTS_IP_MAX = '100';
+process.env.RATE_LIMIT_PAYMENTS_ACCOUNT_MAX = '60';
 
 const { getSharedRedisClient, setSharedRedisClient } = require('../../src/lib/redis');
 const originalRedisClient = getSharedRedisClient();
@@ -40,6 +48,10 @@ function accountKey(userId) {
 
 function ipKey(ip) {
   return `pm:rl:{adminOps}:ip:${digest(ip)}`;
+}
+
+function accountLimiterKey(category, userId) {
+  return `pm:rl:{${category}}:account:${digest(`user:${userId}`)}`;
 }
 
 function authorization(user) {
@@ -183,6 +195,42 @@ describe('SEC-24: adminOps protects staff mutating route families and fails clos
       method: 'post',
       path: `/api/admin/seller-payouts/${crypto.randomUUID()}/proof`,
     });
+  });
+
+  test('FR-48, FR-09a: seller payout reads use payments quota and do not consume security quota', async () => {
+    const seller = await createSession(fixture.userId);
+    const ip = '198.51.100.51';
+    const paymentsKey = accountLimiterKey('payments', fixture.userId);
+    const securityKey = accountLimiterKey('security', fixture.userId);
+    trackedKeys.add(paymentsKey);
+    trackedKeys.add(securityKey);
+    await redisClient.del([paymentsKey, securityKey]);
+
+    for (let index = 0; index < 30; index += 1) {
+      const response = await request(app)
+        .get('/api/users/me/payouts')
+        .set('Authorization', authorization(seller))
+        .set('x-forwarded-for', ip);
+      expect(response.status).not.toBe(429);
+    }
+
+    for (let index = 0; index < 5; index += 1) {
+      const response = await request(app)
+        .patch('/api/users/me/payout-method')
+        .set('Authorization', authorization(seller))
+        .set('x-forwarded-for', ip)
+        .send({});
+      expect(response.status).not.toBe(429);
+    }
+    await request(app)
+      .patch('/api/users/me/payout-method')
+      .set('Authorization', authorization(seller))
+      .set('x-forwarded-for', ip)
+      .send({})
+      .expect(429);
+
+    const securityCount = await redisClient.get(securityKey);
+    expect(Number(securityCount)).toBeGreaterThanOrEqual(6);
   });
 
   test('an unavailable Redis client returns 503 for Admin refund routes', async () => {

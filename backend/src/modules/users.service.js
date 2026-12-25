@@ -46,7 +46,7 @@ const STAFF_ROLES = new Set(['admin', 'moderator']);
 const STEP_UP_ACTIONS = Object.freeze([
   'payout.update', 'password.change', 'security.change', 'payout.force_release',
   'refund.request', 'refund.decide', 'payout.record', 'payout.approve', 'payout.export',
-  'commission.update', 'payout.reveal',
+  'commission.update', 'payout.reveal', 'identity.verify',
 ]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -1066,10 +1066,15 @@ async function getSellerApplicationQueue({ status = 'pending' } = {}) {
     throw new ValidationError('status must be pending, approved, or rejected');
   }
   const { rows } = await db.query(
-    `SELECT sa.*, u.full_name, u.phone, u.city_id, c.name AS city_name
+    `SELECT sa.*, u.full_name, u.phone, u.city_id, c.name AS city_name,
+            COALESCE(sp.id_verified, false) AS "idVerified",
+            sp.verified_at AS "verifiedAt",
+            verifier.full_name AS "verifiedBy"
      FROM seller_applications sa
      JOIN users u ON u.id = sa.user_id
      LEFT JOIN cities c ON c.id = u.city_id
+     LEFT JOIN seller_profiles sp ON sp.user_id = sa.user_id
+     LEFT JOIN users verifier ON verifier.id = sp.verified_by
      WHERE sa.status = $1
      ORDER BY sa.created_at ASC`,
     [status]
@@ -1146,6 +1151,68 @@ async function verifySellerIdentity(userId, { adminId, note }) {
     );
     if (!rows[0]) throw new NotFoundError('seller_profile', userId);
     return rows[0];
+  });
+}
+
+/** FR-66: verify an approved seller with an action-bound one-use Admin step-up grant. */
+async function verifyApprovedSellerIdentity(userId, {
+  adminId, sessionId, note, stepUpGrant,
+}) {
+  if (typeof userId !== 'string' || !UUID.test(userId)) {
+    throw new ValidationError('sellerId must be a valid UUID.');
+  }
+  if (typeof note !== 'string' || note.trim().length < 3 || note.trim().length > 300) {
+    throw new ValidationError('Verification note must be 3 to 300 characters.');
+  }
+  const trimmedNote = note.trim();
+  const verifier = createIdentityVerifier({ adapter: 'manual-admin' });
+  const verification = await verifier.verify({ sellerId: userId, adminId, note: trimmedNote });
+  if (!verification.verified || verification.method !== 'manual_admin') {
+    throw new ValidationError('Manual identity verification was not completed.');
+  }
+
+  return db.withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `SELECT u.role, sp.is_approved, sp.id_verified
+         FROM users u
+         JOIN seller_profiles sp ON sp.user_id = u.id
+        WHERE u.id = $1
+        FOR UPDATE OF u, sp`,
+      [userId]
+    );
+    const seller = rows[0];
+    if (!seller) throw new NotFoundError('seller', userId);
+    if (seller.role !== 'seller' || !seller.is_approved) {
+      throw new ConflictError('Only an approved seller can be identity verified.');
+    }
+    const { rows: applications } = await client.query(
+      `SELECT id FROM seller_applications
+        WHERE user_id = $1 AND status = 'approved'
+        ORDER BY reviewed_at DESC NULLS LAST, created_at DESC
+        LIMIT 1`,
+      [userId]
+    );
+    if (!applications[0]) {
+      throw new ConflictError('Only a seller with an approved application can be identity verified.');
+    }
+    if (seller.id_verified) throw new ConflictError('Seller identity is already verified.');
+
+    await consumeStepUpGrantWithClient(client, adminId, sessionId, 'identity.verify', stepUpGrant);
+    const { rows: updated } = await client.query(
+      `UPDATE seller_profiles
+          SET id_verified = true, verified_by = $2, verified_at = now(), verification_note = $3
+        WHERE user_id = $1 AND id_verified = false
+        RETURNING user_id, id_verified, verified_by, verified_at`,
+      [userId, adminId, trimmedNote]
+    );
+    if (!updated[0]) throw new ConflictError('Seller identity was verified by another Admin.');
+
+    await moneyAudit.recordMoneyAuditEvent(client, {
+      actorId: adminId,
+      action: 'seller_identity_verified',
+      metadata: { sellerId: userId },
+    });
+    return updated[0];
   });
 }
 
@@ -1293,7 +1360,7 @@ async function getSellerPayoutSummary(userId) {
 /** FR-48: return only the masked payout fields needed by Admin payout pages. */
 async function getAdminSellerPayoutSummary(sellerId) {
   const { rows } = await db.query(
-    `SELECT payout_method, payout_last4, payout_needs_update,
+    `SELECT payout_method, payout_last4, payout_needs_update, id_verified,
             payout_details_encrypted IS NOT NULL AS has_encrypted_details,
             payout_bank_account IS NOT NULL OR payout_wallet_number IS NOT NULL AS has_legacy_details
        FROM seller_profiles
@@ -1301,12 +1368,13 @@ async function getAdminSellerPayoutSummary(sellerId) {
     [sellerId]
   );
   if (!rows[0]) {
-    return { method: null, last4: null, configured: false, needsUpdate: true };
+    return { method: null, last4: null, configured: false, needsUpdate: true, idVerified: false };
   }
   return {
     method: rows[0].payout_method,
     last4: rows[0].payout_last4,
     configured: Boolean(rows[0].has_encrypted_details),
+    idVerified: Boolean(rows[0].id_verified),
     needsUpdate: Boolean(rows[0].payout_needs_update ||
       (rows[0].has_legacy_details && !rows[0].has_encrypted_details)),
   };
@@ -1498,6 +1566,7 @@ module.exports = {
   isSellerIdVerifiedWithClient,
   isEmailVerified,
   verifySellerIdentity,
+  verifyApprovedSellerIdentity,
   getSellerProfile,
   getAdminOrderParties,
   getSellerCityName,

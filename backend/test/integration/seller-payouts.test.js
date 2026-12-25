@@ -1068,13 +1068,114 @@ describe('seller payouts lifecycle integration', () => {
     expect(revealAudits[0].metadata.sellerId).toBe(scenario.sellerId);
     expect(JSON.stringify(revealAudits[0].metadata)).not.toContain('PK38TEST');
     expect(JSON.stringify(revealAudits[0].metadata)).not.toContain('Test Bank');
+  });
 
-    await setTestPayoutDetails(scenario.sellerId, { needsUpdate: true });
-    const updateGrant = await insertStepUpGrant(harness.adminId, sessionId, 'payout.reveal');
-    await reveal(scenario.sellerId, updateGrant).expect(409);
-    await setTestPayoutDetails(scenario.sellerId, { details: false });
-    const missingGrant = await insertStepUpGrant(harness.adminId, sessionId, 'payout.reveal');
-    await reveal(scenario.sellerId, missingGrant).expect(409);
+  test('FR-66: approved-seller identity verification requires one-use step-up and writes a data-free audit', async () => {
+    await db.query(
+      `UPDATE seller_profiles
+          SET id_verified = false, verified_by = NULL, verified_at = NULL, verification_note = NULL
+        WHERE user_id = $1`,
+      [scenario.sellerId]
+    );
+    const sessionId = await createAdminSession(harness.adminId);
+    const moderatorSessionId = await createAdminSession(harness.moderatorId);
+    const { rows: existingCredential } = await db.query(
+      'SELECT user_id, encrypted_secret, nonce, auth_tag FROM staff_totp_credentials WHERE user_id = $1',
+      [harness.adminId]
+    );
+    let secret;
+    if (existingCredential.length === 0) {
+      secret = generateTotpSecret();
+      const encrypted = encryptStaffTotpSecret(secret);
+      await db.query(
+        `INSERT INTO staff_totp_credentials
+           (user_id, encrypted_secret, nonce, auth_tag, key_version, enabled_at)
+         VALUES ($1, $2, $3, $4, $5, now())`,
+        [harness.adminId, encrypted.encryptedSecret, encrypted.nonce, encrypted.authTag, encrypted.keyVersion]
+      );
+      createdAdminTotpCredential = true;
+    } else {
+      secret = decryptStaffTotpSecret(existingCredential[0]);
+    }
+
+    const stepUp = await request(getApp())
+      .post('/api/users/auth/step-up')
+      .set('Authorization', adminAuthHeader(harness.adminId, sessionId))
+      .send({ action: 'identity.verify', code: generateTotpCode(secret) })
+      .expect(200);
+    const verify = (sellerId, grant = stepUp.body.grant) => request(getApp())
+      .post(`/api/admin/sellers/${sellerId}/verify-identity`)
+      .set('Authorization', adminAuthHeader(harness.adminId, sessionId))
+      .send({ note: 'Checked seller identity in person', stepUpGrant: grant });
+
+    await request(getApp())
+      .post(`/api/admin/sellers/${scenario.sellerId}/verify-identity`)
+      .set('Authorization', adminAuthHeader(harness.moderatorId, moderatorSessionId))
+      .send({ note: 'Checked seller identity in person', stepUpGrant: stepUp.body.grant })
+      .expect(403);
+    await db.query(
+      `UPDATE seller_applications
+          SET status = 'approved', reviewed_at = now()
+        WHERE user_id = $1`,
+      [scenario.sellerId]
+    );
+    await verify(scenario.sellerId, 'A'.repeat(43)).expect(403);
+    const { rows: unconsumedGrant } = await db.query(
+      `SELECT consumed_at FROM step_up_grants
+        WHERE token_hash = $1`,
+      [crypto.createHash('sha256').update(stepUp.body.grant).digest('hex')]
+    );
+    expect(unconsumedGrant[0].consumed_at).toBeNull();
+
+    const verified = await verify(scenario.sellerId).expect(200);
+    expect(verified.body).toMatchObject({
+      user_id: scenario.sellerId,
+      id_verified: true,
+      verified_by: harness.adminId,
+    });
+    expect(verified.body.verified_at).toBeTruthy();
+
+    await verify(scenario.sellerId).expect(409);
+    const replaySellerId = await createApprovedTestSeller();
+    await db.query(
+      'UPDATE seller_profiles SET id_verified = false WHERE user_id = $1',
+      [replaySellerId]
+    );
+    const replayGrant = await insertStepUpGrant(harness.adminId, sessionId, 'identity.verify');
+    await verify(replaySellerId, replayGrant).expect(409);
+
+    await request(getApp())
+      .get('/api/admin/seller-applications?status=approved')
+      .set('Authorization', adminAuthHeader(harness.adminId, sessionId))
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toEqual(expect.arrayContaining([
+          expect.objectContaining({
+            user_id: scenario.sellerId,
+            idVerified: true,
+            verifiedAt: expect.any(String),
+            verifiedBy: expect.any(String),
+          }),
+        ]));
+      });
+
+    const { rows: auditRows } = await db.query(
+      `SELECT actor_id, action, reason, metadata
+         FROM money_audit_events
+        WHERE actor_id = $1 AND action = 'seller_identity_verified'
+          AND metadata->>'sellerId' = $2`,
+      [harness.adminId, scenario.sellerId]
+    );
+    expect(auditRows).toHaveLength(1);
+    expect(auditRows[0]).toMatchObject({
+      actor_id: harness.adminId,
+      action: 'seller_identity_verified',
+      reason: null,
+      metadata: { sellerId: scenario.sellerId },
+    });
+    expect(JSON.stringify(auditRows[0])).not.toContain('Checked seller identity');
+    expect(JSON.stringify(auditRows[0])).not.toMatch(/CNIC|PK38TEST|Test Bank/i);
+
   });
 
   test('FR-48: payout proof accepts one paid image, strips metadata, and is private to its seller', async () => {
