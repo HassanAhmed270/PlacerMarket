@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from './lib/api.js'
 import { canAccess } from './lib/navigation.js'
 import { formatPakistanDate } from './lib/pakistanTime.js'
+import { formatPkr } from './lib/payouts.js'
 import { buildQueueCards, countLabel, emptyState } from './lib/adminHome.js'
 import './AdminHome.css'
 
@@ -44,10 +45,12 @@ async function fetchQueueCount(card, role) {
     return { count: refunds.length, limitReached: refunds.length === REFUND_LIMIT }
   }
   if (card.id === 'sellerPayouts') {
-    if (!queuePermitted('/admin/seller-payouts', role)) throw new Error('Queue permission was not granted.')
-    const result = await api.getAdminSellerPayouts({ status: 'initiated', limit: ADMIN_LIST_LIMIT })
-    const payouts = requireArrayProperty(result, 'payouts', 'seller payout')
-    return { count: payouts.length, limitReached: payouts.length === ADMIN_LIST_LIMIT }
+    if (!queuePermitted('/admin/ready-to-pay', role)) throw new Error('Queue permission was not granted.')
+    const result = await api.getAdminSellerPayouts({ status: 'initiated', sort: 'oldest', limit: 1 })
+    if (!result?.summary || !Number.isInteger(result.summary.count) || typeof result.summary.amount !== 'string') {
+      throw new TypeError('The ready-to-pay summary response was invalid.')
+    }
+    return { count: result.summary.count, amount: result.summary.amount, limitReached: false }
   }
   if (card.id === 'heldFunds') {
     if (!queuePermitted('/admin/held-funds', role)) throw new Error('Queue permission was not granted.')
@@ -81,7 +84,7 @@ export default function AdminHome({ role }) {
   const cards = useMemo(() => buildQueueCards((href) => queuePermitted(href, role)), [role])
   const [today] = useState(() => formatPakistanDate(new Date()))
   const [queueState, setQueueState] = useState(() => Object.fromEntries(
-    cards.map((card) => [card.id, { status: 'loading', count: null, limitReached: false }]),
+    cards.map((card) => [card.id, { status: 'loading', count: null, amount: null, limitReached: false }]),
   ))
   const [refreshKey, setRefreshKey] = useState(0)
 
@@ -94,7 +97,7 @@ export default function AdminHome({ role }) {
     }).catch(() => {
       setQueueState((current) => ({
         ...current,
-        [card.id]: { status: 'error', count: null, limitReached: false },
+        [card.id]: { status: 'error', count: null, amount: null, limitReached: false },
       }))
     })
   }, [role])
@@ -108,7 +111,7 @@ export default function AdminHome({ role }) {
       ...current,
       ...Object.fromEntries(cards.map((card) => [
         card.id,
-        { status: 'loading', count: null, limitReached: false },
+        { status: 'loading', count: null, amount: null, limitReached: false },
       ])),
     }))
     setRefreshKey((current) => current + 1)
@@ -117,7 +120,7 @@ export default function AdminHome({ role }) {
   function retryCard(card) {
     setQueueState((current) => ({
       ...current,
-      [card.id]: { status: 'loading', count: null, limitReached: false },
+      [card.id]: { status: 'loading', count: null, amount: null, limitReached: false },
     }))
     loadCard(card)
   }
@@ -150,9 +153,11 @@ export default function AdminHome({ role }) {
                 <strong className="admin-queue-card-count" aria-live="polite">
                   {state.status === 'loading' ? <span className="admin-home-skeleton" role="status">Loading</span>
                     : state.status === 'error' ? "Couldn't load"
-                      : count}
+                      : card.id === 'sellerPayouts' ? `${state.count} payouts` : count}
                 </strong>
-                <span className="admin-queue-card-meaning">{card.meaning}</span>
+                <span className="admin-queue-card-meaning">{card.id === 'sellerPayouts' && state.status === 'loaded'
+                  ? `${formatPkr(state.amount)} to send`
+                  : card.meaning}</span>
                 {state.status === 'loaded' && state.limitReached && <small>{card.limitNote}</small>}
               </a>
               {state.status === 'error' && <button

@@ -4,6 +4,7 @@ const {
   NotFoundError,
   ConflictError,
   ForbiddenError,
+  ConfigurationError,
 } = require('../lib/errors');
 const events = require('../lib/events');
 const eventBus = require('../lib/eventBus');
@@ -22,6 +23,7 @@ const VALID_METHODS = ['bank', 'easypaisa', 'jazzcash'];
 const PAYOUT_APPROVAL_THRESHOLD_SETTING = 'payout_two_admin_threshold';
 const NUMERIC_SETTING_PATTERN = '^[+]?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$';
 const MAX_PAYOUT_EXPORT_ROWS = 5000;
+const SALES_REPORT_PAGE_SIZE = 25;
 const PAYOUT_EXPORT_COLUMNS = [
   ['payoutId', 'id'],
   ['orderId', 'order_id'],
@@ -154,6 +156,389 @@ function csvCell(value) {
   return cell;
 }
 
+function decimalToMinorUnits(value, fieldName) {
+  const text = String(value);
+  const match = /^(-?)(0|[1-9]\d*)(?:\.(\d{1,2}))?$/.exec(text);
+  if (!match) throw new ConfigurationError(`Invalid ${fieldName} value in a financial record.`);
+  const amount = BigInt(match[2]) * 100n + BigInt((match[3] || '').padEnd(2, '0'));
+  return match[1] ? -amount : amount;
+}
+
+function minorUnitsToDecimal(value) {
+  const sign = value < 0n ? '-' : '';
+  const absolute = value < 0n ? -value : value;
+  return `${sign}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`;
+}
+
+function dateDaysBefore(value, days) {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString().slice(0, 10);
+}
+
+function addSalesAmount(target, key, value) {
+  target[key] += decimalToMinorUnits(value || '0.00', key);
+}
+
+function newSalesTotals() {
+  return {
+    completedOrders: 0,
+    grossItemSales: 0n,
+    deliveryFees: 0n,
+    commissionEarned: 0n,
+    commissionRealised: 0n,
+    refundsTotal: 0n,
+    sellerPayoutsPaid: 0n,
+    stillOwed: 0n,
+  };
+}
+
+function finishSalesTotals(totals) {
+  return {
+    completedOrders: totals.completedOrders,
+    grossItemSales: minorUnitsToDecimal(totals.grossItemSales),
+    deliveryFees: minorUnitsToDecimal(totals.deliveryFees),
+    commissionEarned: minorUnitsToDecimal(totals.commissionEarned),
+    commissionRealised: minorUnitsToDecimal(totals.commissionRealised),
+    refundsTotal: minorUnitsToDecimal(totals.refundsTotal),
+    sellerPayoutsPaid: minorUnitsToDecimal(totals.sellerPayoutsPaid),
+    stillOwed: minorUnitsToDecimal(totals.stillOwed),
+  };
+}
+
+function reportSalesIssue(issues, row, reason, values = {}) {
+  issues.push({
+    orderId: row.order_id,
+    sellerName: row.seller_name,
+    reason,
+    ...values,
+  });
+}
+
+async function resolveSalesPeriod(client, query) {
+  const { rows } = await client.query(
+    `SELECT timezone('Asia/Karachi', now())::date::text AS today`
+  );
+  const today = rows[0].today;
+  const to = query.to === undefined || query.to === '' ? today : validateExportDate(query.to, 'to');
+  const from = query.from === undefined || query.from === ''
+    ? dateDaysBefore(to, 29)
+    : validateExportDate(query.from, 'from');
+  if (from > to) throw new ValidationError('from must be on or before to.');
+  const dayCount = (Date.parse(`${to}T00:00:00.000Z`) - Date.parse(`${from}T00:00:00.000Z`)) / 86400000 + 1;
+  if (dayCount > 366) throw new ValidationError('Sales report date range cannot exceed 366 days.');
+  return { from, to };
+}
+
+async function buildAdminSalesReport(client, query = {}, { includeAllSellers = false } = {}) {
+  if (!query || typeof query !== 'object' || Array.isArray(query)) {
+    throw new ValidationError('Sales report filters must be an object.');
+  }
+  const search = query.search === undefined ? '' : query.search;
+  if (typeof search !== 'string' || search.trim().length > 100) {
+    throw new ValidationError('search must be a seller name of at most 100 characters.');
+  }
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  let offset = 0;
+  if (query.offset !== undefined && query.offset !== '') {
+    offset = Number(query.offset);
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+      throw new ValidationError('offset must be a non-negative integer.');
+    }
+  }
+  const period = await resolveSalesPeriod(client, query);
+  const { rows } = await client.query(
+    `WITH refund_totals AS (
+       SELECT order_id,
+             (SUM(amount) FILTER (WHERE status = 'succeeded'))::text AS refunds_total,
+             (SUM(COALESCE(item_amount, amount)) FILTER (WHERE status = 'succeeded'))::text AS refunded_item_amount
+       FROM refunds
+       GROUP BY order_id
+     ),
+     payout_totals AS (
+       SELECT order_id,
+             (SUM(amount) FILTER (WHERE status = 'paid'))::text AS paid_amount,
+             (SUM(amount) FILTER (WHERE status = 'initiated'))::text AS initiated_amount,
+              COUNT(*) FILTER (WHERE status = 'paid')::int AS paid_count,
+              COUNT(*) FILTER (WHERE status = 'initiated')::int AS initiated_count
+       FROM seller_payouts
+       GROUP BY order_id
+     ),
+     held_totals AS (
+       SELECT order_id, SUM(amount)::text AS held_amount
+       FROM seller_held_funds
+       WHERE state = 'held'
+       GROUP BY order_id
+     ),
+     payout_ledger_totals AS (
+       SELECT order_id,
+              (SUM(amount) FILTER (WHERE entry_type = 'seller_payout_manual'))::text AS ledger_amount,
+              COUNT(*) FILTER (WHERE entry_type = 'seller_payout_manual')::int AS ledger_count
+       FROM ledger_entries
+       GROUP BY order_id
+     )
+     SELECT o.id AS order_id,
+            o.seller_id,
+            COALESCE(NULLIF(BTRIM(sp.display_alias), ''), u.full_name) AS seller_name,
+            r.item_price_snapshot::text AS item_price,
+            r.delivery_fee_snapshot::text AS delivery_fee,
+            r.commission_percent_snapshot::text AS commission_percent_snapshot,
+            s.commission_percent::text AS settlement_commission_percent,
+            s.commission_amount::text AS settlement_commission_amount,
+            s.seller_net_payout::text AS settlement_seller_net,
+            s.refunded_item_amount::text AS settlement_refunded_item_amount,
+            COALESCE(refund_totals.refunds_total, '0.00') AS refunds_total,
+            COALESCE(refund_totals.refunded_item_amount, '0.00') AS refunded_item_amount,
+            COALESCE(payout_totals.paid_amount, '0.00') AS paid_amount,
+            COALESCE(payout_totals.initiated_amount, '0.00') AS initiated_amount,
+            COALESCE(payout_totals.paid_count, 0) AS paid_count,
+            COALESCE(payout_totals.initiated_count, 0) AS initiated_count,
+            COALESCE(held_totals.held_amount, '0.00') AS held_amount,
+            COALESCE(payout_ledger_totals.ledger_amount, '0.00') AS ledger_amount,
+            COALESCE(payout_ledger_totals.ledger_count, 0) AS ledger_count,
+            EXISTS (
+              SELECT 1 FROM disputes
+              WHERE disputes.order_id = o.id
+                AND disputes.status = 'resolved_refund'
+                AND disputes.outcome = 'buyer_favor'
+            ) AS dispute_lost
+     FROM orders o
+     JOIN reservations r ON r.id = o.reservation_id
+     JOIN users u ON u.id = o.seller_id
+     LEFT JOIN seller_profiles sp ON sp.user_id = o.seller_id
+     LEFT JOIN settlements s ON s.order_id = o.id
+     LEFT JOIN refund_totals ON refund_totals.order_id = o.id
+     LEFT JOIN payout_totals ON payout_totals.order_id = o.id
+     LEFT JOIN held_totals ON held_totals.order_id = o.id
+     LEFT JOIN payout_ledger_totals ON payout_ledger_totals.order_id = o.id
+     WHERE o.status = 'completed'
+       AND o.completed_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Karachi')
+       AND o.completed_at < (($2::date + INTERVAL '1 day') AT TIME ZONE 'Asia/Karachi')
+     ORDER BY o.completed_at, o.id`,
+    [period.from, period.to]
+  );
+
+  // cross-module read: orders (orders.service.js), reservations (reservations.service.js), users and seller_profiles (users.service.js), disputes (disputes.service.js), refunds and ledger_entries (escrowPayments.service.js), seller_held_funds (sellerHeldFunds.service.js), settlements (settlement.service.js); bounded Admin report view.
+  const totals = newSalesTotals();
+  const sellersById = new Map();
+  const dataIssues = [];
+  for (const row of rows) {
+    let seller = sellersById.get(row.seller_id);
+    if (!seller) {
+      seller = {
+        sellerId: row.seller_id,
+        sellerName: row.seller_name,
+        orders: 0,
+        sales: 0n,
+        commissionEarned: 0n,
+        commissionRealised: 0n,
+        paidOut: 0n,
+        stillOwed: 0n,
+      };
+      sellersById.set(row.seller_id, seller);
+    }
+
+    totals.completedOrders += 1;
+    seller.orders += 1;
+    addSalesAmount(totals, 'grossItemSales', row.item_price);
+    addSalesAmount(totals, 'deliveryFees', row.delivery_fee);
+    addSalesAmount(totals, 'refundsTotal', row.refunds_total);
+    addSalesAmount(totals, 'sellerPayoutsPaid', row.paid_amount);
+    addSalesAmount(totals, 'stillOwed', row.held_amount);
+    addSalesAmount(totals, 'stillOwed', row.initiated_amount);
+    addSalesAmount(seller, 'sales', row.item_price);
+    addSalesAmount(seller, 'paidOut', row.paid_amount);
+    addSalesAmount(seller, 'stillOwed', row.held_amount);
+    addSalesAmount(seller, 'stillOwed', row.initiated_amount);
+
+    const paidAmount = decimalToMinorUnits(row.paid_amount, 'paid payout');
+    const ledgerAmount = decimalToMinorUnits(row.ledger_amount, 'payout ledger');
+    if (Number(row.paid_count) > 0 || Number(row.ledger_count) > 0) {
+      if (Number(row.paid_count) !== 1 || Number(row.ledger_count) !== 1 || ledgerAmount !== -paidAmount) {
+        reportSalesIssue(dataIssues, row, 'paid_payout_ledger_mismatch', {
+          paidPayoutAmount: row.paid_amount,
+          ledgerPayoutAmount: row.ledger_amount,
+        });
+      }
+    }
+
+    const heldAndInitiated = decimalToMinorUnits(row.held_amount, 'held payout') +
+      decimalToMinorUnits(row.initiated_amount, 'initiated payout');
+    if (row.settlement_seller_net !== null) {
+      const settlementNet = decimalToMinorUnits(row.settlement_seller_net, 'settlement seller net');
+      const payoutAmount = Number(row.paid_count) > 0 ? paidAmount : heldAndInitiated;
+      if ((Number(row.paid_count) > 0 || Number(row.initiated_count) > 0 || heldAndInitiated > 0n) &&
+          payoutAmount !== settlementNet) {
+        reportSalesIssue(dataIssues, row, 'settlement_payout_mismatch', {
+          settlementSellerNet: row.settlement_seller_net,
+          paidPayoutAmount: row.paid_amount,
+          heldAndInitiatedAmount: minorUnitsToDecimal(heldAndInitiated),
+        });
+      }
+    }
+
+    const itemPrice = decimalToMinorUnits(row.item_price, 'item price');
+    const currentRefundedItem = decimalToMinorUnits(row.refunded_item_amount, 'refunded item amount');
+    const fullyRefunded = currentRefundedItem >= itemPrice;
+    let commissionAmount = null;
+    if (!row.settlement_commission_amount) {
+      if (!fullyRefunded && !row.dispute_lost) {
+        reportSalesIssue(dataIssues, row, 'settlement_missing');
+      }
+    } else {
+      let settlementMismatch = false;
+      const settlementRefunded = decimalToMinorUnits(row.settlement_refunded_item_amount, 'settlement refunded item amount');
+      if (settlementRefunded !== currentRefundedItem) {
+        reportSalesIssue(dataIssues, row, 'refund_snapshot_differs', {
+          settlementRefundedItemAmount: row.settlement_refunded_item_amount,
+          currentRefundedItemAmount: row.refunded_item_amount,
+        });
+      }
+      if (decimalToMinorUnits(row.commission_percent_snapshot, 'commission percent snapshot') !==
+          decimalToMinorUnits(row.settlement_commission_percent, 'settlement commission percent')) {
+        settlementMismatch = true;
+        reportSalesIssue(dataIssues, row, 'commission_percent_snapshot_mismatch', {
+          reservationCommissionPercent: row.commission_percent_snapshot,
+          settlementCommissionPercent: row.settlement_commission_percent,
+        });
+      }
+      const expected = settlement.calculateReservationSettlement(
+        row.item_price,
+        row.settlement_commission_percent,
+        row.settlement_refunded_item_amount
+      );
+      if (!expected ||
+          decimalToMinorUnits(expected.commissionAmount, 'expected commission') !==
+            decimalToMinorUnits(row.settlement_commission_amount, 'settlement commission') ||
+          decimalToMinorUnits(expected.sellerNetAmount, 'expected seller net') !==
+            decimalToMinorUnits(row.settlement_seller_net, 'settlement seller net')) {
+        settlementMismatch = true;
+        reportSalesIssue(dataIssues, row, 'settlement_snapshot_mismatch', {
+          settlementCommissionAmount: row.settlement_commission_amount,
+          settlementSellerNet: row.settlement_seller_net,
+        });
+      } else if (!settlementMismatch && !fullyRefunded && !row.dispute_lost) {
+        commissionAmount = row.settlement_commission_amount;
+      }
+    }
+
+    if (commissionAmount !== null) {
+      addSalesAmount(totals, 'commissionEarned', commissionAmount);
+      addSalesAmount(seller, 'commissionEarned', commissionAmount);
+      if (Number(row.paid_count) > 0) {
+        addSalesAmount(totals, 'commissionRealised', commissionAmount);
+        addSalesAmount(seller, 'commissionRealised', commissionAmount);
+      }
+    }
+  }
+
+  const allSellers = [...sellersById.values()];
+  for (const seller of allSellers) {
+    seller.sales = minorUnitsToDecimal(seller.sales);
+    seller.commissionEarned = minorUnitsToDecimal(seller.commissionEarned);
+    seller.commissionRealised = minorUnitsToDecimal(seller.commissionRealised);
+    seller.paidOut = minorUnitsToDecimal(seller.paidOut);
+    seller.stillOwed = minorUnitsToDecimal(seller.stillOwed);
+    delete seller.sellerId;
+  }
+  const filteredSellers = allSellers
+    .filter((seller) => seller.sellerName.toLocaleLowerCase().includes(normalizedSearch))
+    .sort((left, right) => {
+      const leftSales = decimalToMinorUnits(left.sales, 'seller sales');
+      const rightSales = decimalToMinorUnits(right.sales, 'seller sales');
+      return leftSales === rightSales
+        ? left.sellerName.localeCompare(right.sellerName)
+        : leftSales > rightSales ? -1 : 1;
+    });
+  const totalSellers = filteredSellers.length;
+  const page = includeAllSellers
+    ? filteredSellers
+    : filteredSellers.slice(offset, offset + SALES_REPORT_PAGE_SIZE);
+  return {
+    period,
+    totals: finishSalesTotals(totals),
+    sellers: page,
+    totalSellers,
+    nextOffset: !includeAllSellers && offset + page.length < totalSellers
+      ? offset + page.length
+      : null,
+    dataIssues,
+  };
+}
+
+/** FR-48: build a read-only Admin sales and commission report from settlement snapshots. */
+async function getAdminSalesReport(query = {}) {
+  return db.withTransaction(async (client) => {
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    return buildAdminSalesReport(client, query);
+  });
+}
+
+/** FR-48: export the Admin sales report CSV with a fresh payout.export step-up grant. */
+async function exportAdminSalesReportCsv(adminId, sessionId, filters) {
+  if (!filters || typeof filters !== 'object' || Array.isArray(filters)) {
+    throw new ValidationError('Export filters must be an object.');
+  }
+  if (Object.keys(filters).some((key) => !['from', 'to', 'stepUpGrant'].includes(key))) {
+    throw new ValidationError('Only from and to dates are accepted for the sales report export.');
+  }
+  const stepUpGrant = filters.stepUpGrant;
+  if (!stepUpGrant || typeof stepUpGrant !== 'string') {
+    throw new ForbiddenError('A valid step-up grant is required.');
+  }
+  return db.withTransaction(async (client) => {
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    const report = await buildAdminSalesReport(
+      client,
+      { from: filters.from, to: filters.to },
+      { includeAllSellers: true }
+    );
+    if (report.totalSellers > MAX_PAYOUT_EXPORT_ROWS) {
+      throw new ValidationError('Sales report export exceeds 5000 sellers; use a narrower date range or search.');
+    }
+    await users.consumeStepUpGrantWithClient(client, adminId, sessionId, 'payout.export', stepUpGrant);
+    const headers = [
+      'recordType', 'sellerName', 'ordersCompleted', 'grossItemSales', 'deliveryFees',
+      'commissionEarned', 'commissionRealised', 'refundsTotal', 'sellerPayoutsPaid',
+      'stillOwed', 'orderId', 'dataIssue', 'issueDetails',
+    ];
+    const lines = [headers.map(csvCell).join(',')];
+    const totals = report.totals;
+    lines.push([
+      'total', 'All sellers', totals.completedOrders, totals.grossItemSales, totals.deliveryFees,
+      totals.commissionEarned, totals.commissionRealised, totals.refundsTotal,
+      totals.sellerPayoutsPaid, totals.stillOwed, '', '', '',
+    ].map(csvCell).join(','));
+    for (const seller of report.sellers) {
+      lines.push([
+        'seller', seller.sellerName, seller.orders, seller.sales, '',
+        seller.commissionEarned, seller.commissionRealised, '', seller.paidOut,
+        seller.stillOwed, '', '', '',
+      ].map(csvCell).join(','));
+    }
+    for (const issue of report.dataIssues) {
+      lines.push([
+        'data_issue', issue.sellerName, '', '', '', '', '', '', '', '',
+        issue.orderId, issue.reason,
+        JSON.stringify(Object.fromEntries(Object.entries(issue).filter(([key]) =>
+          !['orderId', 'sellerName', 'reason'].includes(key)
+        ))),
+      ].map(csvCell).join(','));
+    }
+    await moneyAudit.recordMoneyAuditEvent(client, {
+      actorId: adminId,
+      action: 'sales_report_exported',
+      metadata: {
+        from: report.period.from,
+        to: report.period.to,
+        sellerCount: report.totalSellers,
+        issueCount: report.dataIssues.length,
+      },
+    });
+    return lines.join('\r\n');
+  });
+}
+
 function formatPayoutRow(row) {
   if (!row) return null;
   return {
@@ -166,7 +551,9 @@ function formatPayoutRow(row) {
     currency: row.currency,
     initiatedBy: row.initiated_by,
     initiatedAt: row.initiated_at,
-    method: row.method || null,
+    method: row.seller_method || row.method || null,
+    sellerName: row.seller_name || null,
+    maskedLast4: row.seller_last4 || null,
     transferReference: row.transfer_reference || null,
     paidOn: dateOnly(row.paid_on),
     paidBy: row.paid_by || null,
@@ -1048,19 +1435,39 @@ async function listSellerPayouts(query = {}) {
     }
     limit = Math.min(parsedLimit, 100);
   }
+  let offset = 0;
+  if (query.offset !== undefined && query.offset !== null && query.offset !== '') {
+    const parsedOffset = Number(query.offset);
+    if (!Number.isSafeInteger(parsedOffset) || parsedOffset < 0) {
+      throw new ValidationError('offset must be a non-negative integer.');
+    }
+    offset = parsedOffset;
+  }
+  const oldestFirst = query.sort === 'oldest';
+  if (query.sort !== undefined && query.sort !== '' && !oldestFirst) {
+    throw new ValidationError('sort must be oldest.');
+  }
+  if (oldestFirst && statusFilter !== 'initiated') {
+    throw new ValidationError('sort=oldest is only available for initiated payouts.');
+  }
 
   const threshold = await getPayoutApprovalThreshold();
   const values = [threshold];
   let sql = `
-    SELECT id, order_id, seller_id, attempt, status,
-           amount::text, currency, initiated_by,
-           initiated_at, method, transfer_reference,
-           paid_on, paid_by, paid_at,
-           failure_reason, failed_by, failed_at,
+    SELECT seller_payouts.id, seller_payouts.order_id, seller_payouts.seller_id,
+           seller_payouts.attempt, seller_payouts.status, seller_payouts.amount::text,
+           seller_payouts.currency, seller_payouts.initiated_by,
+           seller_payouts.initiated_at, seller_payouts.method, seller_payouts.transfer_reference,
+           seller_payouts.paid_on, seller_payouts.paid_by, seller_payouts.paid_at,
+           seller_payouts.approved_by, seller_payouts.approved_at,
+           seller_payouts.failure_reason, seller_payouts.failed_by, seller_payouts.failed_at,
+           COALESCE(NULLIF(BTRIM(seller_profiles.display_alias), ''), users.full_name) AS seller_name,
+           seller_profiles.payout_method AS seller_method,
+           seller_profiles.payout_last4 AS seller_last4,
            CASE
              WHEN $1::text IS NULL THEN true
              WHEN $1::text ~ '${NUMERIC_SETTING_PATTERN}' THEN
-               CASE WHEN $1::numeric > 0 THEN amount::numeric > $1::numeric ELSE true END
+               CASE WHEN $1::numeric > 0 THEN seller_payouts.amount::numeric > $1::numeric ELSE true END
              ELSE true
            END AS requires_approval,
            (
@@ -1076,17 +1483,45 @@ async function listSellerPayouts(query = {}) {
              )
            ) AS dispute_hold
     FROM seller_payouts
+    JOIN users ON users.id = seller_payouts.seller_id
+    LEFT JOIN seller_profiles ON seller_profiles.user_id = seller_payouts.seller_id
   `;
   if (statusFilter) {
     values.push(statusFilter);
-    sql += ` WHERE status = $${values.length}`;
+    sql += ` WHERE seller_payouts.status = $${values.length}`;
   }
   values.push(limit);
-  sql += ` ORDER BY initiated_at DESC, id DESC LIMIT $${values.length}`;
+  const limitParameter = values.length;
+  values.push(offset);
+  sql += ` ORDER BY seller_payouts.initiated_at ${oldestFirst ? 'ASC' : 'DESC'}, seller_payouts.id ${oldestFirst ? 'ASC' : 'DESC'} LIMIT $${limitParameter} OFFSET $${values.length}`;
 
-  // cross-module read: payout_holds (owned by payout.service.js), disputes (owned by disputes.service.js); batched Admin list view.
-  const { rows } = await db.query(sql, values);
-  return { payouts: rows.map(formatPayoutRow) };
+  // cross-module read: payout_holds (payout.service.js), disputes (disputes.service.js), users and seller_profiles (users.service.js); batched Admin list view.
+  let rows;
+  let summary = null;
+  if (statusFilter === 'initiated' && oldestFirst) {
+    const result = await db.withTransaction(async (client) => {
+      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      const { rows: summaryRows } = await client.query(
+        `SELECT COUNT(*)::int AS count, COALESCE(SUM(amount), 0)::text AS amount
+         FROM seller_payouts WHERE status = 'initiated'`
+      );
+      const { rows: payoutRows } = await client.query(sql, values);
+      return { summary: summaryRows[0], rows: payoutRows };
+    });
+    rows = result.rows;
+    summary = result.summary;
+  } else {
+    ({ rows } = await db.query(sql, values));
+  }
+  const payouts = rows.map(formatPayoutRow);
+  const nextOffset = summary
+    ? (offset + payouts.length < summary.count ? offset + payouts.length : null)
+    : (payouts.length === limit ? offset + payouts.length : null);
+  return {
+    payouts,
+    ...(oldestFirst ? { nextOffset } : {}),
+    ...(summary ? { summary: { count: summary.count, amount: summary.amount } } : {}),
+  };
 }
 
 /** FR-48, FR-69: get payout details and dispute-hold status without seller account data. */
@@ -1273,6 +1708,8 @@ module.exports = {
   retryPayout,
   listSellerPayouts,
   getSellerPayout,
+  getAdminSalesReport,
+  exportAdminSalesReportCsv,
   exportSellerPayoutsCsv,
   csvCell,
   dateOnly,

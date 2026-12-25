@@ -116,6 +116,25 @@ export function createApiClient({
     return text
   }
 
+  async function getText(path, { authenticated = false, headers: extraHeaders = {} } = {}) {
+    const headers = {
+      Accept: 'text/csv, text/plain;q=0.9, application/json;q=0.8',
+      ...extraHeaders,
+    }
+    if (authenticated && accessTokenInMemory) headers[AUTHORIZATION_HEADER] = `Bearer ${accessTokenInMemory}`
+    const response = await authenticatedFetch(`${normalizedBaseUrl}/${path.replace(/^\/+/, '')}`, {
+      method: 'GET',
+      headers,
+    }, authenticated)
+    const text = await response.text()
+    if (!response.ok) {
+      let payload = null
+      try { payload = text ? JSON.parse(text) : null } catch { /* Non-JSON error response. */ }
+      throw Object.assign(new ApiError(response.status), { payload })
+    }
+    return text
+  }
+
   const post = (path, body, options) => send('POST', path, body, options)
   const postText = (path, body, options) => sendText('POST', path, body, options)
 
@@ -450,6 +469,16 @@ export function createApiClient({
       return send('PATCH', 'admin/fees/commission', { percent, stepUpGrant }, { authenticated: true })
     },
     getAdminSellerPayouts: (filters = {}) => get(`admin/seller-payouts${queryString(filters)}`, { authenticated: true }),
+    getAdminSalesReport: (filters = {}) => get(`admin/reports/sales${queryString(filters)}`, { authenticated: true }),
+    exportAdminSalesReport: (filters, stepUpGrant) => {
+      if (typeof stepUpGrant !== 'string' || !stepUpGrant.trim()) {
+        throw new Error('A step-up grant is required to export the sales report.')
+      }
+      return getText(`admin/reports/sales/export${queryString(filters)}`, {
+        authenticated: true,
+        headers: { 'X-Step-Up-Grant': stepUpGrant },
+      })
+    },
     getAdminSellerPayout: (id) => get(`admin/seller-payouts/${encodeURIComponent(id)}`, { authenticated: true }),
     revealAdminSellerPayoutDetails: (input) => post('admin/seller-payouts/reveal-details', input, { authenticated: true }),
     uploadAdminSellerPayoutProof: (id, file) => upload(

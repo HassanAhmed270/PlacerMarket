@@ -53,7 +53,7 @@ test('Admin Home calls each queue endpoint only after its matching permission ch
   const guardedEndpoints = [
     ['/admin/disputes', 'api.getAdminDisputes'],
     ['/admin/refunds', 'api.getAdminRefundsNeedingAttention'],
-    ['/admin/seller-payouts', 'api.getAdminSellerPayouts'],
+    ['/admin/ready-to-pay', 'api.getAdminSellerPayouts'],
     ['/admin/held-funds', 'api.getAdminHeldFunds'],
     ['/admin/exceptions', 'api.getAdminExceptions'],
     ['/admin/seller-applications', 'api.getAdminApplications'],

@@ -21,6 +21,13 @@ test('FR-05a: navigation exposes only role-appropriate links for each account ty
 
   const admin = navigationFor({ authenticated: true, role: 'admin' })
   assert.ok(admin.adminGroups.flatMap((group) => group.links).some((item) => item.href === '/admin/seller-applications'))
+  assert.ok(admin.adminGroups.flatMap((group) => group.links).some((item) => item.href === '/admin/reports/sales'))
+  assert.ok(admin.adminGroups.flatMap((group) => group.links).some((item) => item.href === '/admin/ready-to-pay'))
+  assert.equal(canAccess('/admin/reports/sales', { role: 'admin' }), true)
+  assert.equal(canAccess('/admin/ready-to-pay', { role: 'admin' }), true)
+  assert.equal(canAccess('/admin/ready-to-pay', { role: 'admin', permissions: ['payout.review'] }), false)
+  assert.equal(canAccess('/admin/ready-to-pay', { role: 'admin', permissions: ['payout.record'] }), true)
+  assert.equal(canAccess('/admin/reports/sales', { role: 'moderator' }), false)
   assert.ok(!navigationFor({ authenticated: true, role: 'unknown' }).profileMenu.some((item) => item.href?.startsWith('/admin')))
 })
 

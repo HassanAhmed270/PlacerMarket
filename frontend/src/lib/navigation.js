@@ -29,6 +29,8 @@ const ADMIN_GROUPS = [
       { label: 'Refunds', href: '/admin/refunds', permission: 'refund.view' },
       { label: 'Returns', href: '/admin/returns', permission: 'refund.decide' },
       { label: 'Chargebacks', href: '/admin/chargebacks', permission: 'refund.decide' },
+      { label: 'Sales report', href: '/admin/reports/sales', permission: 'payout.review' },
+      { label: 'Ready to pay', href: '/admin/ready-to-pay', permission: 'payout.record' },
       { label: 'Seller payouts', href: '/admin/seller-payouts', permission: 'payout.review' },
       { label: 'Held funds', href: '/admin/held-funds', permission: 'payout.force_release' },
       { label: 'Payout settings', href: '/admin/payout-settings', permission: 'payout.review' },

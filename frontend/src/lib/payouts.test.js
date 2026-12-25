@@ -6,10 +6,13 @@ import {
   canMarkPaid,
   canRetry,
   formatPkr,
+  payoutAgeLabel,
   payoutMaskedLabel,
   payoutMethodLabel,
   payoutOrderLabel,
+  payoutShortId,
   payoutStatusLabel,
+  salesReportPeriodRange,
   validateCommissionPercent,
   validateExportFilters,
   validateFailedForm,
@@ -25,6 +28,35 @@ test('FR-48: formatPkr groups string amounts without numeric conversion and is n
   assert.equal(formatPkr(null), '—')
   assert.equal(formatPkr(undefined), '—')
   assert.equal(formatPkr(1187.97), '—')
+})
+
+test('FR-48: sales report periods use Pakistan business dates and fixed calendar boundaries', () => {
+  assert.deepEqual(salesReportPeriodRange('today', '2026-12-25'), {
+    from: '2026-12-25',
+    to: '2026-12-25',
+  })
+  assert.deepEqual(salesReportPeriodRange('last7', '2026-01-03'), {
+    from: '2025-12-28',
+    to: '2026-01-03',
+  })
+  assert.deepEqual(salesReportPeriodRange('thisMonth', '2026-02-01'), {
+    from: '2026-02-01',
+    to: '2026-02-01',
+  })
+  assert.deepEqual(salesReportPeriodRange('custom', '2026-12-25', {
+    from: '2026-12-01',
+    to: '2026-12-25',
+  }), { from: '2026-12-01', to: '2026-12-25' })
+  assert.throws(() => salesReportPeriodRange('unknown', '2026-12-25'), /Choose a sales report period/)
+})
+
+test('FR-48: ready-to-pay ids and age labels are short and null-safe', () => {
+  assert.equal(payoutShortId('12345678-1234-1234-1234-123456789abc'), '56789ABC')
+  assert.equal(payoutShortId(null), 'Payout ID unavailable')
+  assert.equal(payoutAgeLabel('2026-12-23T10:00:00Z', new Date('2026-12-25T12:00:00Z')), '2 days')
+  assert.equal(payoutAgeLabel('2026-12-24T12:00:00Z', new Date('2026-12-25T12:00:00Z')), '1 day')
+  assert.equal(payoutAgeLabel('2026-12-25T12:00:00Z', new Date('2026-12-25T12:00:00Z')), 'Today')
+  assert.equal(payoutAgeLabel('invalid', new Date('2026-12-25T12:00:00Z')), 'Age unavailable')
 })
 
 test('FR-48: payout status labels cover initiated, paid, failed, and unknown statuses', () => {

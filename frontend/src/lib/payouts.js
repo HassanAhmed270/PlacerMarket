@@ -54,6 +54,34 @@ export function payoutOrderLabel(orderRef) {
   return `Order #${compact.slice(-8).toUpperCase()}`
 }
 
+export function payoutShortId(id) {
+  if (typeof id !== 'string' || !id.trim()) return 'Payout ID unavailable'
+  return id.trim().replace(/-/g, '').slice(-8).toUpperCase()
+}
+
+export function payoutAgeLabel(initiatedAt, now = new Date()) {
+  const initiatedTime = new Date(initiatedAt).getTime()
+  const nowTime = new Date(now).getTime()
+  if (!Number.isFinite(initiatedTime) || !Number.isFinite(nowTime)) return 'Age unavailable'
+  const days = Math.max(0, Math.floor((nowTime - initiatedTime) / 86400000))
+  if (days === 0) return 'Today'
+  return `${days} day${days === 1 ? '' : 's'}`
+}
+
+export function salesReportPeriodRange(period, today = pakistanToday(), customRange = {}) {
+  if (!isValidDate(today)) throw new TypeError('The Pakistan business date is invalid.')
+  if (period === 'today') return { from: today, to: today }
+  if (period === 'last7') return { from: dateDaysBefore(today, 6), to: today }
+  if (period === 'thisMonth') return { from: `${today.slice(0, 7)}-01`, to: today }
+  if (period === 'custom') {
+    return {
+      from: typeof customRange.from === 'string' ? customRange.from : '',
+      to: typeof customRange.to === 'string' ? customRange.to : '',
+    }
+  }
+  throw new TypeError('Choose a sales report period.')
+}
+
 export function validatePayoutProofFile(file) {
   if (!file) return 'Choose a transfer screenshot.'
   if (file.size > 5 * 1024 * 1024) return 'Transfer screenshot must be 5 MB or smaller.'

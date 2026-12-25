@@ -13,6 +13,8 @@ import AdminRefundRequest from './AdminRefundRequest.jsx'
 import AdminRefundDecision from './AdminRefundDecision.jsx'
 import AdminSellerPayouts from './AdminSellerPayouts.jsx'
 import AdminSellerPayoutDetail from './AdminSellerPayoutDetail.jsx'
+import AdminReadyToPay from './AdminReadyToPay.jsx'
+import AdminSalesReport from './AdminSalesReport.jsx'
 import AdminHeldFunds from './AdminHeldFunds.jsx'
 import AdminPayoutSettings from './AdminPayoutSettings.jsx'
 import AdminReviews from './AdminReviews.jsx'
@@ -206,6 +208,8 @@ export default function AdminApp({ path }) {
   else if (path === '/admin/refunds') page = <AdminRefunds />
   else if (sellerPayoutId) page = <AdminSellerPayoutDetail key={sellerPayoutId} payoutId={sellerPayoutId} currentAdminId={currentAdminId} />
   else if (path === '/admin/seller-payouts') page = <AdminSellerPayouts />
+  else if (path === '/admin/ready-to-pay') page = <AdminReadyToPay />
+  else if (path === '/admin/reports/sales') page = <AdminSalesReport />
   else if (path === '/admin/held-funds') page = <AdminHeldFunds />
   else if (path === '/admin/payout-settings') page = <AdminPayoutSettings />
   else if (path === '/admin/exceptions') page = <AdminExceptions />
