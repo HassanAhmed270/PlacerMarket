@@ -12,6 +12,7 @@ const accountDeletion = require('../modules/accountDeletion.service');
 const queue = require('../lib/queue');
 const { requireAuth, requirePermission } = require('../middleware/auth');
 const { ValidationError, NotFoundError } = require('../lib/errors');
+const { ROLES } = require('../lib/roles');
 const { createConfiguredRateLimiters } = require('../middleware/rateLimit');
 const deliveryRoutes = require('./delivery.routes');
 const { snapshotMetrics } = require('../lib/metrics');
@@ -283,6 +284,24 @@ router.post('/users/:id/suspend', requirePermission('user.suspend'), limiters.ad
 });
 
 router.post(
+  '/users/contact-reveal',
+  noStoreOrderResponses,
+  requirePermission('payout.record'),
+  limiters.adminOps,
+  limiters.adminContactReveal,
+  async (req, res) => {
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body) ||
+        Object.keys(body).some((key) => !['userId', 'context'].includes(key)) ||
+        typeof body.userId !== 'string' ||
+        !body.context || typeof body.context !== 'object' || Array.isArray(body.context)) {
+      throw new ValidationError('userId and a record context are required.');
+    }
+    res.json(await admin.revealAdminUserContact(body.userId, req.user.id, body.context));
+  }
+);
+
+router.post(
   '/orders/:orderId/payout/release',
   (req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
@@ -530,8 +549,11 @@ router.post(
   }
 );
 
-router.get('/seller-applications', requirePermission('seller_application.approve'), async (req, res) => {
-  res.json(await admin.getSellerApplicationQueue({ status: req.query.status || 'pending' })); // FR-07b
+router.get('/seller-applications', noStoreOrderResponses, requirePermission('seller_application.approve'), async (req, res) => {
+  res.json(await admin.getSellerApplicationQueue({
+    status: req.query.status || 'pending',
+    includeAdminContacts: req.user.role === ROLES.ADMIN,
+  })); // FR-07b
 });
 
 router.get('/account-deletion-requests', requirePermission('account_deletion.review'), limiters.adminOps, async (req, res) => {

@@ -184,6 +184,26 @@ export function formatAdminAmount(amount, currency) {
   return currency ? `${currency} ${amount}` : amount
 }
 
+export function maskAdminEmail(email) {
+  if (typeof email !== 'string' || !email.trim()) return 'No email on file'
+  const normalized = email.trim()
+  const separator = normalized.lastIndexOf('@')
+  if (separator < 1 || separator === normalized.length - 1) return '***'
+  return `${normalized[0]}***${normalized.slice(separator)}`
+}
+
+export function maskAdminPhone(phone) {
+  if (typeof phone !== 'string' || !phone.trim()) return 'Not provided'
+  const normalized = phone.trim()
+  const digits = normalized.replace(/\D/g, '')
+  if (!digits) return 'Not provided'
+  const hasCountryPrefix = normalized.startsWith('+')
+  const prefixDigits = hasCountryPrefix && digits.length > 5 ? digits.slice(0, 2) : ''
+  const suffix = digits.slice(-3)
+  const hiddenCount = Math.max(3, digits.length - prefixDigits.length - suffix.length)
+  return `${hasCountryPrefix ? '+' : ''}${prefixDigits}${'•'.repeat(hiddenCount)}${suffix}`
+}
+
 export function formatAdminDate(value, _options = {}) {
   return formatPakistanDateTime(value)
 }

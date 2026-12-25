@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './lib/api.js'
+import { AdminContactDisclosure } from './AdminLayout.jsx'
 import {
   adminErrorMessage,
   formatAdminDate,
@@ -372,6 +373,25 @@ export default function AdminSellerPayoutDetail({ payoutId, currentAdminId }) {
           <div><dt>Failed by</dt><dd>{fieldValue(payout.failedBy)}</dd></div>
           <div><dt>Failed at</dt><dd>{formatAdminDate(payout.failedAt)}</dd></div>
           <div><dt>Requires approval</dt><dd>{payout.requiresApproval ? 'Yes' : 'No'}</dd></div>
+        </dl>
+      </article>
+      <article className="admin-card admin-payout-detail">
+        <h2>Order parties</h2>
+        <dl className="admin-data-grid">
+          <div><dt>Buyer</dt><dd><AdminContactDisclosure
+            userId={payout.parties?.buyer?.id}
+            displayName={payout.parties?.buyer?.displayName}
+            emailMasked={payout.parties?.buyer?.emailMasked}
+            phoneMasked={payout.parties?.buyer?.phoneMasked}
+            context={{ payoutId }}
+          /></dd></div>
+          <div><dt>Seller</dt><dd><AdminContactDisclosure
+            userId={payout.parties?.seller?.id}
+            displayName={payout.parties?.seller?.displayName}
+            emailMasked={payout.parties?.seller?.emailMasked}
+            phoneMasked={payout.parties?.seller?.phoneMasked}
+            context={{ payoutId }}
+          /></dd></div>
         </dl>
       </article>
       <article className="admin-card admin-payout-detail">

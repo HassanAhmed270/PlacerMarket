@@ -1,9 +1,131 @@
 import { useEffect, useRef, useState } from 'react'
+import { api } from './lib/api.js'
+import { adminErrorMessage, maskAdminEmail, maskAdminPhone } from './lib/admin.js'
 import { canAccess, navigationFor } from './lib/navigation.js'
 import { currentPageLabel, mobileBarItems, pathMatchesLink } from './lib/adminShell.js'
 
 function groupId(label) {
   return `admin-nav-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+}
+
+export function AdminContactDisclosure(props) {
+  const contextKey = JSON.stringify(Object.entries(props.context || {}).sort(([left], [right]) => left.localeCompare(right)))
+  return <AdminContactDisclosureState key={`${props.userId}:${contextKey}`} {...props} />
+}
+
+function AdminContactDisclosureState({
+  userId,
+  displayName,
+  emailMasked,
+  phoneMasked,
+  context,
+  canReveal = true,
+}) {
+  const [contact, setContact] = useState(null)
+  const [maskedContact, setMaskedContact] = useState({
+    email: emailMasked || 'No email on file',
+    phone: phoneMasked || 'Not provided',
+  })
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const hideTimer = useRef(null)
+
+  useEffect(() => () => window.clearTimeout(hideTimer.current), [])
+
+  async function reveal() {
+    if (!canReveal || !userId || pending) return
+    setPending(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await api.revealAdminUserContact(userId, context)
+      if (!result || result.userId !== userId ||
+          typeof result.displayName !== 'string' ||
+          (result.email !== null && typeof result.email !== 'string') ||
+          (result.phone !== null && typeof result.phone !== 'string')) {
+        throw new Error('The contact response could not be verified.')
+      }
+      const visibleContact = {
+        userId: result.userId,
+        displayName: result.displayName,
+        email: result.email,
+        phone: result.phone,
+      }
+      setMaskedContact({
+        email: maskAdminEmail(visibleContact.email),
+        phone: maskAdminPhone(visibleContact.phone),
+      })
+      setContact(visibleContact)
+      window.clearTimeout(hideTimer.current)
+      hideTimer.current = window.setTimeout(() => {
+        setContact(null)
+        setNotice('')
+      }, 120_000)
+    } catch (cause) {
+      setError(adminErrorMessage(cause))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  function hide() {
+    window.clearTimeout(hideTimer.current)
+    setContact(null)
+    setNotice('')
+  }
+
+  async function copy(value, label) {
+    try {
+      await navigator.clipboard.writeText(value)
+      setNotice(`${label} copied.`)
+      setError('')
+    } catch {
+      setError(`Could not copy the ${label.toLowerCase()}.`)
+    }
+  }
+
+  const email = contact?.email || null
+  const phone = contact?.phone || null
+
+  return (
+    <div className="admin-contact-reveal">
+      <strong>{contact?.displayName || displayName || 'User'}</strong>
+      <dl className="admin-contact-fields">
+        <div>
+          <dt>Email</dt>
+          <dd>
+            <span>{contact ? email || 'No email on file' : maskedContact.email}</span>
+            {contact && email && <span className="admin-contact-actions">
+              <button className="admin-button" type="button" onClick={() => copy(email, 'Email')}>Copy email</button>
+              <a className="admin-button" href={`mailto:${encodeURIComponent(email)}`}>Email</a>
+            </span>}
+          </dd>
+        </div>
+        <div>
+          <dt>Phone</dt>
+          <dd>
+            <span>{contact ? phone || 'No phone on file' : maskedContact.phone}</span>
+            {contact && phone && <span className="admin-contact-actions">
+              <button className="admin-button" type="button" onClick={() => copy(phone, 'Phone')}>Copy phone</button>
+              <a className="admin-button" href={`tel:${encodeURIComponent(phone)}`}>Call</a>
+            </span>}
+          </dd>
+        </div>
+      </dl>
+      {canReveal && !contact && (
+        <button className="admin-button" type="button" onClick={reveal} disabled={pending || !userId}>
+          {pending ? 'Revealing…' : 'Show contact'}
+        </button>
+      )}
+      {contact && <>
+        <p className="admin-payout-reveal-note">Use only for Poshaak support. Access is logged.</p>
+        <button className="admin-button" type="button" onClick={hide}>Hide contact</button>
+      </>}
+      {error && <p className="admin-error" role="alert">{error}</p>}
+      {notice && <p className="admin-notice" role="status">{notice}</p>}
+    </div>
+  )
 }
 
 export default function AdminLayout({ children, onLogout, role, path }) {

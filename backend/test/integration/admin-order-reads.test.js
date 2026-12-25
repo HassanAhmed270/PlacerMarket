@@ -1,4 +1,6 @@
+const crypto = require('node:crypto');
 const eventBus = require('../../src/lib/eventBus');
+const { getSharedRedisClient, setSharedRedisClient } = require('../../src/lib/redis');
 const {
   authHeader,
   cleanupHarness,
@@ -70,6 +72,24 @@ function adminOrderList(query = '') {
     .set('Authorization', authHeader(harness.adminId));
 }
 
+function revealAdminContact(userId, context) {
+  return request(getApp())
+    .post('/api/admin/users/contact-reveal')
+    .set('Authorization', authHeader(harness.adminId))
+    .send({ userId, context });
+}
+
+async function createInitiatedPayout() {
+  const { rows } = await db.query(
+    `INSERT INTO seller_payouts
+       (order_id, seller_id, attempt, status, amount, currency, initiated_by)
+     VALUES ($1, $2, 1, 'initiated', '1550.50', 'PKR', $3)
+     RETURNING id`,
+    [scenario.orderId, scenario.sellerId, harness.adminId]
+  );
+  return rows[0].id;
+}
+
 async function cleanupDisputes() {
   if (!scenario) return;
   await db.query(
@@ -91,11 +111,16 @@ beforeEach(async () => {
   scenario = await createScenario(harness);
   extraOrders = [];
   extraReservations = [];
+  setSharedRedisClient({
+    isOpen: true,
+    eval: async (script) => (script.includes('local exceeded = 0') ? [0, 1] : [1, 1]),
+  });
 });
 
 afterEach(async () => {
   await cleanupExtraReservationOrders();
   await cleanupDisputes();
+  if (scenario) await db.query('DELETE FROM seller_held_funds WHERE order_id = $1', [scenario.orderId]);
   if (scenario) await cleanupScenario(harness, scenario);
   await cleanupHarness(harness);
   scenario = null;
@@ -349,5 +374,257 @@ describe('FR-68 Admin reservation-backed order reads', () => {
     await url(legacyOrderId).expect(404);
     await url(missingOrderId).expect(404);
     await url('not-a-uuid').expect(400);
+  });
+
+  test('CT1: Admin contact summaries are masked and omitted from moderator payloads', async () => {
+    const buyerEmail = `ct1-buyer-${crypto.randomUUID()}@example.test`;
+    const sellerEmail = `ct1-seller-${crypto.randomUUID()}@example.test`;
+    await db.query(
+      'UPDATE users SET email = $1 WHERE id = $2',
+      [buyerEmail, scenario.buyerId]
+    );
+    await db.query(
+      'UPDATE users SET email = $1 WHERE id = $2',
+      [sellerEmail, scenario.sellerId]
+    );
+    const { rows: phones } = await db.query(
+      'SELECT id, phone FROM users WHERE id = ANY($1::uuid[])',
+      [[scenario.buyerId, scenario.sellerId]]
+    );
+    const phoneById = new Map(phones.map((row) => [row.id, row.phone]));
+
+    const dispute = await db.query(
+      `INSERT INTO disputes (order_id, raised_by, reason_text, status)
+       VALUES ($1, $2, 'Fixture dispute for masked contact reads.', 'open')
+       RETURNING id`,
+      [scenario.orderId, scenario.buyerId]
+    );
+    const payoutId = await createInitiatedPayout();
+    await db.query(
+      `INSERT INTO seller_held_funds (order_id, seller_id, amount, currency, held_by)
+       VALUES ($1, $2, '1250.50', 'PKR', $3)`,
+      [scenario.orderId, scenario.sellerId, harness.adminId]
+    );
+    await db.query(
+      `INSERT INTO payout_holds
+         (order_id, hold_started_at, hold_window_days, complaint_window_days, state)
+       VALUES ($1, now(), 5, 3, 'held')`,
+      [scenario.orderId]
+    );
+
+    const order = await request(getApp())
+      .get(`/api/admin/orders/${scenario.orderId}`)
+      .set('Authorization', authHeader(harness.adminId))
+      .expect(200);
+    const disputes = await request(getApp())
+      .get('/api/disputes?limit=50')
+      .set('Authorization', authHeader(harness.adminId))
+      .expect(200);
+    const heldFunds = await request(getApp())
+      .get('/api/admin/held-funds?state=held')
+      .set('Authorization', authHeader(harness.adminId))
+      .expect(200);
+    const payout = await request(getApp())
+      .get(`/api/admin/seller-payouts/${payoutId}`)
+      .set('Authorization', authHeader(harness.adminId))
+      .expect(200);
+    const applications = await request(getApp())
+      .get('/api/admin/seller-applications?status=pending')
+      .set('Authorization', authHeader(harness.adminId))
+      .expect(200)
+      .expect('Cache-Control', 'private, no-store');
+    const moderatorDisputes = await request(getApp())
+      .get('/api/disputes?limit=50')
+      .set('Authorization', authHeader(harness.moderatorId))
+      .expect(200);
+    const moderatorApplications = await request(getApp())
+      .get('/api/admin/seller-applications?status=pending')
+      .set('Authorization', authHeader(harness.moderatorId))
+      .expect(200);
+
+    const disputeRead = disputes.body.find((item) => item.id === dispute.rows[0].id);
+    const heldRead = heldFunds.body.heldFunds.find((item) => item.order_id === scenario.orderId);
+    const applicationRead = applications.body.find((item) => item.id === harness.fixture.applicationId);
+    const maskedContacts = [
+      order.body.buyer,
+      order.body.seller,
+      disputeRead.buyer,
+      disputeRead.seller,
+      heldRead.buyer,
+      heldRead.seller,
+      payout.body.parties.buyer,
+      payout.body.parties.seller,
+      applicationRead,
+    ];
+    for (const contact of maskedContacts) {
+      expect(contact).toHaveProperty('emailMasked');
+      expect(contact).toHaveProperty('phoneMasked');
+      expect(contact).not.toHaveProperty('email');
+      expect(contact).not.toHaveProperty('phone');
+    }
+    expect(order.body.buyer.emailMasked).not.toContain(buyerEmail);
+    expect(order.body.seller.emailMasked).not.toContain(sellerEmail);
+    expect(disputeRead.buyer.emailMasked).not.toContain(buyerEmail);
+    expect(disputeRead.seller.emailMasked).not.toContain(sellerEmail);
+    expect(heldRead.buyer.emailMasked).not.toContain(buyerEmail);
+    expect(heldRead.seller.emailMasked).not.toContain(sellerEmail);
+    expect(payout.body.parties.buyer.emailMasked).not.toContain(buyerEmail);
+    expect(payout.body.parties.seller.emailMasked).not.toContain(sellerEmail);
+    expect(applicationRead.emailMasked).not.toContain(sellerEmail);
+    for (const contact of maskedContacts) {
+      const fullPhone = phoneById.get(contact.id);
+      if (fullPhone) expect(contact.phoneMasked).not.toContain(fullPhone);
+    }
+    for (const disputeItem of moderatorDisputes.body) {
+      expect(disputeItem).not.toHaveProperty('buyer');
+      expect(disputeItem).not.toHaveProperty('seller');
+    }
+    for (const application of moderatorApplications.body) {
+      expect(application).not.toHaveProperty('email');
+      expect(application).not.toHaveProperty('phone');
+      expect(application).not.toHaveProperty('emailMasked');
+      expect(application).not.toHaveProperty('phoneMasked');
+    }
+    const moderatorPayload = JSON.stringify([moderatorDisputes.body, moderatorApplications.body]);
+    for (const privateValue of [buyerEmail, sellerEmail, ...phoneById.values()]) {
+      if (privateValue) expect(moderatorPayload).not.toContain(privateValue);
+    }
+  });
+
+  test('CT1: contact reveal requires a real party context and atomically audits every reveal without PII', async () => {
+    const buyerEmail = `ct1-reveal-buyer-${crypto.randomUUID()}@example.test`;
+    const sellerEmail = `ct1-reveal-seller-${crypto.randomUUID()}@example.test`;
+    await db.query('UPDATE users SET email = $1 WHERE id = $2', [buyerEmail, scenario.buyerId]);
+    await db.query('UPDATE users SET email = $1 WHERE id = $2', [sellerEmail, scenario.sellerId]);
+    const { rows: phones } = await db.query(
+      'SELECT id, phone FROM users WHERE id = ANY($1::uuid[])',
+      [[scenario.buyerId, scenario.sellerId]]
+    );
+    const phoneById = new Map(phones.map((row) => [row.id, row.phone]));
+    const { rows: disputeRows } = await db.query(
+      `INSERT INTO disputes (order_id, raised_by, reason_text, status)
+       VALUES ($1, $2, 'Fixture dispute for contact reveal.', 'open')
+       RETURNING id`,
+      [scenario.orderId, scenario.buyerId]
+    );
+    const payoutId = await createInitiatedPayout();
+    const contexts = [
+      { userId: scenario.buyerId, context: { orderId: scenario.orderId } },
+      { userId: scenario.sellerId, context: { disputeId: disputeRows[0].id } },
+      { userId: scenario.buyerId, context: { payoutId } },
+      { userId: scenario.sellerId, context: { applicationId: harness.fixture.applicationId } },
+    ];
+
+    const consoleSpies = ['error', 'warn', 'log'].map((method) =>
+      jest.spyOn(console, method).mockImplementation(() => {})
+    );
+    try {
+      for (const item of contexts) {
+        const response = await revealAdminContact(item.userId, item.context)
+          .expect(200)
+          .expect('Cache-Control', 'private, no-store');
+        expect(Object.keys(response.body).sort()).toEqual([
+          'displayName', 'email', 'phone', 'userId',
+        ]);
+        expect(response.body).toMatchObject({
+          userId: item.userId,
+          email: item.userId === scenario.buyerId ? buyerEmail : sellerEmail,
+          phone: phoneById.get(item.userId),
+        });
+      }
+      const logOutput = JSON.stringify(consoleSpies.flatMap((spy) => spy.mock.calls));
+      for (const privateValue of [buyerEmail, sellerEmail, ...phoneById.values()]) {
+        expect(logOutput).not.toContain(privateValue);
+      }
+    } finally {
+      consoleSpies.forEach((spy) => spy.mockRestore());
+    }
+
+    await revealAdminContact(harness.unrelatedBuyerId, { orderId: scenario.orderId }).expect(403);
+    await revealAdminContact(scenario.buyerId, {
+      orderId: scenario.orderId,
+      applicationId: harness.fixture.applicationId,
+    }).expect(400);
+    await revealAdminContact(scenario.buyerId, { arbitraryUserId: scenario.buyerId }).expect(400);
+
+    const contextIds = contexts.map((item) => Object.values(item.context)[0]);
+    const { rows: auditRows } = await db.query(
+      `SELECT actor_id, action, order_id, reason, metadata
+       FROM money_audit_events
+       WHERE action = 'admin_contact_revealed'
+         AND metadata->>'contextId' = ANY($1::text[])`,
+      [contextIds]
+    );
+    expect(auditRows).toHaveLength(contexts.length);
+    for (const item of contexts) {
+      const contextType = Object.keys(item.context)[0];
+      const contextId = item.context[contextType];
+      const audit = auditRows.find((row) => row.metadata.contextId === contextId);
+      expect(audit).toMatchObject({
+        actor_id: harness.adminId,
+        action: 'admin_contact_revealed',
+        metadata: { targetUserId: item.userId, contextType, contextId },
+      });
+      expect(audit.reason).toBeNull();
+      expect(JSON.stringify(audit)).not.toContain(buyerEmail);
+      expect(JSON.stringify(audit)).not.toContain(sellerEmail);
+      expect(JSON.stringify(audit)).not.toContain(phoneById.get(item.userId));
+    }
+  });
+
+  test('CT1: buyer, seller, and moderator order payloads contain no account email or phone', async () => {
+    const buyerEmail = `ct1-private-buyer-${crypto.randomUUID()}@example.test`;
+    const sellerEmail = `ct1-private-seller-${crypto.randomUUID()}@example.test`;
+    await db.query('UPDATE users SET email = $1 WHERE id = $2', [buyerEmail, scenario.buyerId]);
+    await db.query('UPDATE users SET email = $1 WHERE id = $2', [sellerEmail, scenario.sellerId]);
+    const { rows: phones } = await db.query(
+      'SELECT id, phone FROM users WHERE id = ANY($1::uuid[])',
+      [[scenario.buyerId, scenario.sellerId]]
+    );
+    const privateValues = [buyerEmail, sellerEmail, ...phones.map((row) => row.phone)];
+
+    for (const userId of [scenario.buyerId, scenario.sellerId, harness.moderatorId]) {
+      const mine = await request(getApp())
+        .get('/api/orders/mine')
+        .set('Authorization', authHeader(userId))
+        .expect(200);
+      const selling = await request(getApp())
+        .get('/api/orders/selling')
+        .set('Authorization', authHeader(userId))
+        .expect(200);
+      const serialized = JSON.stringify([mine.body, selling.body]);
+      for (const privateValue of privateValues) {
+        expect(serialized).not.toContain(privateValue);
+      }
+    }
+  });
+
+  test('CT1: only Admin may reveal contacts, and the per-admin hourly limit is enforced', async () => {
+    const body = { userId: scenario.buyerId, context: { orderId: scenario.orderId } };
+    for (const userId of [
+      scenario.buyerId,
+      scenario.sellerId,
+      harness.moderatorId,
+      harness.unrelatedBuyerId,
+    ]) {
+      await request(getApp())
+        .post('/api/admin/users/contact-reveal')
+        .set('Authorization', authHeader(userId))
+        .send(body)
+        .expect(403)
+    }
+
+    const previousRedis = getSharedRedisClient();
+    setSharedRedisClient({
+      isOpen: true,
+      eval: async (script) => (script.includes('local exceeded = 0') ? [1, 61] : [1, 1]),
+    });
+    try {
+      await revealAdminContact(scenario.buyerId, { orderId: scenario.orderId })
+        .expect(429)
+        .expect('Cache-Control', 'private, no-store');
+    } finally {
+      setSharedRedisClient(previousRedis);
+    }
   });
 });

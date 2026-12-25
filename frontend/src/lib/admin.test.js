@@ -12,6 +12,8 @@ import {
   deliveryCityActionLabel,
   formatAdminAmount,
   formatAdminDate,
+  maskAdminEmail,
+  maskAdminPhone,
   manualRefundAgeLabel,
   manualRefundExpiryLabel,
   localDateTimeToIsoWithOffset,
@@ -251,6 +253,15 @@ test('Admin helpers format server decimal strings and dates without money arithm
   assert.equal(formatAdminDate('invalid'), '—')
   assert.equal(adminStatusLabel('handed_to_delivery'), 'Handed to delivery')
   assert.equal(adminStatusLabel('dispute_refund_required'), 'Dispute refund required (manual)')
+})
+
+test('Admin contact masking hides email local parts and all but limited phone digits', () => {
+  assert.equal(maskAdminEmail('alice@example.com'), 'a***@example.com')
+  assert.equal(maskAdminEmail('not-an-email'), '***')
+  assert.equal(maskAdminEmail(null), 'No email on file')
+  assert.equal(maskAdminPhone('+923001234567'), '+92•••••••567')
+  assert.equal(maskAdminPhone('03001234567'), '••••••••567')
+  assert.equal(maskAdminPhone(null), 'Not provided')
 })
 
 test('FR-86: delivery city toggle labels describe the next action', () => {

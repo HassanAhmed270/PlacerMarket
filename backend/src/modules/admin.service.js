@@ -28,6 +28,7 @@ const settlement = require('./settlement.service');
 const payout = require('./payout.service');
 const escrowPayments = require('./escrowPayments.service');
 const sellerPayouts = require('./sellerPayouts.service');
+const orders = require('./orders.service');
 const returnRequests = require('./returnRequests.service');
 const chargebacks = require('./chargebacks.service');
 const { ValidationError } = require('../lib/errors');
@@ -49,6 +50,16 @@ async function reviewSellerApplication(applicationId, { decision, reason, review
 /** FR-07b: admin/moderator reads the seller-application review queue. */
 async function getSellerApplicationQueue(options) {
   return users.getSellerApplicationQueue(options);
+}
+
+/** Return a context-bound user contact and audit the reveal in users.service. */
+async function revealAdminUserContact(userId, actorId, context) {
+  return users.revealAdminContact(userId, actorId, context, {
+    orderId: orders.getAdminContactContext,
+    disputeId: disputes.getAdminContactContext,
+    payoutId: sellerPayouts.getAdminContactContext,
+    applicationId: users.getAdminSellerApplicationContactContext,
+  });
 }
 
 /** FR-09a / SEC-35: Admin view contains masked payout metadata and safety flags only. */
@@ -215,6 +226,7 @@ module.exports = {
   suspendUser,
   reviewSellerApplication,
   getSellerApplicationQueue,
+  revealAdminUserContact,
   getSellerPayoutQueue,
   setSellerPayoutHold,
   clearSellerPayoutHold,

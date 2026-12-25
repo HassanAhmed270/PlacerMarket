@@ -199,7 +199,7 @@ export default function AdminApp({ path }) {
 
   let page
   if (isAdminHomePath && currentRole === 'admin' && canAccess('/admin', { role: currentRole })) page = <AdminHome role={currentRole} />
-  else if (path === '/admin/seller-applications') page = <AdminSellerApplications />
+  else if (path === '/admin/seller-applications') page = <AdminSellerApplications canRevealContact={currentRole === 'admin'} />
   else if (path === '/admin/listing-review') page = <ModerationWorkspace embedded role={currentRole} />
   else if (path === '/admin/catalog') page = <AdminCatalogView />
   else if (orderId) page = <AdminOrders orderId={orderId} />
@@ -213,7 +213,7 @@ export default function AdminApp({ path }) {
   else if (path === '/admin/held-funds') page = <AdminHeldFunds />
   else if (path === '/admin/payout-settings') page = <AdminPayoutSettings />
   else if (path === '/admin/exceptions') page = <AdminExceptions />
-  else if (path === '/admin/disputes') page = <AdminDisputes />
+  else if (path === '/admin/disputes') page = <AdminDisputes canRevealContact={currentRole === 'admin'} />
   else if (path === '/admin/delivery-cities') page = <AdminDeliveryCities />
   else if (path === '/admin/reviews') page = <AdminReviews />
   else if (returnId) page = <AdminReturns returnId={returnId} />

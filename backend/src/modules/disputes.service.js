@@ -495,7 +495,7 @@ async function getDisputeQueue({
   ageBucket,
   before,
   limit = 50,
-} = {}, { getBusinessDate } = {}) {
+} = {}, { getBusinessDate, includeAdminContacts = false } = {}) {
   if (status !== undefined && !['open', 'decided'].includes(status) &&
       !DISPUTE_STATUSES.has(status)) {
     throw new ValidationError('status must be open, decided, or a dispute status.');
@@ -595,17 +595,48 @@ async function getDisputeQueue({
 
   const hasMore = page.rows.length > pageSize;
   const rows = hasMore ? page.rows.slice(0, pageSize) : page.rows;
-  const timelines = await getDisputeTimelines(rows.map((row) => row.id));
+  const [timelines, orderParties] = await Promise.all([
+    getDisputeTimelines(rows.map((row) => row.id)),
+    includeAdminContacts
+      ? orders.getAdminOrderPartyIds(rows.map((row) => row.order_id))
+      : Promise.resolve([]),
+  ]);
+  const contacts = includeAdminContacts
+    ? await users.getAdminContactSummaries(
+      [...new Set(orderParties.flatMap((party) => [party.buyerId, party.sellerId]))]
+    )
+    : [];
+  const contactsById = new Map(contacts.map((contact) => [contact.id, contact]));
+  const partiesByOrder = new Map(orderParties.map((party) => [party.orderId, party]));
   return {
-    disputes: rows.map((row) => ({
-      ...formatDisputeRead(row),
-      timeline: timelines.get(row.id) || [],
-      ageBusinessDays: row.age_business_days,
-      ageBucket: row.age_bucket,
-      needsAttention: row.needs_attention === true,
-    })),
+    disputes: rows.map((row) => {
+      const dispute = {
+        ...formatDisputeRead(row),
+        timeline: timelines.get(row.id) || [],
+        ageBusinessDays: row.age_business_days,
+        ageBucket: row.age_bucket,
+        needsAttention: row.needs_attention === true,
+      };
+      if (includeAdminContacts) {
+        const parties = partiesByOrder.get(row.order_id);
+        dispute.buyer = contactsById.get(parties?.buyerId) || null;
+        dispute.seller = contactsById.get(parties?.sellerId) || null;
+      }
+      return dispute;
+    }),
     nextBefore: hasMore ? rows[rows.length - 1].id : null,
   };
+}
+
+/** Validate a contact reveal against either party of the linked dispute order. */
+async function getAdminContactContext(client, disputeId, userId) {
+  validateDisputeId(disputeId);
+  const { rows } = await client.query(
+    'SELECT order_id FROM disputes WHERE id = $1::uuid',
+    [disputeId]
+  );
+  if (!rows[0]) return null;
+  return orders.getAdminContactContext(client, rows[0].order_id, userId);
 }
 
 /** FR-56: enqueue one Admin reminder for each open dispute when it first breaches its SLA. */
@@ -1072,6 +1103,7 @@ module.exports = {
   getPartyDisputeEvidence,
   withdrawDispute,
   getDisputeQueue,
+  getAdminContactContext,
   processDisputeSlaReminders,
   getDisputeEvidence,
   getAdminOrderDisputes,

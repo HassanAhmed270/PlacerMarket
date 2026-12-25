@@ -157,6 +157,13 @@
 .admin-payout-revealed-fields .admin-button { width: auto; min-height: 36px; flex: 0 0 auto; }
 .admin-payout-reveal-note,
 .admin-form-help { color: var(--color-muted-strong, #5f6b62); font-size: 13px; }
+.admin-contact-reveal { min-width: 0; margin-top: 8px; }
+.admin-contact-fields { display: grid; gap: 8px; margin: 8px 0; }
+.admin-contact-fields > div { min-width: 0; }
+.admin-contact-fields dt { color: var(--color-muted-strong, #5f6b62); font-size: 12px; font-weight: 700; }
+.admin-contact-fields dd { display: grid; min-width: 0; gap: 8px; margin: 3px 0 0; overflow-wrap: anywhere; }
+.admin-contact-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-contact-actions .admin-button { width: auto; min-height: 36px; }
 .admin-payout-proof-preview { display: block; width: min(100%, 420px); max-height: 300px; margin: 4px 0 12px; border: 1px solid var(--cream-200, #e6e1d6); object-fit: contain; }
 .admin-payout-proof-retry { margin-top: 12px; }
 @media (max-width: 1023px) {
@@ -191,6 +198,7 @@
   .admin-inline-confirm .admin-button { width: 100%; }
   .admin-payout-dates { grid-template-columns: 1fr; }
   .admin-payout-revealed-fields { grid-template-columns: 1fr; }
+  .admin-contact-actions .admin-button { width: auto; }
 }
 @media (min-width: 768px) and (max-width: 1023px) {
   .admin-content { padding-right: 32px; padding-left: 32px; }

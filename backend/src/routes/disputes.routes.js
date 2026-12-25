@@ -6,6 +6,7 @@ const returnRequests = require('../modules/returnRequests.service');
 const chargebacks = require('../modules/chargebacks.service');
 const { requireAuth, requirePermission } = require('../middleware/auth');
 const { createConfiguredRateLimiters } = require('../middleware/rateLimit');
+const { ROLES } = require('../lib/roles');
 
 const router = Router();
 const limiters = createConfiguredRateLimiters();
@@ -46,6 +47,7 @@ router.post('/:id/withdraw', async (req, res) => {
 router.get('/', noStore, requirePermission('dispute.review'), async (req, res) => {
   const page = await disputes.getDisputeQueue(req.query, {
     getBusinessDate: sellerPayouts.getBusinessDate,
+    includeAdminContacts: req.user.role === ROLES.ADMIN,
   });
   res.set('X-Next-Before', page.nextBefore || '');
   res.json(page.disputes); // FR-44, FR-56

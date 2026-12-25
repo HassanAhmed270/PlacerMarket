@@ -128,7 +128,22 @@ async function listHeldFunds(query = {}) {
      LIMIT $${values.length}`,
     values
   );
-  return { heldFunds: rows };
+  const orderParties = await orders.getAdminOrderPartyIds(rows.map((row) => row.order_id));
+  const contacts = await users.getAdminContactSummaries(
+    [...new Set(orderParties.flatMap((party) => [party.buyerId, party.sellerId]))]
+  );
+  const contactsById = new Map(contacts.map((contact) => [contact.id, contact]));
+  const partiesByOrder = new Map(orderParties.map((party) => [party.orderId, party]));
+  return {
+    heldFunds: rows.map((row) => {
+      const parties = partiesByOrder.get(row.order_id);
+      return {
+        ...row,
+        buyer: contactsById.get(parties?.buyerId) || null,
+        seller: contactsById.get(parties?.sellerId) || null,
+      };
+    }),
+  };
 }
 
 /** FR-65: return the held-funds state for each seller order in a single lookup. */

@@ -321,6 +321,11 @@ purpose so the schema works whichever way this eventually gets decided.
   with `delivery.service.js`. The list sorts by `(created_at, id)` descending;
   `before` and `nextBefore` are reservation-backed order UUIDs for strict
   keyset pagination, with no offset.
+- **Admin contact reveal**: `admin.service.js` delegates the atomic reveal and
+  PII-free audit write to `users.service.js`; orders, disputes and seller
+  payouts validate their own context records, while users validates
+  seller-application ownership. Admin list views receive masked contact
+  summaries from `users.service.js`.
 - **FR-34 (seller order reads)**: `orders.routes.js` composes seller-safe
   list/detail responses from owner-scoped order rows and batched read helpers
   in listings, reservations, payout and disputes. Each helper returns only

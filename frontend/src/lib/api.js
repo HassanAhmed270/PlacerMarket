@@ -449,6 +449,11 @@ export function createApiClient({
     updatePayout: (input) => send('PATCH', 'users/me/payout-method', input, { authenticated: true }),
     updatePassword: (input) => post('users/auth/password/change', input, { authenticated: true }),
     getAdminApplications: (status = 'pending') => get(`admin/seller-applications${queryString({ status })}`, { authenticated: true }),
+    revealAdminUserContact: (userId, context) => post(
+      'admin/users/contact-reveal',
+      { userId, context },
+      { authenticated: true },
+    ),
     getAdminDeliveryCities: () => get('admin/delivery-cities', { authenticated: true }),
     setAdminDeliveryCityActive: (cityId, active) => send(
       'PUT',

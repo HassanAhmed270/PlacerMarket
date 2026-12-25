@@ -639,12 +639,23 @@ describe('known schema and service mismatches', () => {
   });
 
   test('FR-07b: seller-application review queue resolves applicant identity from the user profile', async () => {
-    const queue = await users.getSellerApplicationQueue();
+    const queue = await users.getSellerApplicationQueue({ includeAdminContacts: true });
     const item = queue.find((application) => application.id === fixture.applicationId);
+    const { rows: applicants } = await db.query(
+      'SELECT email, phone FROM users WHERE id = $1',
+      [fixture.userId]
+    );
     expect(item).toMatchObject({
-      user_id: fixture.userId, full_name: expect.any(String), phone: expect.any(String),
+      user_id: fixture.userId,
+      full_name: expect.any(String),
+      emailMasked: null,
+      phoneMasked: expect.any(String),
       city_id: fixture.cityId, city_name: expect.any(String),
     });
+    expect(item).not.toHaveProperty('email');
+    expect(item).not.toHaveProperty('phone');
+    if (applicants[0].email) expect(item.emailMasked).not.toContain(applicants[0].email);
+    expect(item.phoneMasked).not.toContain(applicants[0].phone);
     expect(item).not.toHaveProperty('password_hash');
   });
 
