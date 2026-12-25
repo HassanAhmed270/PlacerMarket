@@ -10,6 +10,7 @@ import { getSellerOrderAllowedActions } from './lib/orderFlows.js'
 import { formatPakistanDateTime } from './lib/pakistanTime.js'
 import { formatPkr, payoutMethodLabel, payoutOrderLabel } from './lib/payouts.js'
 import { blobToDataUrl } from './lib/imageData.js'
+import { getSellerPayoutStatusLabel } from './lib/sellerOrders.js'
 import './SellerWorkspace.css'
 
 export function SellerAreaShell({ children, user, path }) {
@@ -261,6 +262,20 @@ export default function SellerDashboard({ user }) {
           : <p>You're all caught up.</p>}
       {orderState === 'error' && <div className="seller-inline-error" role="alert"><p>{orderError}</p><button type="button" onClick={() => setOrderRetry((value) => value + 1)}>Retry</button></div>}
     </section>
+
+    {user?.role === 'seller' && orderState !== 'error' && <section className="seller-dashboard-list" aria-labelledby="seller-recent-sales-title">
+      <h2 id="seller-recent-sales-title">Recent sales</h2>
+      {orderState === 'loading'
+        ? <p role="status">Loading sales…</p>
+        : orders.length === 0
+          ? <p>No sales yet.</p>
+          : orders.slice(0, 5).map((order) => (
+            <article className="seller-paid-payout" key={order.orderId}>
+              <p><a href={`/seller/orders/${encodeURIComponent(order.orderId)}`}>{order.title}</a></p>
+              <p className="seller-payout-status">{getSellerPayoutStatusLabel(order)}</p>
+            </article>
+          ))}
+    </section>}
 
     <section className="seller-payout-card">
       <h2>Payout details</h2>
