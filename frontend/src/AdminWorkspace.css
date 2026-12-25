@@ -126,6 +126,8 @@
 .admin-payout-status-filter select { min-width: 180px; min-height: 42px; padding: 8px 10px; border: 1px solid var(--color-control-border, #b9c3bc); border-radius: 3px; background: white; font: inherit; }
 .admin-table-wrap { max-width: 100%; overflow-x: auto; }
 .admin-payout-table { width: 100%; min-width: 720px; border-collapse: collapse; table-layout: fixed; background: var(--color-cream-card, #fffdf8); }
+.admin-ready-to-pay-table { min-width: 980px; }
+.admin-ready-to-pay-total { margin: 0 0 16px; font-size: 17px; font-weight: 800; }
 .admin-payout-table th,
 .admin-payout-table td { padding: 11px 9px; border-bottom: 1px solid var(--cream-200, #e6e1d6); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .admin-payout-table th { color: var(--green-950, #203d34); font-size: 13px; }

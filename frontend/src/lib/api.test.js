@@ -72,6 +72,29 @@ test('public search client encodes the query in the existing discovery endpoint'
   assert.deepEqual(result, { items: [], nextCursor: null, hasNextPage: false })
 })
 
+test('FR-48: sales report export sends a fresh step-up grant in an authenticated header', async () => {
+  let call
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test/api',
+    fetchImpl: async (url, options) => {
+      call = { url, options }
+      return { ok: true, status: 200, text: async () => 'recordType,sellerName' }
+    },
+  })
+  client.setAccessToken('memory-only-admin-token')
+  const csv = await client.exportAdminSalesReport(
+    { from: '2026-12-01', to: '2026-12-25' },
+    'fresh-step-up-grant',
+  )
+
+  assert.equal(csv, 'recordType,sellerName')
+  assert.equal(call.url, 'https://api.example.test/api/admin/reports/sales/export?from=2026-12-01&to=2026-12-25')
+  assert.equal(call.options.method, 'GET')
+  assert.equal(call.options.headers.Authorization, 'Bearer memory-only-admin-token')
+  assert.equal(call.options.headers['X-Step-Up-Grant'], 'fresh-step-up-grant')
+  assert.equal(call.url.includes('fresh-step-up-grant'), false)
+})
+
 test('public discovery responses are cached while personal API responses are not', async () => {
   const calls = []
   const client = createApiClient({

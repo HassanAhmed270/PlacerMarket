@@ -17,9 +17,9 @@ const QUEUE_CARDS = [
   },
   {
     id: 'sellerPayouts',
-    href: '/admin/seller-payouts',
-    title: 'Seller payouts',
-    meaning: 'Initiated payouts needing action',
+    href: '/admin/ready-to-pay',
+    title: 'Ready to pay',
+    meaning: 'Initiated seller payouts awaiting payment',
     limit: 100,
     limitNote: 'Up to 100 initiated payouts',
   },

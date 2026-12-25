@@ -399,6 +399,35 @@ router.post(
 );
 
 router.get(
+  '/reports/sales',
+  noStoreOrderResponses,
+  requirePermission('payout.review'),
+  limiters.adminOps,
+  async (req, res) => {
+    res.json(await sellerPayouts.getAdminSalesReport(req.query)); // FR-48
+  }
+);
+
+router.get(
+  '/reports/sales/export',
+  noStoreOrderResponses,
+  requirePermission('payout.review'),
+  limiters.adminOps,
+  async (req, res) => {
+    const csv = await sellerPayouts.exportAdminSalesReportCsv(
+      req.user.id,
+      req.authSessionId,
+      { ...req.query, stepUpGrant: req.get('X-Step-Up-Grant') }
+    );
+    res.status(200).set({
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Cache-Control': 'private, no-store',
+      'Content-Disposition': 'attachment; filename=sales-report.csv',
+    }).send(csv);
+  }
+);
+
+router.get(
   '/seller-payouts/:payoutId',
   noStoreOrderResponses,
   requirePermission('payout.record'),

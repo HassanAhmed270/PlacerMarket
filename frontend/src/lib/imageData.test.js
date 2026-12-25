@@ -37,6 +37,7 @@ test('FR-19: object URLs are not used by image sources', () => {
   })
 
   assert.deepEqual(occurrences, [
+    'AdminSalesReport.jsx',
     'AdminSellerPayouts.jsx',
     'AuthenticatorSetup.jsx',
   ])
