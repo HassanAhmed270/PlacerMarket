@@ -9,6 +9,8 @@ import { attentionListBuilder, maskPayoutLabel } from './lib/sellerShell.js'
 import { getSellerOrderAllowedActions } from './lib/orderFlows.js'
 import { formatPakistanDateTime } from './lib/pakistanTime.js'
 import { formatPkr, payoutMethodLabel, payoutOrderLabel } from './lib/payouts.js'
+import { blobToDataUrl } from './lib/imageData.js'
+import { getSellerPayoutStatusLabel } from './lib/sellerOrders.js'
 import './SellerWorkspace.css'
 
 export function SellerAreaShell({ children, user, path }) {
@@ -179,11 +181,10 @@ export default function SellerDashboard({ user }) {
   useEffect(() => {
     if (!proofPayoutId) return undefined
     let active = true
-    let objectUrl = ''
     api.getSellerPayoutProof(proofPayoutId).then((blob) => {
-      objectUrl = URL.createObjectURL(blob)
-      if (active) setProofUrl(objectUrl)
-      else URL.revokeObjectURL(objectUrl)
+      return blobToDataUrl(blob)
+    }).then((dataUrl) => {
+      if (active) setProofUrl(dataUrl)
     }).catch((cause) => {
       if (!active) return
       const result = humanizeError(cause, 'seller')
@@ -193,7 +194,6 @@ export default function SellerDashboard({ user }) {
     })
     return () => {
       active = false
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
   }, [proofPayoutId])
 
@@ -210,6 +210,13 @@ export default function SellerDashboard({ user }) {
     setProofError('')
     setProofLoading(true)
     setProofPayoutId(payoutId)
+  }
+
+  function closePaidPayoutProof() {
+    setProofPayoutId(null)
+    setProofUrl('')
+    setProofError('')
+    setProofLoading(false)
   }
 
   async function loadMorePaidPayouts() {
@@ -256,6 +263,20 @@ export default function SellerDashboard({ user }) {
       {orderState === 'error' && <div className="seller-inline-error" role="alert"><p>{orderError}</p><button type="button" onClick={() => setOrderRetry((value) => value + 1)}>Retry</button></div>}
     </section>
 
+    {user?.role === 'seller' && orderState !== 'error' && <section className="seller-dashboard-list" aria-labelledby="seller-recent-sales-title">
+      <h2 id="seller-recent-sales-title">Recent sales</h2>
+      {orderState === 'loading'
+        ? <p role="status">Loading sales…</p>
+        : orders.length === 0
+          ? <p>No sales yet.</p>
+          : orders.slice(0, 5).map((order) => (
+            <article className="seller-paid-payout" key={order.orderId}>
+              <p><a href={`/seller/orders/${encodeURIComponent(order.orderId)}`}>{order.title}</a></p>
+              <p className="seller-payout-status">{getSellerPayoutStatusLabel(order)}</p>
+            </article>
+          ))}
+    </section>}
+
     <section className="seller-payout-card">
       <h2>Payout details</h2>
       {payoutState === 'loading' ? <div className="seller-skeleton-row" /> : payoutState === 'error'
@@ -294,7 +315,7 @@ export default function SellerDashboard({ user }) {
             </>}
       {proofPayoutId && <dialog open className="seller-proof-dialog" aria-label="Transfer proof" aria-modal="true">
         <div>
-          <button className="seller-proof-close" type="button" onClick={() => setProofPayoutId(null)}>Close proof</button>
+          <button className="seller-proof-close" type="button" onClick={closePaidPayoutProof}>Close proof</button>
           {proofLoading && <p role="status">Loading proof…</p>}
           {proofError && <p role="alert">{proofError}</p>}
           {proofUrl && <img src={proofUrl} alt="Transfer proof" />}

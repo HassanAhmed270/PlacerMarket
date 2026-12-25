@@ -78,25 +78,35 @@ export function getSellerEarningsRows(order) {
   ]
 }
 
-export function getSellerPayoutStatusLabel(payout, holdState = null, earliestReleaseAt = null, fundsHeldForVerification = false, now = Date.now()) {
+export function getSellerPayoutStatusLabel(order, now = Date.now()) {
+  if (
+    order?.status === 'refunded' ||
+    order?.status === 'cancelled' ||
+    order?.disputeStatus === 'resolved_refund' ||
+    order?.disputeOutcome === 'buyer_favor'
+  ) {
+    return 'Refunded to the buyer. No payout for this order.'
+  }
+
+  const payout = order?.payout
   if (payout?.status === 'initiated') {
     return 'Payout approved. The admin is preparing your transfer.'
   }
   if (payout?.status === 'paid') {
-    return `Paid on ${payout.paidOn || 'date unavailable'} via ${payout.method || 'method unavailable'} - Reference ${payout.transferReference || 'not available'}`
+    return `Paid on ${payout.paidOn || 'date unavailable'} via ${payout.method || 'method unavailable'}. Reference ${payout.transferReference || 'not available'}.`
   }
   if (payout?.status === 'failed') {
     return 'Payout failed. Support will contact you.'
   }
-  if (fundsHeldForVerification) return 'Waiting for identity verification'
-  if (holdState === 'held' && earliestReleaseAt) {
-    const releaseTime = Date.parse(earliestReleaseAt)
+  if (order?.fundsHeldForVerification) return 'Waiting for identity verification'
+  if (order?.payoutHoldState === 'held' && order?.payoutHoldEarliestReleaseAt) {
+    const releaseTime = Date.parse(order.payoutHoldEarliestReleaseAt)
     if (Number.isFinite(releaseTime) && now < releaseTime) {
-      return `Held until ${formatPakistanDateTime(earliestReleaseAt)}`
+      return `Held until ${formatPakistanDateTime(order.payoutHoldEarliestReleaseAt)}`
     }
   }
-  if (holdState === 'released' || holdState === 'force_released') {
-    return payout ? 'Payout status unavailable' : 'Payout approved. The admin is preparing your transfer.'
+  if (order?.payoutHoldState === 'released' || order?.payoutHoldState === 'force_released') {
+    return payout ? 'Payout status unavailable' : 'Payout is being set up by the admin'
   }
   return 'Not yet released'
 }
