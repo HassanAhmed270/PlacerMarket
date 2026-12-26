@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { limitAdminMessageText, validateAdminMessageDraft } from './adminMessages.js'
+import { limitAdminMessageText, messageOrderLabel, validateAdminMessageDraft } from './adminMessages.js'
 
 const validDirect = {
   type: 'direct',
@@ -43,4 +43,9 @@ test('admin message draft validation requires a valid announcement audience', ()
 
 test('message input limits count Unicode characters rather than UTF-16 code units', () => {
   assert.equal(limitAdminMessageText('😀'.repeat(3), 2), '😀😀')
+})
+
+test('FR-28: related message orders use the first eight order ID characters', () => {
+  assert.equal(messageOrderLabel('123e4567-e89b-42d3-a456-426614174000'), 'Order #123E4567')
+  assert.equal(messageOrderLabel(''), 'Order reference unavailable')
 })

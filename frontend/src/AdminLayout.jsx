@@ -142,13 +142,21 @@ export default function AdminLayout({ children, onLogout, role, path }) {
   const navigationGroups = groups.filter((group) => group.label !== 'My account')
   const accountLinks = groups.find((group) => group.label === 'My account')?.links || []
   const pageLabel = currentPageLabel(groups, path)
-  const activeNavigationGroup = navigationGroups.find((group) =>
+  const activeNavigationGroup = groups.find((group) =>
     group.links.some((link) => pathMatchesLink(path, link.href))
   )?.label
   const quickLinks = mobileBarItems(groups, (href) => canAccess(href, { role }))
   const brandHref = role === 'moderator' ? '/admin/listing-review' : '/admin'
 
-  const [openGroups, setOpenGroups] = useState(() => new Set())
+  const [openGroups, setOpenGroups] = useState(() => new Set(activeNavigationGroup ? [activeNavigationGroup] : []))
+
+  useEffect(() => {
+    setOpenGroups(new Set(activeNavigationGroup ? [activeNavigationGroup] : []))
+  }, [activeNavigationGroup])
+
+  useEffect(() => {
+    setMenuOpen(false)
+  }, [path])
 
   useEffect(() => {
     if (!menuOpen) return undefined
@@ -167,7 +175,7 @@ export default function AdminLayout({ children, onLogout, role, path }) {
       if (event.key !== 'Tab') return
       const focusable = [...drawer.querySelectorAll(
         'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-      )]
+      )].filter((element) => !element.closest('[hidden]'))
       if (!focusable.length) {
         event.preventDefault()
         return
@@ -201,7 +209,6 @@ export default function AdminLayout({ children, onLogout, role, path }) {
   }
 
   function toggleGroup(label) {
-    if (window.matchMedia('(max-width: 1023px)').matches) return
     setOpenGroups((current) => {
       const next = new Set(current)
       if (next.has(label)) next.delete(label)
@@ -226,7 +233,7 @@ export default function AdminLayout({ children, onLogout, role, path }) {
 
   function renderGroup(group) {
     const id = groupId(group.label)
-    const expanded = menuOpen || activeNavigationGroup === group.label || openGroups.has(group.label)
+    const expanded = openGroups.has(group.label)
     return (
       <section key={group.label} className="admin-nav-group">
         <h2>
@@ -289,8 +296,16 @@ export default function AdminLayout({ children, onLogout, role, path }) {
           {navigationGroups.map(renderGroup)}
         </nav>
         <div className="admin-sidebar-account">
-          <h2>My account</h2>
-          <div className="admin-nav-group-links">
+          <h2>
+            <button
+              className="admin-nav-group-toggle"
+              type="button"
+              aria-expanded={openGroups.has('My account')}
+              aria-controls="admin-nav-my-account-links"
+              onClick={() => toggleGroup('My account')}
+            >My account</button>
+          </h2>
+          <div id="admin-nav-my-account-links" className="admin-nav-group-links" hidden={!openGroups.has('My account')}>
             {accountLinks.map((link) => (
               <a
                 key={link.href}
@@ -299,10 +314,10 @@ export default function AdminLayout({ children, onLogout, role, path }) {
                 onClick={() => setMenuOpen(false)}
               >{link.label}</a>
             ))}
+            <button className="admin-text-button admin-sidebar-logout" type="button" onClick={logout} disabled={logoutPending}>
+              {logoutPending ? 'Signing out…' : 'Logout'}
+            </button>
           </div>
-          <button className="admin-text-button admin-sidebar-logout" type="button" onClick={logout} disabled={logoutPending}>
-            {logoutPending ? 'Signing out…' : 'Logout'}
-          </button>
         </div>
       </aside>
 

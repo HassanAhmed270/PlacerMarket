@@ -35,7 +35,7 @@
 
 .admin-sales-metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 12px;
   margin: 16px 0 28px;
 }
@@ -50,14 +50,17 @@
 
 .admin-sales-metric h2 {
   margin: 0 0 8px;
-  font: 700 13px var(--font-body, sans-serif);
+  color: var(--color-muted-strong, #5f6b62);
+  font: 800 11px var(--font-body, sans-serif);
+  letter-spacing: .08em;
+  text-transform: uppercase;
 }
 
 .admin-sales-metric strong {
   display: block;
   overflow-wrap: anywhere;
   color: var(--green-950, #203d34);
-  font: 700 20px var(--font-display, serif);
+  font: 700 clamp(21px, 2vw, 26px) var(--font-body, sans-serif);
 }
 
 .admin-sales-metric p {
@@ -96,11 +99,7 @@
 @media (max-width: 767px) {
   .admin-sales-controls { width: 100%; }
   .admin-sales-controls label { width: 100%; }
-  .admin-sales-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-sales-seller-toolbar { align-items: stretch; }
   .admin-sales-seller-toolbar label { width: 100%; }
 }
 
-@media (max-width: 420px) {
-  .admin-sales-metrics { grid-template-columns: minmax(0, 1fr); }
-}

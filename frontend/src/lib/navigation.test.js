@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canAccess, isPublicRoute, navigationFor } from './navigation.js'
+import {
+  accessibleNavigationItems,
+  canAccess,
+  isPublicRoute,
+  mobileMenuReducer,
+  navigationFor,
+} from './navigation.js'
 
 test('FR-05a: navigation exposes only role-appropriate links for each account type', () => {
   const guests = navigationFor()
@@ -38,6 +44,27 @@ test('FR-05a: explicit staff permissions restrict navigation and direct routes',
   assert.equal(canAccess('/admin/listing-review', user), true)
   assert.equal(canAccess('/admin/seller-applications', user), false)
   assert.equal(canAccess('/admin/orders', user), false)
+})
+
+test('FR-05a: mobile navigation filters links by direct-route access for each role', () => {
+  const links = [
+    { label: 'Explore', href: '/#categories' },
+    { label: 'Favorites', href: '/favorites' },
+    { label: 'Seller dashboard', href: '/seller' },
+    { label: 'Admin orders', href: '/admin/orders' },
+  ]
+
+  assert.deepEqual(accessibleNavigationItems(links, { role: 'buyer' }).map((item) => item.label), ['Explore', 'Favorites'])
+  assert.deepEqual(accessibleNavigationItems(links, { role: 'seller' }).map((item) => item.label), ['Explore', 'Favorites', 'Seller dashboard'])
+  assert.deepEqual(accessibleNavigationItems(links, { role: 'moderator' }).map((item) => item.label), ['Explore'])
+  assert.deepEqual(accessibleNavigationItems(links, { role: 'admin', permissions: ['order.view_admin'] }).map((item) => item.label), ['Explore', 'Seller dashboard', 'Admin orders'])
+})
+
+test('FR-05a: mobile menu closes on Escape and route changes', () => {
+  assert.equal(mobileMenuReducer(true, { type: 'escape' }), false)
+  assert.equal(mobileMenuReducer(true, { type: 'route-change' }), false)
+  assert.equal(mobileMenuReducer(true, { type: 'outside' }), false)
+  assert.equal(mobileMenuReducer(false, { type: 'toggle' }), true)
 })
 
 test('FR-05a: direct routes deny guests, buyers, and moderators from unsupported admin pages', () => {

@@ -228,3 +228,14 @@ export function canAccess(path, user) {
   if (path === '/sell/become-a-seller') return role === 'buyer'
   return true
 }
+
+export function accessibleNavigationItems(items, user) {
+  return items.filter((item) => !item.href || canAccess(item.href, user))
+}
+
+export function mobileMenuReducer(isOpen, action) {
+  if (action.type === 'toggle') return !isOpen
+  if (action.type === 'open') return true
+  if (['close', 'escape', 'outside', 'route-change'].includes(action.type)) return false
+  return isOpen
+}
