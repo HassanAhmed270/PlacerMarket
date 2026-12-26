@@ -58,6 +58,7 @@ test('FR-05a: mobile navigation filters links by direct-route access for each ro
   assert.deepEqual(accessibleNavigationItems(links, { role: 'seller' }).map((item) => item.label), ['Explore', 'Favorites', 'Seller dashboard'])
   assert.deepEqual(accessibleNavigationItems(links, { role: 'moderator' }).map((item) => item.label), ['Explore'])
   assert.deepEqual(accessibleNavigationItems(links, { role: 'admin', permissions: ['order.view_admin'] }).map((item) => item.label), ['Explore', 'Seller dashboard', 'Admin orders'])
+  assert.equal(canAccess('/favorites', { role: 'admin' }), true)
 })
 
 test('FR-05a: mobile menu closes on Escape and route changes', () => {

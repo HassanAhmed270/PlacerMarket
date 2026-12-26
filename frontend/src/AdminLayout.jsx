@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './lib/api.js'
 import { adminErrorMessage, maskAdminEmail, maskAdminPhone } from './lib/admin.js'
 import { canAccess, navigationFor } from './lib/navigation.js'
@@ -130,7 +130,8 @@ function AdminContactDisclosureState({
 
 export default function AdminLayout({ children, onLogout, role, path }) {
   const [logoutPending, setLogoutPending] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
+  const [menuState, setMenuState] = useState(() => ({ isOpen: false, path }))
+  const menuOpen = menuState.isOpen && menuState.path === path
   const menuTriggerRef = useRef(null)
   const drawerRef = useRef(null)
   const groups = navigationFor({ authenticated: true, role }).adminGroups
@@ -148,14 +149,16 @@ export default function AdminLayout({ children, onLogout, role, path }) {
   const quickLinks = mobileBarItems(groups, (href) => canAccess(href, { role }))
   const brandHref = role === 'moderator' ? '/admin/listing-review' : '/admin'
 
-  const [openGroups, setOpenGroups] = useState(() => new Set(activeNavigationGroup ? [activeNavigationGroup] : []))
+  const [groupState, setGroupState] = useState(() => ({
+    activeNavigationGroup,
+    openGroups: new Set(activeNavigationGroup ? [activeNavigationGroup] : []),
+  }))
+  const openGroups = groupState.activeNavigationGroup === activeNavigationGroup
+    ? groupState.openGroups
+    : new Set(activeNavigationGroup ? [activeNavigationGroup] : [])
 
-  useEffect(() => {
-    setOpenGroups(new Set(activeNavigationGroup ? [activeNavigationGroup] : []))
-  }, [activeNavigationGroup])
-
-  useEffect(() => {
-    setMenuOpen(false)
+  const setMenuOpen = useCallback((isOpen) => {
+    setMenuState({ isOpen, path })
   }, [path])
 
   useEffect(() => {
@@ -197,7 +200,7 @@ export default function AdminLayout({ children, onLogout, role, path }) {
       document.body.style.overflow = previousOverflow
       menuTrigger?.focus()
     }
-  }, [menuOpen])
+  }, [menuOpen, setMenuOpen])
 
   async function logout() {
     setLogoutPending(true)
@@ -209,12 +212,13 @@ export default function AdminLayout({ children, onLogout, role, path }) {
   }
 
   function toggleGroup(label) {
-    setOpenGroups((current) => {
-      const next = new Set(current)
-      if (next.has(label)) next.delete(label)
-      else next.add(label)
-      return next
-    })
+    const current = groupState.activeNavigationGroup === activeNavigationGroup
+      ? groupState.openGroups
+      : new Set(activeNavigationGroup ? [activeNavigationGroup] : [])
+    const next = new Set(current)
+    if (next.has(label)) next.delete(label)
+    else next.add(label)
+    setGroupState({ activeNavigationGroup, openGroups: next })
   }
 
   function toggleMenu(event) {

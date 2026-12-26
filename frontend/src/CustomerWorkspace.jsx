@@ -39,7 +39,7 @@ function ProtectedCustomerWorkspace({ path, conversationId = '', teamThreadId = 
 
   if (path === '/favorites') return <FavoritesWorkspace />
   if (path === '/notifications') return <NotificationsWorkspace />
-  if (teamThreadId) return <TeamThreadWorkspace threadId={teamThreadId} />
+  if (teamThreadId) return <TeamThreadWorkspace key={teamThreadId} threadId={teamThreadId} />
   if (conversationId) return <ConversationWorkspace conversationId={conversationId} />
   return <InboxWorkspace />
 }
@@ -259,8 +259,6 @@ function TeamThreadWorkspace({ threadId }) {
   }, [threadId])
 
   useEffect(() => {
-    setReplyError('')
-    setLoading(true)
     const timer = window.setTimeout(refresh, 0)
     const stopPolling = schedulePolling(refresh, POLL_INTERVALS.openChat)
     return () => {

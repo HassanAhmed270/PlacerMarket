@@ -68,6 +68,7 @@ const ADMIN_GROUPS = [
 
 const PUBLIC_AUTH_ROUTES = new Set(['/login', '/register', '/forgot-password', '/reset-password', '/verify-email'])
 const PUBLIC_STATIC_ROUTES = new Set(['/about', '/how-it-works', '/terms', '/privacy', '/help', '/contact'])
+const STAFF_HIDDEN_NAVIGATION_ROUTES = new Set(['/favorites', '/inbox', '/notifications', '/orders'])
 
 export function isPublicRoute(path) {
   return path === '/' || path === '/search' || path === '/categories' ||
@@ -230,7 +231,13 @@ export function canAccess(path, user) {
 }
 
 export function accessibleNavigationItems(items, user) {
-  return items.filter((item) => !item.href || canAccess(item.href, user))
+  const isStaff = user?.role === 'admin' || user?.role === 'moderator'
+  return items.filter((item) => {
+    if (!item.href) return true
+    const route = item.href.split(/[?#]/, 1)[0]
+    if (isStaff && STAFF_HIDDEN_NAVIGATION_ROUTES.has(route)) return false
+    return canAccess(item.href, user)
+  })
 }
 
 export function mobileMenuReducer(isOpen, action) {
