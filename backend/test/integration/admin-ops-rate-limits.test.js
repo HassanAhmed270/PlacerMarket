@@ -197,22 +197,35 @@ describe('SEC-24: adminOps protects staff mutating route families and fails clos
     });
   });
 
-  test('FR-48, FR-09a: seller payout reads use payments quota and do not consume security quota', async () => {
+  test('FR-48, FR-09a: seller payout reads use a dedicated quota and do not consume security quota', async () => {
     const seller = await createSession(fixture.userId);
     const ip = '198.51.100.51';
-    const paymentsKey = accountLimiterKey('payments', fixture.userId);
+    const payoutReadsKey = `${accountLimiterKey('sellerPayoutReads', fixture.userId)}:tenMinutes`;
     const securityKey = accountLimiterKey('security', fixture.userId);
-    trackedKeys.add(paymentsKey);
+    trackedKeys.add(payoutReadsKey);
     trackedKeys.add(securityKey);
-    await redisClient.del([paymentsKey, securityKey]);
+    await redisClient.del([payoutReadsKey, securityKey]);
 
-    for (let index = 0; index < 30; index += 1) {
+    for (let index = 0; index < 60; index += 1) {
       const response = await request(app)
         .get('/api/users/me/payouts')
         .set('Authorization', authorization(seller))
         .set('x-forwarded-for', ip);
       expect(response.status).not.toBe(429);
     }
+
+    for (let index = 0; index < 60; index += 1) {
+      const response = await request(app)
+        .get('/api/users/me/payouts')
+        .set('Authorization', authorization(seller))
+        .set('x-forwarded-for', ip);
+      expect(response.status).not.toBe(429);
+    }
+    await request(app)
+      .get('/api/users/me/payouts')
+      .set('Authorization', authorization(seller))
+      .set('x-forwarded-for', ip)
+      .expect(429);
 
     for (let index = 0; index < 5; index += 1) {
       const response = await request(app)

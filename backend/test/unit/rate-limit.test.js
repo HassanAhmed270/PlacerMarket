@@ -167,6 +167,21 @@ describe('admin operation rate limits', () => {
 });
 
 describe('payment request limits', () => {
+  test('seller payout reads have a 120-per-10-minute account limiter', async () => {
+    const redis = counterRedis();
+    const limiters = createConfiguredRateLimiters({}, () => redis);
+    const req = { ip: '203.0.113.90', user: { id: 'seller-1' } };
+    async function statusFor(limiter, request) {
+      const res = response();
+      await limiter(request, res, (error) => { if (error) throw error; });
+      return res.statusCode;
+    }
+    for (let index = 0; index < 120; index += 1) {
+      expect(await statusFor(limiters.sellerPayoutReads, req)).toBe(200);
+    }
+    expect(await statusFor(limiters.sellerPayoutReads, req)).toBe(429);
+  });
+
   test('payment limits enforce account and IP caps independently from security limits', async () => {
     const redis = counterRedis();
     const limiters = createConfiguredRateLimiters({
