@@ -6,6 +6,7 @@ import {
   canMarkPaid,
   canRetry,
   formatPkr,
+  netSalesAmount,
   payoutAgeLabel,
   payoutMaskedLabel,
   payoutMethodLabel,
@@ -48,6 +49,13 @@ test('FR-48: sales report periods use Pakistan business dates and fixed calendar
     to: '2026-12-25',
   }), { from: '2026-12-01', to: '2026-12-25' })
   assert.throws(() => salesReportPeriodRange('unknown', '2026-12-25'), /Choose a sales report period/)
+})
+
+test('FR-48: net sales card value subtracts refunds from gross item sales exactly', () => {
+  assert.equal(netSalesAmount('3000.00', '150.00'), '2850.00')
+  assert.equal(formatPkr(netSalesAmount('3000.00', '150.00')), 'PKR 2,850.00')
+  assert.equal(netSalesAmount('150.2', '150.25'), '-0.05')
+  assert.throws(() => netSalesAmount('invalid', '2.00'), /decimal strings/)
 })
 
 test('FR-48: ready-to-pay ids and age labels are short and null-safe', () => {

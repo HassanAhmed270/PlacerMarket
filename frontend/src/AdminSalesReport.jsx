@@ -3,6 +3,7 @@ import { api } from './lib/api.js'
 import { adminErrorMessage } from './lib/admin.js'
 import {
   formatPkr,
+  netSalesAmount,
   payoutOrderLabel,
   salesReportPeriodRange,
 } from './lib/payouts.js'
@@ -13,6 +14,7 @@ const PAGE_SIZE = 25
 const METRICS = [
   ['completedOrders', 'Orders completed', 'Completed orders by Pakistan business date. Cancelled orders are excluded.'],
   ['grossItemSales', 'Gross item sales', 'Original item-price snapshots; delivery fees and refunds are separate.'],
+  ['netSales', 'Net sales', 'Gross item sales minus refunds, calculated from the totals returned for this period.'],
   ['deliveryFees', 'Delivery fees', 'Original delivery-fee snapshots, shown separately from item sales.'],
   ['commissionEarned', 'Commission earned', 'Completed orders only; cancelled orders, full item refunds, and buyer-favor disputes are excluded. Partial refunds use the recorded settlement.'],
   ['commissionRealised', 'Commission realised', 'Earned commission for completed orders whose seller payout is paid.'],
@@ -183,7 +185,11 @@ export default function AdminSalesReport() {
         {METRICS.map(([key, label, help]) => (
           <article className="admin-sales-metric" key={key} title={help}>
             <h2>{label}</h2>
-            <strong>{key === 'completedOrders' ? report.totals[key] : formatPkr(report.totals[key])}</strong>
+            <strong>{key === 'completedOrders'
+              ? report.totals[key]
+              : formatPkr(key === 'netSales'
+                ? netSalesAmount(report.totals.grossItemSales, report.totals.refundsTotal)
+                : report.totals[key])}</strong>
             <p>{help}</p>
           </article>
         ))}

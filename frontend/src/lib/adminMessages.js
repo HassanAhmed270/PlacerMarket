@@ -20,3 +20,8 @@ export function validateAdminMessageDraft({ type, recipientId, audience, categor
 export function limitAdminMessageText(value, maxLength) {
   return Array.from(value).slice(0, maxLength).join('')
 }
+
+export function messageOrderLabel(orderId) {
+  if (typeof orderId !== 'string' || !orderId.trim()) return 'Order reference unavailable'
+  return `Order #${orderId.trim().slice(0, 8).toUpperCase()}`
+}

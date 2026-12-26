@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import WorkspaceFrame, { ErrorMessage } from './WorkspaceFrame.jsx'
 import { api } from './lib/api.js'
+import { messageOrderLabel } from './lib/adminMessages.js'
 import { getMessageErrorMessage } from './lib/seoValidation.js'
 import { POLL_INTERVALS, schedulePolling } from './lib/polling.js'
 import { formatPakistanDateTime } from './lib/pakistanTime.js'
@@ -38,7 +39,7 @@ function ProtectedCustomerWorkspace({ path, conversationId = '', teamThreadId = 
 
   if (path === '/favorites') return <FavoritesWorkspace />
   if (path === '/notifications') return <NotificationsWorkspace />
-  if (teamThreadId) return <TeamThreadWorkspace threadId={teamThreadId} />
+  if (teamThreadId) return <TeamThreadWorkspace key={teamThreadId} threadId={teamThreadId} />
   if (conversationId) return <ConversationWorkspace conversationId={conversationId} />
   return <InboxWorkspace />
 }
@@ -183,7 +184,7 @@ function InboxWorkspace() {
         {activeTab === 'conversations' && <>
         <ErrorMessage>{error}</ErrorMessage>
         {loading ? <p role="status">Loading your conversations…</p> : conversations.length === 0
-          ? <p role="status">Your conversations will appear here.</p>
+          ? <p className="customer-empty-state" role="status">Your conversations will appear here.</p>
           : <ul className="conversation-list">
             {conversations.map((conversation) => (
               <li key={conversation.id}>
@@ -202,7 +203,7 @@ function InboxWorkspace() {
           <ErrorMessage>{teamError}</ErrorMessage>
           {loading ? <p role="status">Loading Poshaak team messages…</p> : <>
             {!teamInbox.threads.length && !teamInbox.announcements.length
-              ? <p role="status">Messages from the Poshaak team will appear here.</p>
+              ? <p className="customer-empty-state" role="status">Messages from the Poshaak team will appear here.</p>
               : <ul className="conversation-list">
                 {teamInbox.threads.map((thread) => (
                   <li key={thread.id}>
@@ -240,6 +241,7 @@ function TeamThreadWorkspace({ threadId }) {
   const [messages, setMessages] = useState([])
   const [messageText, setMessageText] = useState('')
   const [error, setError] = useState('')
+  const [replyError, setReplyError] = useState('')
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
 
@@ -269,13 +271,15 @@ function TeamThreadWorkspace({ threadId }) {
     event.preventDefault()
     if (!messageText.trim() || sending) return
     setSending(true)
-    setError('')
+    setReplyError('')
     try {
       const result = await api.replyToTeamMessage(threadId, messageText)
       setMessages((current) => [...current, result])
       setMessageText('')
     } catch (cause) {
-      setError(cause.payload?.error || cause.message)
+      setReplyError(cause.status === 429
+        ? 'Please wait a moment before sending another reply.'
+        : cause.payload?.error || cause.message)
     } finally {
       setSending(false)
     }
@@ -285,26 +289,31 @@ function TeamThreadWorkspace({ threadId }) {
     <WorkspaceFrame>
       <section className="customer-workspace">
         <p className="eyebrow">Poshaak team</p>
-        <a href="/inbox">Back to inbox</a>
+        <a className="button button-secondary team-thread-link" href="/inbox">Back to inbox</a>
         {loading && <p role="status">Loading this thread…</p>}
         {error && <ErrorMessage>{error}</ErrorMessage>}
         {thread && <>
-          <h1>{thread.subject}</h1>
-          <p className="team-official-badge">Official Poshaak team</p>
-          {thread.orderId && <p>Related order: <a href={`/orders/${encodeURIComponent(thread.orderId)}`}>{thread.orderId}</a></p>}
+          <h1 className="team-thread-title">{thread.subject}</h1>
+          <p className="team-thread-meta">{formatPakistanDateTime(thread.createdAt)} · Official Poshaak team</p>
+          {thread.orderId && <p>Related order: <a className="button button-secondary team-thread-link" href={`/orders/${encodeURIComponent(thread.orderId)}`}>{messageOrderLabel(thread.orderId)}</a></p>}
           <ol className="thread-messages">
-            {messages.map((item) => (
-              <li key={item.id}>
-                {item.senderRole === 'admin' && <strong className="team-official-badge">Official Poshaak team</strong>}
+            {messages.map((item, index) => {
+              const isTeamMessage = item.senderRole === 'admin'
+              const previousIsTeamMessage = messages[index - 1]?.senderRole === 'admin'
+              return <li key={item.id} className={isTeamMessage ? 'is-team' : 'is-own'}>
+                {index === 0 || previousIsTeamMessage !== isTeamMessage
+                  ? <strong>{isTeamMessage ? 'Official Poshaak team' : 'You'}</strong>
+                  : null}
                 <p>{item.body}</p>
                 <time dateTime={item.createdAt}>{formatPakistanDateTime(item.createdAt)}</time>
               </li>
-            ))}
+            })}
           </ol>
-          <form onSubmit={sendReply}>
+          <form className="thread-composer" onSubmit={sendReply}>
             <label htmlFor="team-message-reply">Reply to Poshaak support</label>
-            <textarea id="team-message-reply" value={messageText} onChange={(event) => setMessageText(Array.from(event.target.value).slice(0, 2000).join(''))} required />
-            <button className="button button-primary" type="submit" disabled={sending || !messageText.trim()}>
+            <textarea id="team-message-reply" value={messageText} onChange={(event) => setMessageText(Array.from(event.target.value).slice(0, 2000).join(''))} rows={4} maxLength={4000} disabled={sending} required />
+            {replyError && <p className="thread-reply-error" role="alert">{replyError}</p>}
+            <button className="button button-primary" type="submit" aria-busy={sending} disabled={sending || !messageText.trim()}>
               {sending ? 'Sending…' : 'Send reply'}
             </button>
           </form>

@@ -34,6 +34,25 @@ export function formatPkr(amount) {
   return `PKR ${match[1]}${whole}${match[3] || ''}`
 }
 
+function toMinorUnits(amount) {
+  if (typeof amount !== 'string') {
+    throw new TypeError('Sales report amounts must be valid decimal strings with at most two decimal places.')
+  }
+  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(amount.trim())
+  if (!match) {
+    throw new TypeError('Sales report amounts must be valid decimal strings with at most two decimal places.')
+  }
+  const minorUnits = BigInt(match[2]) * 100n + BigInt((match[3] || '').padEnd(2, '0'))
+  return match[1] ? -minorUnits : minorUnits
+}
+
+export function netSalesAmount(grossItemSales, refundsTotal) {
+  const netMinorUnits = toMinorUnits(grossItemSales) - toMinorUnits(refundsTotal)
+  const sign = netMinorUnits < 0n ? '-' : ''
+  const absoluteAmount = netMinorUnits < 0n ? -netMinorUnits : netMinorUnits
+  return `${sign}${absoluteAmount / 100n}.${(absoluteAmount % 100n).toString().padStart(2, '0')}`
+}
+
 export function payoutMethodLabel(method) {
   return Object.hasOwn(PAYOUT_METHOD_LABELS, method) ? PAYOUT_METHOD_LABELS[method] : 'Method unavailable'
 }

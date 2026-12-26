@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from './lib/api.js'
 import { adminErrorMessage } from './lib/admin.js'
 import { isValidAuthenticatorCode, normalizeAuthenticatorCode } from './lib/payoutForm.js'
-import { limitAdminMessageText, validateAdminMessageDraft } from './lib/adminMessages.js'
+import { limitAdminMessageText, messageOrderLabel, validateAdminMessageDraft } from './lib/adminMessages.js'
 import { formatPakistanDateTime } from './lib/pakistanTime.js'
 
 const emptyDraft = {
@@ -37,6 +37,7 @@ export default function AdminMessages() {
   const [selectedAnnouncementId, setSelectedAnnouncementId] = useState('')
   const [announcementDetails, setAnnouncementDetails] = useState(null)
   const [reply, setReply] = useState('')
+  const [replyError, setReplyError] = useState('')
 
   const refresh = useCallback(async () => {
     setLoading(true)
@@ -206,13 +207,15 @@ export default function AdminMessages() {
     event.preventDefault()
     if (!selectedThreadId || !reply.trim() || pending) return
     setPending(true)
-    setError('')
+    setReplyError('')
     try {
       await api.replyToAdminMessageThread(selectedThreadId, reply)
       setReply('')
       setReload((current) => current + 1)
     } catch (cause) {
-      setError(adminErrorMessage(cause))
+      setReplyError(cause.status === 429
+        ? 'Please wait a moment before sending another reply.'
+        : adminErrorMessage(cause))
     } finally {
       setPending(false)
     }
@@ -327,10 +330,11 @@ export default function AdminMessages() {
           </div>
           {loading ? <p role="status">Loading messages…</p> : <>
             <h3>Direct threads</h3>
-            {inbox.threads.length === 0 ? <p>No direct threads.</p> : <ul className="admin-message-list">
+            {inbox.threads.length === 0 ? <p className="admin-message-empty" role="status">No direct threads.</p> : <ul className="admin-message-list">
               {inbox.threads.map((thread) => (
                 <li key={thread.id}>
                   <button type="button" onClick={() => {
+                    setReplyError('')
                     setSelectedThreadId(thread.id)
                     setSelectedAnnouncementId('')
                   }}>
@@ -343,10 +347,11 @@ export default function AdminMessages() {
               ))}
             </ul>}
             <h3>Announcements</h3>
-            {inbox.announcements.length === 0 ? <p>No announcements sent.</p> : <ul className="admin-message-list">
+            {inbox.announcements.length === 0 ? <p className="admin-message-empty" role="status">No announcements sent.</p> : <ul className="admin-message-list">
               {inbox.announcements.map((announcement) => (
                 <li key={announcement.id}>
                   <button type="button" onClick={() => {
+                    setReplyError('')
                     setSelectedAnnouncementId(announcement.id)
                     setSelectedThreadId('')
                   }}>
@@ -364,22 +369,30 @@ export default function AdminMessages() {
           {selectedThreadId && threadDetails && <>
             <p className="admin-eyebrow">Direct support thread</p>
             <h2>{threadDetails.thread.subject}</h2>
-            <p>{threadDetails.thread.recipientName} · {threadDetails.thread.recipientRole || 'account unavailable'}</p>
-            {threadDetails.thread.orderId && <p>Order: <a href={`/admin/orders/${encodeURIComponent(threadDetails.thread.orderId)}`}>{threadDetails.thread.orderId}</a></p>}
+            <p className="admin-message-thread-meta">
+              {threadDetails.thread.recipientName} · {threadDetails.thread.recipientRole || 'account unavailable'}
+              {' · '}{formatPakistanDateTime(threadDetails.thread.createdAt)}
+              {' · '}{threadDetails.thread.archivedAt ? 'Archived' : 'Open'}
+            </p>
+            {threadDetails.thread.orderId && <p>Related order: <a className="admin-button" href={`/admin/orders/${encodeURIComponent(threadDetails.thread.orderId)}`}>{messageOrderLabel(threadDetails.thread.orderId)}</a></p>}
             <ol className="admin-thread-messages">
-              {threadDetails.messages.map((item) => (
-                <li key={item.id}>
-                  <strong>{item.senderRole === 'admin' ? 'Official Poshaak team' : threadDetails.thread.recipientName}</strong>
+              {threadDetails.messages.map((item, index) => {
+                const isTeamMessage = item.senderRole === 'admin'
+                const previousIsTeamMessage = threadDetails.messages[index - 1]?.senderRole === 'admin'
+                return <li key={item.id} className={isTeamMessage ? 'is-team' : 'is-own'}>
+                  {(index === 0 || previousIsTeamMessage !== isTeamMessage) &&
+                    <strong>{isTeamMessage ? 'Official Poshaak team' : threadDetails.thread.recipientName}</strong>}
                   <p>{item.body}</p>
                   <time dateTime={item.createdAt}>{formatPakistanDateTime(item.createdAt)}</time>
                 </li>
-              ))}
+              })}
             </ol>
             {!threadDetails.thread.archivedAt && <form onSubmit={sendReply} className="admin-message-form">
               <label>Reply
-                <textarea value={reply} onChange={(event) => setReply(limitAdminMessageText(event.target.value, 2000))} required />
+                <textarea value={reply} onChange={(event) => setReply(limitAdminMessageText(event.target.value, 2000))} rows={4} maxLength={4000} disabled={pending} required />
               </label>
-              <button className="admin-button admin-button-primary" type="submit" disabled={pending || !reply.trim()}>Send reply</button>
+              {replyError && <p className="admin-error" role="alert">{replyError}</p>}
+              <button className="admin-button admin-button-primary" type="submit" aria-busy={pending} disabled={pending || !reply.trim()}>{pending ? 'Sending…' : 'Send reply'}</button>
             </form>}
             <button className="admin-button" type="button" onClick={archiveThread} disabled={pending || Boolean(threadDetails.thread.archivedAt)}>
               {threadDetails.thread.archivedAt ? 'Archived' : 'Archive thread'}
@@ -392,7 +405,7 @@ export default function AdminMessages() {
             <p>{announcementDetails.recipientCount} recipients · {formatPakistanDateTime(announcementDetails.createdAt)}</p>
             <p className="admin-message-plain-text">{announcementDetails.body}</p>
           </>}
-          {!selectedThreadId && !selectedAnnouncementId && <p>Select a thread or announcement to view it.</p>}
+          {!selectedThreadId && !selectedAnnouncementId && <p className="admin-message-empty" role="status">Select a thread or announcement to view it.</p>}
         </section>
       </div>
     </section>
