@@ -1582,7 +1582,7 @@ async function getSellerPayout(payoutId, getDisputeHoldStatus, getReservationOrd
   };
 }
 
-/** Validate a contact reveal against either party of the payout's linked order. */
+/** FR-68: validate a contact reveal against either party of the payout's linked order. */
 async function getAdminContactContext(client, payoutId, userId) {
   const { rows } = await client.query(
     'SELECT order_id, seller_id FROM seller_payouts WHERE id = $1::uuid',

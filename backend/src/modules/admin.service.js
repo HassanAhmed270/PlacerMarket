@@ -53,7 +53,7 @@ async function getSellerApplicationQueue(options) {
   return users.getSellerApplicationQueue(options);
 }
 
-/** Return a context-bound user contact and audit the reveal in users.service. */
+/** FR-68: return a context-bound user contact and audit the reveal in users.service. */
 async function revealAdminUserContact(userId, actorId, context) {
   return users.revealAdminContact(userId, actorId, context, {
     orderId: orders.getAdminContactContext,

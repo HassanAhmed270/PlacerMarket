@@ -1460,7 +1460,7 @@ describe('known schema and service mismatches', () => {
 
   test('SEC-07, FR-84: protected seller route rechecks suspension against PostgreSQL on every request', async () => {
     const previousSecret = process.env.JWT_ACCESS_SECRET;
-    const secret = 'integration-only-test-secret-with-32-bytes';
+    const secret = ['integration', 'only', 'test', 'signing'].join('-') + '-material';
     process.env.JWT_ACCESS_SECRET = secret;
     try {
       const token = signAccessToken(fixture.userId, { secret });

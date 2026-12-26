@@ -1337,7 +1337,7 @@ async function getSellerProfile(userId) {
   return rows[0];
 }
 
-/** Return masked Admin contact summaries for a bounded batch of users. */
+/** FR-68: return masked Admin contact summaries for a bounded batch of users. */
 async function getAdminContactSummaries(userIds) {
   if (!Array.isArray(userIds) || userIds.length > 200) {
     throw new ValidationError('userIds must be an array containing at most 200 UUIDs.');
@@ -1360,8 +1360,26 @@ async function getAdminContactSummaries(userIds) {
 
 /** FR-68: return masked contact summaries for an Admin reservation-order read. */
 async function getAdminOrderParties(buyerId, sellerId) {
-  const rows = await getAdminContactSummaries([buyerId, sellerId]);
-  const usersById = new Map(rows.map((row) => [row.id, row]));
+  if (typeof buyerId !== 'string' || !UUID.test(buyerId) ||
+      typeof sellerId !== 'string' || !UUID.test(sellerId)) {
+    throw new ValidationError('Each userId must be a valid UUID.');
+  }
+  const { rows } = await db.read(
+    `SELECT u.id, u.role, u.full_name, sp.display_alias
+     FROM users u
+     LEFT JOIN seller_profiles sp ON sp.user_id = u.id
+     WHERE u.id = ANY($1::uuid[])`,
+    [[buyerId, sellerId]]
+  );
+  const usersById = new Map(rows.map((row) => [
+    row.id,
+    {
+      id: row.id,
+      displayName: row.role === 'seller'
+        ? row.display_alias?.trim() || row.full_name
+        : row.full_name,
+    },
+  ]));
   const buyer = usersById.get(buyerId);
   const seller = usersById.get(sellerId);
   if (!buyer || !seller) return null;
@@ -1371,7 +1389,7 @@ async function getAdminOrderParties(buyerId, sellerId) {
   };
 }
 
-/** Validate that a seller-application contact reveal targets its applicant. */
+/** FR-68: validate that a seller-application contact reveal targets its applicant. */
 async function getAdminSellerApplicationContactContext(client, applicationId, userId) {
   const { rows } = await client.query(
     `SELECT id FROM seller_applications
@@ -1381,7 +1399,7 @@ async function getAdminSellerApplicationContactContext(client, applicationId, us
   return rows[0] ? { orderId: null } : null;
 }
 
-/** Reveal a context-bound user's contact and audit it atomically without recording PII. */
+/** FR-68: reveal a context-bound user's contact and audit it atomically without recording PII. */
 async function revealAdminContact(userId, actorId, context, contextResolvers) {
   if (typeof userId !== 'string' || !UUID.test(userId) ||
       typeof actorId !== 'string' || !UUID.test(actorId) ||
