@@ -63,6 +63,7 @@ describe('FR-79b migration support', () => {
         '045_account_deletion_requests.sql',
         '046_payout_proof_and_reveal.sql',
         '047_identity_verify_step_up.sql',
+        '048_admin_messages.sql',
     ]);
     expect(upSection('-- Up Migration\nCREATE TABLE x (id int);\n-- Down Migration\nDROP TABLE x;', 'sample.sql'))
       .toBe('CREATE TABLE x (id int);');
@@ -84,6 +85,22 @@ describe('FR-79b migration support', () => {
     expect(migration).toContain('refunds_manual_approval_identity');
     expect(migration).toContain('decided_at TIMESTAMPTZ');
     expect(generateSnapshot()).toContain('-- Migration: 025_manual_two_admin_refunds.sql');
+  });
+
+  test('FR-28: Admin messages use separate tables and add promotion opt-in and broadcast step-up', () => {
+    const migration = fs.readFileSync(
+      path.join(__dirname, '..', '..', 'db', 'migrations', '048_admin_messages.sql'),
+      'utf8'
+    );
+    expect(migration).toContain('marketing_opt_in BOOLEAN NOT NULL DEFAULT false');
+    expect(migration).toContain("'message.broadcast'");
+    expect(migration).toContain('CREATE TABLE admin_announcements');
+    expect(migration).toContain('CREATE TABLE admin_announcement_recipients');
+    expect(migration).toContain('CREATE TABLE admin_message_threads');
+    expect(migration).toContain('CREATE TABLE admin_messages');
+    expect(migration).toContain('CREATE TABLE admin_message_email_throttles');
+    expect(migration).not.toMatch(/ALTER TABLE (conversations|messages)\b/i);
+    expect(generateSnapshot()).toContain('-- Migration: 048_admin_messages.sql');
   });
 
   test('FR-69: manual refund queue has an index for descending request-time keyset pagination', () => {

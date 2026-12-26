@@ -201,6 +201,16 @@ router.get('/me', requireAuth, async (req, res) => {
   res.set('Cache-Control', 'private, no-store').json(await users.getCurrentUser(req.user.id)); // FR-03
 });
 
+router.patch('/me/marketing-opt-in', requireAuth, limiters.marketingOptIn, async (req, res) => {
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) ||
+      Object.keys(req.body).some((key) => key !== 'marketingOptIn') ||
+      typeof req.body.marketingOptIn !== 'boolean') {
+    throw new ValidationError('marketingOptIn must be a boolean.');
+  }
+  res.set('Cache-Control', 'private, no-store')
+    .json(await users.updateMarketingOptIn(req.user.id, req.body.marketingOptIn)); // FR-28
+});
+
 router.get('/me/payouts', requireAuth, requireSeller, limiters.payments, async (req, res) => {
   if (Object.keys(req.query).some((key) => key !== 'before')) {
     throw new ValidationError('Only the before payout cursor is accepted.');

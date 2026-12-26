@@ -148,7 +148,7 @@ describe('SEC-24: real Admin routes enforce adminOps rate limits', () => {
     }
   });
 
-  test('SEC-24: GET refunds, manual refund request, payout release, and delivery update return 429', async () => {
+  test('SEC-24: Admin operational routes, including messages, return 429', async () => {
     const refundsIp = '198.51.100.31';
     await resetLimiterCounters(refundsIp);
     await primeAdminAccount(refundsIp);
@@ -189,6 +189,11 @@ describe('SEC-24: real Admin routes enforce adminOps rate limits', () => {
       'patch',
       `/api/admin/orders/${crypto.randomUUID()}/delivery`
     ).send({ status: 'handed_to_delivery' }).expect(429);
+
+    const messagesIp = '198.51.100.36';
+    await resetLimiterCounters(messagesIp);
+    await primeAdminAccount(messagesIp);
+    await getAdmin(messagesIp, 'get', '/api/admin/messages').expect(429);
   });
 
   test('SEC-24: a Moderator receives 403 without consuming the Admin account quota', async () => {

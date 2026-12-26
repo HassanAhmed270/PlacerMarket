@@ -25,6 +25,7 @@ module.exports = {
   OFFER_COUNTERED: 'offer.countered', // FR-29
   OFFER_ACCEPTED: 'offer.accepted', // FR-29
   MESSAGE_SENT: 'message.sent', // FR-28
+  ADMIN_MESSAGE_EMAIL_CHECK: 'admin_message.email_check', // FR-28
 
   // Module 6: Orders
   ORDER_STATUS_CHANGED: 'order.status_changed', // FR-33

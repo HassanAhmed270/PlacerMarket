@@ -219,6 +219,43 @@ describe('FR-77d: notification event listeners enqueue durable jobs', () => {
     });
   });
 
+  test('FR-28: direct Admin messages enqueue a generic unread email with an inbox link', async () => {
+    const previousSecret = process.env.EMAIL_QUEUE_ENCRYPTION_SECRET;
+    process.env.EMAIL_QUEUE_ENCRYPTION_SECRET = 'test-email-queue-encryption-secret-material';
+    const transactionDb = { executeSql: jest.fn()
+      .mockResolvedValueOnce({ rows: [{
+        message_id: 'message-1',
+        thread_id: 'thread-1',
+        email: 'buyer@example.test',
+      }] })
+      .mockResolvedValueOnce({ rows: [{ thread_id: 'thread-1' }] }) };
+    try {
+      await notifications.processNotificationJob({
+        eventName: events.ADMIN_MESSAGE_EMAIL_CHECK,
+        payload: { threadId: 'thread-1', messageId: 'message-1' },
+      }, transactionDb);
+
+      expect(queue.enqueue).toHaveBeenCalledWith('email', expect.objectContaining({
+        encryptedPayload: expect.any(Object),
+      }), expect.objectContaining({
+        idempotencyKey: 'admin-message-email:thread-1:message-1',
+        orderingKey: 'admin-message-email-delivery:thread-1',
+        transaction: transactionDb,
+      }));
+      const { encryptedPayload } = queue.enqueue.mock.calls[0][1];
+      const email = decryptEmailPayload(encryptedPayload, process.env.EMAIL_QUEUE_ENCRYPTION_SECRET);
+      expect(email).toEqual({
+        to: 'buyer@example.test',
+        subject: 'You have a new message from Poshaak',
+        text: expect.stringContaining('/inbox/team/thread-1'),
+      });
+      expect(email.text).not.toContain('message body');
+    } finally {
+      if (previousSecret === undefined) delete process.env.EMAIL_QUEUE_ENCRYPTION_SECRET;
+      else process.env.EMAIL_QUEUE_ENCRYPTION_SECRET = previousSecret;
+    }
+  });
+
   test('SEC-12: an unread message queues one generic email with no message text', async () => {
     const previousEmailKey = process.env.EMAIL_QUEUE_ENCRYPTION_SECRET;
     process.env.EMAIL_QUEUE_ENCRYPTION_SECRET = 'test-email-queue-key-material-over-32-bytes';

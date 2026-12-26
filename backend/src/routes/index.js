@@ -13,6 +13,7 @@ const routeMounts = [
   ['/discovery', require('./discovery.routes')],
   ['/reviews', require('./reviews.routes')],
   ['/negotiation', require('./negotiation.routes')],
+  ['/team-messages', require('./teamMessages.routes')],
   ['/orders', require('./escrowPayments.routes')],
   ['/orders', require('./orders.routes')],
   ['/payments', require('./payments.routes')],

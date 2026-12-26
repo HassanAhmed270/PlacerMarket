@@ -79,6 +79,17 @@ const PAYOUT_ADMIN_ONLY_PATHS = [
   { method: 'post', path: '/api/admin/held-funds/x/decision' },
   { method: 'post', path: '/api/admin/sellers/x/verify-identity' },
 ];
+const ADMIN_MESSAGE_PATHS = [
+  ['get', '/api/admin/messages'],
+  ['post', '/api/admin/messages/recipients/search'],
+  ['get', '/api/admin/messages/announcement-count'],
+  ['post', '/api/admin/messages/direct'],
+  ['post', '/api/admin/messages/announcements'],
+  ['get', '/api/admin/messages/threads/x'],
+  ['post', '/api/admin/messages/threads/x/replies'],
+  ['patch', '/api/admin/messages/threads/x/archive'],
+  ['get', '/api/admin/messages/announcements/x'],
+];
 
 beforeAll(() => jest.spyOn(console, 'error').mockImplementation(() => {})); // errorHandler logs 5xx
 afterAll(() => console.error.mockRestore());
@@ -120,6 +131,13 @@ describe('admin routes: permission gates at the route layer', () => {
     for (const role of ['buyer', 'seller', 'moderator']) {
       const res = await request(appAs(role))[method](path).send({});
       expect(res.status).toBe(403);
+    }
+  });
+
+  test.each(ADMIN_MESSAGE_PATHS)('FR-28: buyer, seller, and moderator are blocked from Admin messages %s %s', async (method, path) => {
+    for (const role of ['buyer', 'seller', 'moderator']) {
+      const response = await request(appAs(role))[method](path).send({});
+      expect(response.status).toBe(403);
     }
   });
 

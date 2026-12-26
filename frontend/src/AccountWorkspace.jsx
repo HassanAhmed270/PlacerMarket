@@ -27,6 +27,7 @@ function AccountWorkspace({ onSignOut }) {
     authenticatorCode: '',
   })
   const [me, setMe] = useState(null)
+  const [marketingOptInBusy, setMarketingOptInBusy] = useState(false)
   const [cities, setCities] = useState([])
   const [meState, setMeState] = useState('loading')
   const [citiesState, setCitiesState] = useState('loading')
@@ -115,6 +116,22 @@ function AccountWorkspace({ onSignOut }) {
       setCityError(cause.payload?.error || cause.message || 'We could not update your city.')
     } finally {
       setCityBusy(false)
+    }
+  }
+
+  async function changeMarketingPreference(event) {
+    const marketingOptIn = event.currentTarget.checked
+    setMarketingOptInBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      const result = await api.setMarketingOptIn(marketingOptIn)
+      setMe((current) => ({ ...current, ...result }))
+      setMessage('Your offers and news preference has been updated.')
+    } catch (cause) {
+      setError(cause.payload?.error || cause.message || 'We could not update this preference.')
+    } finally {
+      setMarketingOptInBusy(false)
     }
   }
 
@@ -234,6 +251,20 @@ function AccountWorkspace({ onSignOut }) {
       {message && <p className="auth-notice" role="status">{message}</p>}
       {error && <p className="auth-error" role="alert">{error}</p>}
       {error.toLowerCase().includes('sign in again to set up your authenticator') && <button className="button button-secondary" type="button" onClick={onSignOut}>Sign in again</button>}
+
+      <section className="workspace-card" aria-labelledby="marketing-preference-title">
+        <p className="eyebrow">Messages from Poshaak</p><h2 id="marketing-preference-title">Offers and news</h2>
+        {meState === 'loading' && <p role="status">Loading your preference…</p>}
+        {meState === 'ready' && <label>
+          <input
+            type="checkbox"
+            checked={Boolean(me.marketingOptIn)}
+            onChange={changeMarketingPreference}
+            disabled={marketingOptInBusy}
+          />
+          Offers and news from Poshaak
+        </label>}
+      </section>
 
       <section id="your-city" className="workspace-card" aria-labelledby="your-city-title">
         <p className="eyebrow">Account location</p><h2 id="your-city-title">Your city</h2>

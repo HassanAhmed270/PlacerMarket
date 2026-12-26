@@ -7,7 +7,7 @@ import { formatPakistanDateTime } from './lib/pakistanTime.js'
 import { humanizeError } from './lib/humanizeError.js'
 import { useToast } from './components/toastContext.js'
 
-function ProtectedCustomerWorkspace({ path, conversationId = '' }) {
+function ProtectedCustomerWorkspace({ path, conversationId = '', teamThreadId = '' }) {
   const [state, setState] = useState(() => api.isAuthenticated() ? 'ready' : 'checking')
   const [error, setError] = useState('')
 
@@ -38,6 +38,7 @@ function ProtectedCustomerWorkspace({ path, conversationId = '' }) {
 
   if (path === '/favorites') return <FavoritesWorkspace />
   if (path === '/notifications') return <NotificationsWorkspace />
+  if (teamThreadId) return <TeamThreadWorkspace threadId={teamThreadId} />
   if (conversationId) return <ConversationWorkspace conversationId={conversationId} />
   return <InboxWorkspace />
 }
@@ -109,21 +110,29 @@ function FavoritesWorkspace() {
 
 function InboxWorkspace() {
   const [conversations, setConversations] = useState([])
+  const [teamInbox, setTeamInbox] = useState({ threads: [], announcements: [], unreadCount: 0 })
+  const [activeTab, setActiveTab] = useState('conversations')
   const [error, setError] = useState('')
+  const [teamError, setTeamError] = useState('')
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(true)
 
   const refresh = useCallback(async () => {
-    try {
-      const result = await api.getConversationInbox()
-      setConversations(result.conversations || [])
-      setUnreadCount((result.conversations || []).reduce((total, item) => total + Number(item.unread_count || 0), 0))
+    const [conversationResult, teamResult] = await Promise.allSettled([
+      api.getConversationInbox(),
+      api.getTeamMessageInbox(),
+    ])
+    if (conversationResult.status === 'fulfilled') {
+      const items = conversationResult.value.conversations || []
+      setConversations(items)
+      setUnreadCount(items.reduce((total, item) => total + Number(item.unread_count || 0), 0))
       setError('')
-    } catch (cause) {
-      setError(cause.payload?.error || cause.message)
-    } finally {
-      setLoading(false)
-    }
+    } else setError(conversationResult.reason.payload?.error || conversationResult.reason.message)
+    if (teamResult.status === 'fulfilled') {
+      setTeamInbox(teamResult.value)
+      setTeamError('')
+    } else setTeamError(teamResult.reason.payload?.error || teamResult.reason.message)
+    setLoading(false)
   }, [])
 
   useEffect(() => {
@@ -135,11 +144,43 @@ function InboxWorkspace() {
     }
   }, [refresh])
 
+  async function markAnnouncementRead(announcementId) {
+    try {
+      await api.markTeamAnnouncementRead(announcementId)
+      setTeamInbox((current) => ({
+        ...current,
+        unreadCount: Math.max(0, current.unreadCount - 1),
+        announcements: current.announcements.map((item) =>
+          item.id === announcementId ? { ...item, readAt: item.readAt || new Date().toISOString() } : item),
+      }))
+    } catch (cause) {
+      setTeamError(cause.payload?.error || cause.message)
+    }
+  }
+
+  async function contactSupport(announcementId) {
+    try {
+      const result = await api.openAnnouncementSupportThread(announcementId)
+      window.location.assign(`/inbox/team/${encodeURIComponent(result.threadId)}`)
+    } catch (cause) {
+      setTeamError(cause.payload?.error || cause.message)
+    }
+  }
+
   return (
     <WorkspaceFrame>
       <section className="customer-workspace">
         <p className="eyebrow">Messages</p><h1>Inbox</h1>
         <p className="customer-unread" aria-live="polite">{unreadCount} unread message{unreadCount === 1 ? '' : 's'} · updates every 60 seconds</p>
+        <div role="tablist" aria-label="Inbox message types">
+          <button type="button" role="tab" aria-selected={activeTab === 'conversations'} onClick={() => setActiveTab('conversations')}>
+            Conversations
+          </button>
+          <button type="button" role="tab" aria-selected={activeTab === 'team'} onClick={() => setActiveTab('team')}>
+            Poshaak team{teamInbox.unreadCount ? ` (${teamInbox.unreadCount})` : ''}
+          </button>
+        </div>
+        {activeTab === 'conversations' && <>
         <ErrorMessage>{error}</ErrorMessage>
         {loading ? <p role="status">Loading your conversations…</p> : conversations.length === 0
           ? <p role="status">Your conversations will appear here.</p>
@@ -156,6 +197,118 @@ function InboxWorkspace() {
               </li>
             ))}
           </ul>}
+        </>}
+        {activeTab === 'team' && <>
+          <ErrorMessage>{teamError}</ErrorMessage>
+          {loading ? <p role="status">Loading Poshaak team messages…</p> : <>
+            {!teamInbox.threads.length && !teamInbox.announcements.length
+              ? <p role="status">Messages from the Poshaak team will appear here.</p>
+              : <ul className="conversation-list">
+                {teamInbox.threads.map((thread) => (
+                  <li key={thread.id}>
+                    <a href={`/inbox/team/${encodeURIComponent(thread.id)}`}>
+                      <span className="conversation-title">{thread.subject}</span>
+                      <span className="team-official-badge">Official Poshaak team</span>
+                      {thread.lastMessageBody && <span className="conversation-preview">{thread.lastMessageBody}</span>}
+                      <span>{thread.unreadCount ? `${thread.unreadCount} unread` : 'No unread messages'}</span>
+                    </a>
+                    <time dateTime={thread.updatedAt}>{formatPakistanDateTime(thread.updatedAt)}</time>
+                  </li>
+                ))}
+                {teamInbox.announcements.map((announcement) => (
+                  <li key={announcement.id}>
+                    <div>
+                      <span className="conversation-title">{announcement.subject}</span>
+                      <span className="team-official-badge">Official Poshaak team</span>
+                      <p className="team-message-body">{announcement.body}</p>
+                      {!announcement.readAt && <button className="text-button" type="button" onClick={() => markAnnouncementRead(announcement.id)}>Mark as read</button>}
+                      <button className="text-button" type="button" onClick={() => contactSupport(announcement.id)}>Contact support</button>
+                    </div>
+                    <time dateTime={announcement.createdAt}>{formatPakistanDateTime(announcement.createdAt)}</time>
+                  </li>
+                ))}
+              </ul>}
+          </>}
+        </>}
+      </section>
+    </WorkspaceFrame>
+  )
+}
+
+function TeamThreadWorkspace({ threadId }) {
+  const [thread, setThread] = useState(null)
+  const [messages, setMessages] = useState([])
+  const [messageText, setMessageText] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [sending, setSending] = useState(false)
+
+  const refresh = useCallback(async () => {
+    try {
+      const result = await api.getTeamMessageThread(threadId)
+      setThread(result.thread)
+      setMessages(result.messages || [])
+      setError('')
+    } catch (cause) {
+      setError(cause.payload?.error || cause.message)
+    } finally {
+      setLoading(false)
+    }
+  }, [threadId])
+
+  useEffect(() => {
+    const timer = window.setTimeout(refresh, 0)
+    const stopPolling = schedulePolling(refresh, POLL_INTERVALS.openChat)
+    return () => {
+      window.clearTimeout(timer)
+      stopPolling()
+    }
+  }, [refresh])
+
+  async function sendReply(event) {
+    event.preventDefault()
+    if (!messageText.trim() || sending) return
+    setSending(true)
+    setError('')
+    try {
+      const result = await api.replyToTeamMessage(threadId, messageText)
+      setMessages((current) => [...current, result])
+      setMessageText('')
+    } catch (cause) {
+      setError(cause.payload?.error || cause.message)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <WorkspaceFrame>
+      <section className="customer-workspace">
+        <p className="eyebrow">Poshaak team</p>
+        <a href="/inbox">Back to inbox</a>
+        {loading && <p role="status">Loading this thread…</p>}
+        {error && <ErrorMessage>{error}</ErrorMessage>}
+        {thread && <>
+          <h1>{thread.subject}</h1>
+          <p className="team-official-badge">Official Poshaak team</p>
+          {thread.orderId && <p>Related order: <a href={`/orders/${encodeURIComponent(thread.orderId)}`}>{thread.orderId}</a></p>}
+          <ol className="thread-messages">
+            {messages.map((item) => (
+              <li key={item.id}>
+                {item.senderRole === 'admin' && <strong className="team-official-badge">Official Poshaak team</strong>}
+                <p>{item.body}</p>
+                <time dateTime={item.createdAt}>{formatPakistanDateTime(item.createdAt)}</time>
+              </li>
+            ))}
+          </ol>
+          <form onSubmit={sendReply}>
+            <label htmlFor="team-message-reply">Reply to Poshaak support</label>
+            <textarea id="team-message-reply" value={messageText} onChange={(event) => setMessageText(Array.from(event.target.value).slice(0, 2000).join(''))} required />
+            <button className="button button-primary" type="submit" disabled={sending || !messageText.trim()}>
+              {sending ? 'Sending…' : 'Send reply'}
+            </button>
+          </form>
+        </>}
       </section>
     </WorkspaceFrame>
   )
