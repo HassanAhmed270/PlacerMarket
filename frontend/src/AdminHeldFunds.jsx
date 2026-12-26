@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './lib/api.js'
+import { AdminContactDisclosure } from './AdminLayout.jsx'
 import { adminErrorMessage, formatAdminDate } from './lib/admin.js'
 import { formatPkr, validateHeldDecision } from './lib/payouts.js'
 
@@ -120,7 +121,20 @@ export default function AdminHeldFunds() {
               <h2>Held funds record</h2>
               <dl className="admin-data-grid">
                 <div><dt>Order</dt><dd><a href={`/admin/orders/${encodeURIComponent(held.order_id)}`}>{held.order_id}</a></dd></div>
-                <div><dt>Seller ID</dt><dd>{held.seller_id}</dd></div>
+                <div><dt>Seller</dt><dd><AdminContactDisclosure
+                  userId={held.seller?.id}
+                  displayName={held.seller?.displayName}
+                  emailMasked={held.seller?.emailMasked}
+                  phoneMasked={held.seller?.phoneMasked}
+                  context={{ orderId: held.order_id }}
+                /></dd></div>
+                <div><dt>Buyer</dt><dd><AdminContactDisclosure
+                  userId={held.buyer?.id}
+                  displayName={held.buyer?.displayName}
+                  emailMasked={held.buyer?.emailMasked}
+                  phoneMasked={held.buyer?.phoneMasked}
+                  context={{ orderId: held.order_id }}
+                /></dd></div>
                 <div><dt>Amount</dt><dd>{formatPkr(held.amount)}</dd></div>
                 <div><dt>State</dt><dd>{fieldValue(held.state)}</dd></div>
                 <div><dt>Held at</dt><dd>{formatAdminDate(held.held_at)}</dd></div>

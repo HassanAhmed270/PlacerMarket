@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './lib/api.js'
+import { AdminContactDisclosure } from './AdminLayout.jsx'
 import {
   adminErrorMessage,
   adminStatusLabel,
@@ -11,7 +12,7 @@ import {
 
 const DISPUTE_STATUSES = ['open', 'seller_responded', 'resolved_refund', 'resolved_release']
 
-export default function AdminDisputes({ canResolve = true }) {
+export default function AdminDisputes({ canResolve = true, canRevealContact = true }) {
   const [status, setStatus] = useState('')
   const [disputes, setDisputes] = useState([])
   const [loading, setLoading] = useState(true)
@@ -67,6 +68,7 @@ export default function AdminDisputes({ canResolve = true }) {
               key={dispute.id}
               dispute={dispute}
               canResolve={canResolve}
+              canRevealContact={canRevealContact}
               onError={setError}
               onResolved={reloadDisputes}
               onResolutionNotice={setResolutionNotice}
@@ -77,7 +79,7 @@ export default function AdminDisputes({ canResolve = true }) {
   )
 }
 
-function DisputeRow({ dispute, canResolve, onError, onResolved, onResolutionNotice }) {
+function DisputeRow({ dispute, canResolve, canRevealContact, onError, onResolved, onResolutionNotice }) {
   const [evidence, setEvidence] = useState(null)
   const [evidenceLoading, setEvidenceLoading] = useState(false)
   const [pending, setPending] = useState(false)
@@ -189,6 +191,22 @@ function DisputeRow({ dispute, canResolve, onError, onResolved, onResolutionNoti
     <article className="admin-card admin-row">
       <h2>{adminStatusLabel(dispute.status)}</h2>
       <p><a href={`/admin/orders/${encodeURIComponent(orderId || '')}`}>Open order</a> · Filed {formatAdminDate(dispute.created_at || dispute.createdAt)}</p>
+      {canRevealContact && dispute.buyer && <AdminContactDisclosure
+        userId={dispute.buyer.id}
+        displayName={dispute.buyer.displayName}
+        emailMasked={dispute.buyer.emailMasked}
+        phoneMasked={dispute.buyer.phoneMasked}
+        context={{ disputeId: dispute.id }}
+        canReveal={canRevealContact}
+      />}
+      {canRevealContact && dispute.seller && <AdminContactDisclosure
+        userId={dispute.seller.id}
+        displayName={dispute.seller.displayName}
+        emailMasked={dispute.seller.emailMasked}
+        phoneMasked={dispute.seller.phoneMasked}
+        context={{ disputeId: dispute.id }}
+        canReveal={canRevealContact}
+      />}
       {buyerReason && <p><strong>Buyer's reason:</strong> {buyerReason}</p>}
       {sellerResponse && <p><strong>Seller's response:</strong> {sellerResponse}{sellerRespondedAt ? ` (${formatAdminDate(sellerRespondedAt)})` : ''}</p>}
       <button className="admin-button" type="button" onClick={toggleEvidence} disabled={evidenceLoading}>

@@ -95,6 +95,27 @@ test('FR-48: sales report export sends a fresh step-up grant in an authenticated
   assert.equal(call.url.includes('fresh-step-up-grant'), false)
 })
 
+test('CT1: Admin contact reveal posts only the user and record context', async () => {
+  let call
+  const client = createApiClient({
+    baseUrl: 'https://api.example.test/api',
+    fetchImpl: async (url, options) => {
+      call = { url, options }
+      return { ok: true, status: 200, json: async () => ({ userId: 'buyer-1' }) }
+    },
+  })
+  client.setAccessToken('memory-only-admin-token')
+  await client.revealAdminUserContact('buyer-1', { orderId: 'order-1' })
+
+  assert.equal(call.url, 'https://api.example.test/api/admin/users/contact-reveal')
+  assert.equal(call.options.method, 'POST')
+  assert.deepEqual(JSON.parse(call.options.body), {
+    userId: 'buyer-1',
+    context: { orderId: 'order-1' },
+  })
+  assert.equal(call.options.headers.Authorization, 'Bearer memory-only-admin-token')
+})
+
 test('public discovery responses are cached while personal API responses are not', async () => {
   const calls = []
   const client = createApiClient({

@@ -1560,7 +1560,10 @@ async function getSellerPayout(payoutId, getDisputeHoldStatus, getReservationOrd
     users.getAdminSellerPayoutSummary(row.seller_id),
   ]);
   if (!order) throw new NotFoundError('order', row.order_id);
-  const reservation = await reservations.getAdminOrderReservationSnapshot(order.reservation_id);
+  const [reservation, parties] = await Promise.all([
+    reservations.getAdminOrderReservationSnapshot(order.reservation_id),
+    users.getAdminOrderParties(order.buyer_id, order.seller_id),
+  ]);
   const refundStatus = await escrowPayments.getPayoutRefundStatus(
     db,
     row.order_id,
@@ -1572,10 +1575,22 @@ async function getSellerPayout(payoutId, getDisputeHoldStatus, getReservationOrd
   return {
     ...formatPayoutRow({ ...row, dispute_hold: disputeHold }),
     sellerPayoutDetails,
+    parties,
     canRevealDetails: row.status === 'initiated' && payoutActionable &&
       sellerPayoutDetails.configured && !sellerPayoutDetails.needsUpdate,
     canUploadProof: row.status === 'paid' && payoutActionable && !row.proof_key,
   };
+}
+
+/** Validate a contact reveal against either party of the payout's linked order. */
+async function getAdminContactContext(client, payoutId, userId) {
+  const { rows } = await client.query(
+    'SELECT order_id, seller_id FROM seller_payouts WHERE id = $1::uuid',
+    [payoutId]
+  );
+  if (!rows[0]) return null;
+  const orderContext = await orders.getAdminContactContext(client, rows[0].order_id, userId);
+  return orderContext?.sellerId === rows[0].seller_id ? orderContext : null;
 }
 
 /** FR-48: export a capped, step-up-protected payout CSV without account details. */
@@ -1708,6 +1723,7 @@ module.exports = {
   retryPayout,
   listSellerPayouts,
   getSellerPayout,
+  getAdminContactContext,
   getAdminSalesReport,
   exportAdminSalesReportCsv,
   exportSellerPayoutsCsv,

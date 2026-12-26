@@ -49,6 +49,38 @@ const STEP_UP_ACTIONS = Object.freeze([
   'commission.update', 'payout.reveal', 'identity.verify',
 ]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const ADMIN_CONTACT_CONTEXTS = new Set(['orderId', 'disputeId', 'payoutId', 'applicationId']);
+
+function maskAdminEmail(email) {
+  if (typeof email !== 'string' || !email.trim()) return null;
+  const normalized = email.trim();
+  const separator = normalized.lastIndexOf('@');
+  if (separator < 1 || separator === normalized.length - 1) return '***';
+  return `${normalized[0]}***${normalized.slice(separator)}`;
+}
+
+function maskAdminPhone(phone) {
+  if (typeof phone !== 'string' || !phone.trim()) return null;
+  const normalized = phone.trim();
+  const digits = normalized.replace(/\D/g, '');
+  if (!digits) return null;
+  const hasCountryPrefix = normalized.startsWith('+');
+  const prefixDigits = hasCountryPrefix && digits.length > 5 ? digits.slice(0, 2) : '';
+  const suffix = digits.slice(-3);
+  const hiddenCount = Math.max(3, digits.length - prefixDigits.length - suffix.length);
+  return `${hasCountryPrefix ? '+' : ''}${prefixDigits}${'•'.repeat(hiddenCount)}${suffix}`;
+}
+
+function formatAdminContactSummary(user) {
+  return {
+    id: user.id,
+    displayName: user.role === 'seller'
+      ? user.display_alias?.trim() || user.full_name
+      : user.full_name,
+    emailMasked: maskAdminEmail(user.email),
+    phoneMasked: maskAdminPhone(user.phone),
+  };
+}
 
 function refreshPolicy(role) {
   const limits = getSecurityLimits();
@@ -1061,12 +1093,12 @@ async function reviewSellerApplication(applicationId, { decision, reason, review
 }
 
 /** FR-07b: the review queue itself — UI places this under Admin -> Users, this is just the data. */
-async function getSellerApplicationQueue({ status = 'pending' } = {}) {
+async function getSellerApplicationQueue({ status = 'pending', includeAdminContacts = false } = {}) {
   if (!['pending', 'approved', 'rejected'].includes(status)) {
     throw new ValidationError('status must be pending, approved, or rejected');
   }
   const { rows } = await db.query(
-    `SELECT sa.*, u.full_name, u.phone, u.city_id, c.name AS city_name,
+    `SELECT sa.*, u.full_name, ${includeAdminContacts ? 'u.email, u.phone,' : ''} u.city_id, c.name AS city_name,
             COALESCE(sp.id_verified, false) AS "idVerified",
             sp.verified_at AS "verifiedAt",
             verifier.full_name AS "verifiedBy"
@@ -1079,7 +1111,12 @@ async function getSellerApplicationQueue({ status = 'pending' } = {}) {
      ORDER BY sa.created_at ASC`,
     [status]
   );
-  return rows;
+  if (!includeAdminContacts) return rows;
+  return rows.map(({ email, phone, ...application }) => ({
+    ...application,
+    emailMasked: maskAdminEmail(email),
+    phoneMasked: maskAdminPhone(phone),
+  }));
 }
 
 /** FR-06, FR-07a: return the current user's latest application status. */
@@ -1227,26 +1264,99 @@ async function getSellerProfile(userId) {
   return rows[0];
 }
 
-/** FR-68: return only party ids and display names for an Admin reservation-order read. */
-async function getAdminOrderParties(buyerId, sellerId) {
+/** Return masked Admin contact summaries for a bounded batch of users. */
+async function getAdminContactSummaries(userIds) {
+  if (!Array.isArray(userIds) || userIds.length > 200) {
+    throw new ValidationError('userIds must be an array containing at most 200 UUIDs.');
+  }
+  for (const userId of userIds) {
+    if (typeof userId !== 'string' || !UUID.test(userId)) {
+      throw new ValidationError('Each userId must be a valid UUID.');
+    }
+  }
+  if (!userIds.length) return [];
   const { rows } = await db.read(
-    `SELECT u.id, u.full_name, sp.display_alias
+    `SELECT u.id, u.role, u.full_name, u.email, u.phone, sp.display_alias
      FROM users u
      LEFT JOIN seller_profiles sp ON sp.user_id = u.id
      WHERE u.id = ANY($1::uuid[])`,
-    [[buyerId, sellerId]]
+    [userIds]
   );
+  return rows.map(formatAdminContactSummary);
+}
+
+/** FR-68: return masked contact summaries for an Admin reservation-order read. */
+async function getAdminOrderParties(buyerId, sellerId) {
+  const rows = await getAdminContactSummaries([buyerId, sellerId]);
   const usersById = new Map(rows.map((row) => [row.id, row]));
   const buyer = usersById.get(buyerId);
   const seller = usersById.get(sellerId);
   if (!buyer || !seller) return null;
   return {
-    buyer: { id: buyer.id, displayName: buyer.full_name },
-    seller: {
-      id: seller.id,
-      displayName: seller.display_alias?.trim() || seller.full_name,
-    },
+    buyer,
+    seller,
   };
+}
+
+/** Validate that a seller-application contact reveal targets its applicant. */
+async function getAdminSellerApplicationContactContext(client, applicationId, userId) {
+  const { rows } = await client.query(
+    `SELECT id FROM seller_applications
+     WHERE id = $1::uuid AND user_id = $2::uuid`,
+    [applicationId, userId]
+  );
+  return rows[0] ? { orderId: null } : null;
+}
+
+/** Reveal a context-bound user's contact and audit it atomically without recording PII. */
+async function revealAdminContact(userId, actorId, context, contextResolvers) {
+  if (typeof userId !== 'string' || !UUID.test(userId) ||
+      typeof actorId !== 'string' || !UUID.test(actorId) ||
+      !context || typeof context !== 'object' || Array.isArray(context)) {
+    throw new ValidationError('A user UUID and contact context are required.');
+  }
+  const contextEntries = Object.entries(context);
+  if (contextEntries.length !== 1) {
+    throw new ValidationError('Exactly one contact context is required.');
+  }
+  const [contextType, contextId] = contextEntries[0];
+  if (!ADMIN_CONTACT_CONTEXTS.has(contextType) ||
+      typeof contextId !== 'string' || !UUID.test(contextId) ||
+      !contextResolvers || typeof contextResolvers[contextType] !== 'function') {
+    throw new ValidationError('A valid order, dispute, payout, or application context is required.');
+  }
+
+  return db.withTransaction(async (client) => {
+    const recordContext = await contextResolvers[contextType](client, contextId, userId);
+    if (!recordContext) {
+      throw new ForbiddenError('The requested user is not a party to this record.');
+    }
+    const { rows } = await client.query(
+      `SELECT u.id, u.full_name, u.email, u.phone, u.role, sp.display_alias
+       FROM users u
+       LEFT JOIN seller_profiles sp ON sp.user_id = u.id
+       WHERE u.id = $1::uuid AND u.deleted_at IS NULL`,
+      [userId]
+    );
+    const target = rows[0];
+    if (!target) throw new NotFoundError('active user', userId);
+
+    await moneyAudit.recordMoneyAuditEvent(client, {
+      actorId,
+      action: 'admin_contact_revealed',
+      orderId: recordContext.orderId || null,
+      metadata: { targetUserId: userId, contextType, contextId },
+    });
+
+    return {
+      userId: target.id,
+      displayName: target.role === 'seller'
+        ? target.display_alias?.trim() || target.full_name
+        : target.full_name,
+      email: target.email || null,
+      phone: target.phone || null,
+    };
+  });
 }
 
 /** FR-82: return the seller's profile city for structured SEO recommendations. */
@@ -1360,15 +1470,26 @@ async function getSellerPayoutSummary(userId) {
 /** FR-48: return only the masked payout fields needed by Admin payout pages. */
 async function getAdminSellerPayoutSummary(sellerId) {
   const { rows } = await db.query(
-    `SELECT payout_method, payout_last4, payout_needs_update, id_verified,
-            payout_details_encrypted IS NOT NULL AS has_encrypted_details,
-            payout_bank_account IS NOT NULL OR payout_wallet_number IS NOT NULL AS has_legacy_details
-       FROM seller_profiles
-      WHERE user_id = $1`,
+    `SELECT u.role, u.full_name, u.email, u.phone, sp.display_alias,
+            sp.payout_method, sp.payout_last4, sp.payout_needs_update, sp.id_verified,
+            sp.payout_details_encrypted IS NOT NULL AS has_encrypted_details,
+            sp.payout_bank_account IS NOT NULL OR sp.payout_wallet_number IS NOT NULL AS has_legacy_details
+       FROM users u
+       LEFT JOIN seller_profiles sp ON sp.user_id = u.id
+      WHERE u.id = $1`,
     [sellerId]
   );
   if (!rows[0]) {
-    return { method: null, last4: null, configured: false, needsUpdate: true, idVerified: false };
+    return {
+      method: null,
+      last4: null,
+      configured: false,
+      needsUpdate: true,
+      idVerified: false,
+      displayName: null,
+      emailMasked: null,
+      phoneMasked: null,
+    };
   }
   return {
     method: rows[0].payout_method,
@@ -1377,6 +1498,7 @@ async function getAdminSellerPayoutSummary(sellerId) {
     idVerified: Boolean(rows[0].id_verified),
     needsUpdate: Boolean(rows[0].payout_needs_update ||
       (rows[0].has_legacy_details && !rows[0].has_encrypted_details)),
+    ...formatAdminContactSummary(rows[0]),
   };
 }
 
@@ -1568,7 +1690,10 @@ module.exports = {
   verifySellerIdentity,
   verifyApprovedSellerIdentity,
   getSellerProfile,
+  getAdminContactSummaries,
   getAdminOrderParties,
+  getAdminSellerApplicationContactContext,
+  revealAdminContact,
   getSellerCityName,
   updateSellerPayoutMethod,
   getSellerPayoutSummary,

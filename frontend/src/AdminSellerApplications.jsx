@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './lib/api.js'
+import { AdminContactDisclosure } from './AdminLayout.jsx'
 import {
   adminErrorMessage,
   formatAdminDate,
@@ -7,7 +8,7 @@ import {
   validateSellerApplicationDecision,
 } from './lib/admin.js'
 
-export default function AdminSellerApplications() {
+export default function AdminSellerApplications({ canRevealContact = true }) {
   const [status, setStatus] = useState('pending')
   const [applications, setApplications] = useState([])
   const [loading, setLoading] = useState(true)
@@ -108,6 +109,7 @@ export default function AdminSellerApplications() {
       : <div className="admin-list">{applications.map((application) => <SellerApplicationCard
         key={application.id}
         application={application}
+        canRevealContact={canRevealContact}
         busy={busyId === application.id}
         onReview={review}
         onVerify={verifyIdentity}
@@ -115,7 +117,7 @@ export default function AdminSellerApplications() {
   </section>
 }
 
-function SellerApplicationCard({ application, busy, onReview, onVerify }) {
+function SellerApplicationCard({ application, canRevealContact, busy, onReview, onVerify }) {
   const [reason, setReason] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [verificationNote, setVerificationNote] = useState('')
@@ -124,7 +126,15 @@ function SellerApplicationCard({ application, busy, onReview, onVerify }) {
   const isPending = application.status === 'pending'
   return <article className="admin-card admin-row">
     <h2>{application.full_name || 'Seller applicant'}</h2>
-    <p><strong>Phone:</strong> {application.phone || 'Not provided'} · <strong>City:</strong> {application.city_name || 'Not selected'}</p>
+    <p><strong>City:</strong> {application.city_name || 'Not selected'}</p>
+    {canRevealContact && <AdminContactDisclosure
+      userId={application.user_id}
+      displayName={application.full_name || 'Seller applicant'}
+      emailMasked={application.emailMasked}
+      phoneMasked={application.phoneMasked}
+      context={{ applicationId: application.id }}
+      canReveal={canRevealContact}
+    />}
     <p><strong>Submitted:</strong> {formatAdminDate(application.created_at)}</p>
     <p><strong>Why they want to sell:</strong> {application.reason_for_selling}</p>
     <p><strong>What they plan to sell:</strong> {application.what_will_sell}</p>

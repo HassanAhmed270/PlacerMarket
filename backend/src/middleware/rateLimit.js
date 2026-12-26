@@ -159,6 +159,11 @@ function createConfiguredRateLimiters(env = process.env, clientProvider = getSha
     }),
     security: make('security', 'SECURITY'),
     adminOps: make('adminOps', 'ADMIN_OPS'),
+    adminContactReveal: createAccountRateLimiter({
+      category: 'adminContactReveal',
+      windows: [{ name: 'hour', max: 60, windowSeconds: 3600 }],
+      clientProvider,
+    }),
     payments: make('payments', 'PAYMENTS'),
     emailCodeIpSignal: createSoftChallengeSignal({
       threshold: limits.EMAIL_CODE_IP_SOFT_HOURLY_SIGNAL,

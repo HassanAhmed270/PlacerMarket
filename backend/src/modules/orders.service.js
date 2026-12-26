@@ -599,6 +599,37 @@ async function getAdminReservationOrderContext(orderId) {
   );
 }
 
+/** Validate a contact reveal against an order's actual buyer or seller. */
+async function getAdminContactContext(client, orderId, userId) {
+  const { rows } = await client.query(
+    `SELECT id, seller_id
+     FROM orders
+     WHERE id = $1::uuid AND (buyer_id = $2::uuid OR seller_id = $2::uuid)`,
+    [orderId, userId]
+  );
+  return rows[0] ? { orderId: rows[0].id, sellerId: rows[0].seller_id } : null;
+}
+
+/** FR-68: return party ids for a bounded Admin list view. */
+async function getAdminOrderPartyIds(orderIds) {
+  if (!Array.isArray(orderIds) || orderIds.length > 100) {
+    throw new ValidationError('orderIds must be an array containing at most 100 UUIDs.');
+  }
+  for (const orderId of orderIds) {
+    if (typeof orderId !== 'string' || !UUID.test(orderId)) {
+      throw new ValidationError('Each orderId must be a valid UUID.');
+    }
+  }
+  if (!orderIds.length) return [];
+  const { rows } = await db.read(
+    `SELECT id AS "orderId", buyer_id AS "buyerId", seller_id AS "sellerId"
+     FROM orders
+     WHERE id = ANY($1::uuid[])`,
+    [orderIds]
+  );
+  return rows;
+}
+
 /** FR-27b: lock the order row that owns a review eligibility decision. */
 async function lockReviewOrder(client, orderId) {
   const { rows } = await client.query(
@@ -666,6 +697,8 @@ module.exports = {
   getSellerReservationOrder,
   getSellerReservationOrders,
   getAdminReservationOrderContext,
+  getAdminContactContext,
+  getAdminOrderPartyIds,
   getCodAmountDue,
   lockReviewOrder,
   hasOpenAccountDeletionOrder,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './lib/api.js'
 import { AdminSellerPayoutReveal } from './AdminSellerPayoutDetail.jsx'
+import { AdminContactDisclosure } from './AdminLayout.jsx'
 import {
   adminErrorMessage,
   adminHandoverErrorMessage,
@@ -210,8 +211,20 @@ function AdminOrderDetail({ orderId }) {
       <section className="admin-card">
         <h2>Parties and delivery address</h2>
         <dl className="admin-data-grid">
-          <div><dt>Buyer</dt><dd>{order.buyer?.displayName || '—'}</dd></div>
-          <div><dt>Seller</dt><dd>{order.seller?.displayName || '—'}</dd></div>
+          <div><dt>Buyer</dt><dd><AdminContactDisclosure
+            userId={order.buyer?.id}
+            displayName={order.buyer?.displayName}
+            emailMasked={order.buyer?.emailMasked}
+            phoneMasked={order.buyer?.phoneMasked}
+            context={{ orderId: order.orderId }}
+          /></dd></div>
+          <div><dt>Seller</dt><dd><AdminContactDisclosure
+            userId={order.seller?.id}
+            displayName={order.seller?.displayName}
+            emailMasked={order.seller?.emailMasked}
+            phoneMasked={order.seller?.phoneMasked}
+            context={{ orderId: order.orderId }}
+          /></dd></div>
           <div><dt>Recipient</dt><dd>{order.deliveryAddress?.recipientName || '—'}</dd></div>
           <div><dt>Phone</dt><dd>{order.deliveryAddress?.phone || '—'}</dd></div>
           <div><dt>City</dt><dd>{order.deliveryAddress?.city || '—'}</dd></div>
