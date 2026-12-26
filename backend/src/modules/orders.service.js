@@ -599,7 +599,7 @@ async function getAdminReservationOrderContext(orderId) {
   );
 }
 
-/** Validate a contact reveal against an order's actual buyer or seller. */
+/** FR-68: validate a contact reveal against an order's actual buyer or seller. */
 async function getAdminContactContext(client, orderId, userId) {
   const { rows } = await client.query(
     `SELECT id, seller_id

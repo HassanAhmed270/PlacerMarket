@@ -24,6 +24,7 @@ function detectedMime(buffer) {
   return null;
 }
 
+/** FR-48: detect an accepted payout proof format from file bytes. */
 function detectedPayoutProofMime(buffer) {
   if (!Buffer.isBuffer(buffer)) return null;
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
@@ -177,6 +178,7 @@ async function storePayoutProof(bytes, sharpFactory = require('sharp')) {
   return { key, contentType: 'image/webp' };
 }
 
+/** FR-48: delete a payout proof by its validated private object key. */
 async function deletePayoutProof(key) {
   if (typeof key !== 'string' || !/^[a-f0-9]{2}\/[a-f0-9]{64}\/proof$/i.test(key)) {
     throw new ValidationError('Invalid payout proof key.');
@@ -184,6 +186,7 @@ async function deletePayoutProof(key) {
   await storage.delete(key);
 }
 
+/** FR-48: retrieve a payout proof by its validated private object key. */
 async function getPayoutProof(key) {
   if (typeof key !== 'string' || !/^[a-f0-9]{2}\/[a-f0-9]{64}\/proof$/i.test(key)) {
     throw new ValidationError('Invalid payout proof key.');

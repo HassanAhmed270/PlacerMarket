@@ -177,6 +177,11 @@ function createConfiguredRateLimiters(env = process.env, clientProvider = getSha
       clientProvider,
     }),
     payments: make('payments', 'PAYMENTS'),
+    sellerPayoutReads: createAccountRateLimiter({
+      category: 'sellerPayoutReads',
+      windows: [{ name: 'tenMinutes', max: 120, windowSeconds: 600 }],
+      clientProvider,
+    }),
     emailCodeIpSignal: createSoftChallengeSignal({
       threshold: limits.EMAIL_CODE_IP_SOFT_HOURLY_SIGNAL,
       windowSeconds: limits.EMAIL_CODE_IP_SIGNAL_WINDOW_SECONDS,

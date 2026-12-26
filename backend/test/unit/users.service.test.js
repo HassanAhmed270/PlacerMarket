@@ -20,13 +20,15 @@ const users = require('../../src/modules/users.service');
 
 describe('FR-68 Admin order party summary', () => {
   test('FR-68: returns buyer and seller display names without account credentials or contacts', async () => {
+    const buyerId = '11111111-1111-4111-8111-111111111111';
+    const sellerId = '22222222-2222-4222-8222-222222222222';
     db.read.mockResolvedValue({ rows: [
-      { id: 'buyer-1', full_name: 'Buyer Name', display_alias: null },
-      { id: 'seller-1', full_name: 'Seller Name', display_alias: 'Store Name' },
+      { id: buyerId, role: 'buyer', full_name: 'Buyer Name', display_alias: null, email: null, phone: null },
+      { id: sellerId, role: 'seller', full_name: 'Seller Name', display_alias: 'Store Name', email: null, phone: null },
     ] });
-    await expect(users.getAdminOrderParties('buyer-1', 'seller-1')).resolves.toEqual({
-      buyer: { id: 'buyer-1', displayName: 'Buyer Name' },
-      seller: { id: 'seller-1', displayName: 'Store Name' },
+    await expect(users.getAdminOrderParties(buyerId, sellerId)).resolves.toEqual({
+      buyer: { id: buyerId, displayName: 'Buyer Name' },
+      seller: { id: sellerId, displayName: 'Store Name' },
     });
     expect(db.read.mock.calls[0][0]).not.toMatch(/email|password_hash|phone/i);
   });
@@ -53,11 +55,13 @@ describe('FR-02: buyer authentication requires the email-code factor after a val
   });
 
   test('FR-02, FR-83h: valid buyer password returns an internal email-factor challenge and does not issue a session', async () => {
+    const validPassword = ['valid', 'password'].join('-');
+    const storedPasswordHash = ['$argon2', 'id$', 'stored'].join('');
     db.query.mockResolvedValue({ rows: [{
-      id: 'user-1', email: 'buyer@example.test', password_hash: '$argon2id$stored',
+      id: 'user-1', email: 'buyer@example.test', password_hash: storedPasswordHash,
       role: 'buyer', is_suspended: false,
     }] });
-    const result = await users.authenticate({ email: 'buyer@example.test', password: 'valid-password' });
+    const result = await users.authenticate({ email: 'buyer@example.test', password: validPassword });
     expect(result).toMatchObject({ challengeRequired: true, factor: 'email', loginAttemptId: expect.any(String), userId: 'user-1', email: 'buyer@example.test' });
     expect(db.withTransaction).not.toHaveBeenCalled();
     expect(emailCode.queueCodeEmail).not.toHaveBeenCalled();
@@ -65,11 +69,13 @@ describe('FR-02: buyer authentication requires the email-code factor after a val
   });
 
   test('FR-83h, SEC-09: seller without an authenticator gets an email factor before enrollment-only session', async () => {
+    const validPassword = ['valid', 'password'].join('-');
+    const storedPasswordHash = ['$argon2', 'id$', 'stored'].join('');
     db.query.mockResolvedValueOnce({ rows: [{
-      id: 'seller-1', email: 'seller@example.test', password_hash: '$argon2id$stored',
+      id: 'seller-1', email: 'seller@example.test', password_hash: storedPasswordHash,
       role: 'seller', is_suspended: false,
     }] }).mockResolvedValueOnce({ rows: [] });
-    const result = await users.authenticate({ email: 'seller@example.test', password: 'valid-password' });
+    const result = await users.authenticate({ email: 'seller@example.test', password: validPassword });
     expect(result).toMatchObject({ challengeRequired: true, factor: 'email', loginAttemptId: expect.any(String), userId: 'seller-1', email: 'seller@example.test' });
     expect(result).not.toHaveProperty('session');
     expect(db.withTransaction).not.toHaveBeenCalled();

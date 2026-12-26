@@ -628,7 +628,7 @@ async function getDisputeQueue({
   };
 }
 
-/** Validate a contact reveal against either party of the linked dispute order. */
+/** FR-68: validate a contact reveal against either party of the linked dispute order. */
 async function getAdminContactContext(client, disputeId, userId) {
   validateDisputeId(disputeId);
   const { rows } = await client.query(

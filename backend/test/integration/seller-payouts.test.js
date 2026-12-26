@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const sharp = require('sharp');
+const { createClient } = require('redis');
 const originalProofTestEnvironment = {
   NODE_ENV: process.env.NODE_ENV,
   MEDIA_STORAGE_ADAPTER: process.env.MEDIA_STORAGE_ADAPTER,
@@ -55,6 +56,7 @@ let businessDate;
 const dateBoundaryScenarios = [];
 const proofKeys = new Set();
 let createdAdminTotpCredential = false;
+let redisClient;
 
 const TEST_TIME_ZONES = Object.freeze([
   'America/Los_Angeles',
@@ -217,6 +219,20 @@ async function validProofImageWithExif() {
 }
 
 beforeAll(async () => {
+  const redisUrl = process.env.TEST_REDIS_URL;
+  if (!redisUrl) throw new Error('TEST_REDIS_URL is required for seller payout limiter integration tests.');
+  const parsedRedisUrl = new URL(redisUrl);
+  if (!['redis:', 'rediss:'].includes(parsedRedisUrl.protocol) || !parsedRedisUrl.hostname) {
+    throw new Error('TEST_REDIS_URL must be a valid Redis URL.');
+  }
+  if (!['localhost', '127.0.0.1', '::1'].includes(parsedRedisUrl.hostname) &&
+      process.env.TEST_REDIS_ALLOW_REMOTE !== '1') {
+    throw new Error('TEST_REDIS_URL must target localhost unless TEST_REDIS_ALLOW_REMOTE=1 is explicit.');
+  }
+  redisClient = createClient({ url: redisUrl });
+  await redisClient.connect();
+  setSharedRedisClient(redisClient);
+
   harness = await createHarness();
   businessDate = await getBusinessDate();
 });
@@ -252,11 +268,15 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await cleanupHarness(harness);
-  restoreHandoverTestEnvironment();
-  for (const [key, value] of Object.entries(originalProofTestEnvironment)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+  try {
+    await cleanupHarness(harness);
+  } finally {
+    if (redisClient?.isOpen) await redisClient.quit();
+    restoreHandoverTestEnvironment();
+    for (const [key, value] of Object.entries(originalProofTestEnvironment)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });
 

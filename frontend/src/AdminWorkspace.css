@@ -112,7 +112,8 @@
 .admin-main-column { min-width: 0; }
 .admin-page-header { width: min(1120px, 100%); margin: 0 auto; padding: 23px 32px 0; }
 .admin-page-header p { margin: 0; color: var(--color-muted-strong, #5f6b62); font-size: 13px; font-weight: 700; }
-.admin-content { width: min(1120px, 100%); min-width: 0; margin: 0 auto; padding: 20px 32px 48px; }
+.admin-content { width: min(1120px, 100%); min-width: 0; margin: 0 auto; padding: 20px 32px 48px; box-sizing: border-box; }
+.admin-content section { min-width: 0; }
 .admin-content table { width: 100%; max-width: 100%; border-collapse: collapse; background: var(--color-cream-card, #fffdf8); }
 .admin-content thead { border-bottom: 1px solid var(--cream-200, #e6e1d6); background: var(--cream-100, #f1eee5); }
 .admin-content th,
@@ -142,7 +143,7 @@
 .admin-loading { padding: 24px; }
 .admin-payout-status-filter { display: grid; gap: 6px; font-size: 13px; font-weight: 700; }
 .admin-payout-status-filter select { min-width: 180px; min-height: 42px; padding: 8px 10px; border: 1px solid var(--color-control-border, #b9c3bc); border-radius: 3px; background: white; font: inherit; }
-.admin-table-wrap { max-width: 100%; overflow-x: auto; }
+.admin-table-wrap { width: 100%; max-width: 100%; min-width: 0; overflow-x: auto; }
 .admin-payout-table { width: 100%; min-width: 720px; border-collapse: collapse; table-layout: fixed; background: var(--color-cream-card, #fffdf8); }
 .admin-ready-to-pay-table { min-width: 980px; }
 .admin-ready-to-pay-total { margin: 0 0 16px; font-size: 17px; font-weight: 800; }
@@ -153,6 +154,44 @@
 .admin-payout-table a { color: var(--green-900, #34483f); font-weight: 700; }
 .admin-payout-badge { display: inline-block; padding: 3px 7px; border-radius: 3px; background: #fff2ec; color: #71251d; font-size: 12px; font-weight: 700; }
 .admin-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+@media (max-width: 767px) {
+  .admin-content { padding: 16px 16px 36px; }
+  .admin-ready-to-pay-table { min-width: 0; }
+  .admin-ready-to-pay-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .admin-ready-to-pay-table,
+  .admin-ready-to-pay-table tbody,
+  .admin-ready-to-pay-table tr,
+  .admin-ready-to-pay-table td { display: block; width: 100%; }
+  .admin-ready-to-pay-table tbody { display: grid; gap: 12px; }
+  .admin-ready-to-pay-table tr {
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--cream-200, #e6e1d6);
+    border-radius: 5px;
+    background: var(--color-cream-card, #fffdf8);
+  }
+  .admin-ready-to-pay-table td {
+    display: grid;
+    grid-template-columns: minmax(90px, 112px) minmax(0, 1fr);
+    gap: 10px;
+    min-width: 0;
+    border-bottom: 1px solid var(--cream-200, #e6e1d6);
+  }
+  .admin-ready-to-pay-table td::before {
+    content: attr(data-label);
+    color: var(--color-muted-strong, #5f6b62);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .admin-ready-to-pay-table .admin-ready-to-pay-action {
+    position: sticky;
+    bottom: 0;
+    align-items: center;
+    border-bottom: 0;
+  }
+  .admin-ready-to-pay-action .admin-button { justify-self: start; }
+}
 .admin-payout-export,
 .admin-payout-settings,
 .admin-payout-action { margin-top: 20px; }

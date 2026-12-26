@@ -85,6 +85,9 @@
 .admin-sales-empty { padding: 16px; background: var(--color-cream-card, #fffdf8); font-weight: 700; }
 .admin-sales-seller-toolbar { align-items: end; }
 .admin-sales-seller-toolbar h2 { margin: 0; }
+.admin-sales-seller-toolbar,
+.admin-sales-controls,
+.admin-table-wrap { max-width: 100%; min-width: 0; }
 .admin-sales-table { min-width: 850px; table-layout: auto; }
 .admin-sales-table th,
 .admin-sales-table td { overflow-wrap: anywhere; }
