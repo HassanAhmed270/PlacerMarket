@@ -107,23 +107,23 @@ export default function AdminReadyToPay() {
             <tbody>
               {payouts.map((payout) => (
                 <tr key={payout.id}>
-                  <td>{payoutShortId(payout.id)}</td>
-                  <td><a href={`/admin/orders/${encodeURIComponent(payout.orderId)}`}>
+                  <td data-label="Payout">{payoutShortId(payout.id)}</td>
+                  <td data-label="Order"><a href={`/admin/orders/${encodeURIComponent(payout.orderId)}`}>
                     {payoutOrderLabel(payout.orderId)}
                   </a></td>
-                  <td>{payout.sellerName || 'Seller name unavailable'}</td>
-                  <td>{formatPkr(payout.amount)}</td>
-                  <td>{payoutMethodLabel(payout.method)}</td>
-                  <td>{payoutMaskedLabel({
+                  <td data-label="Seller">{payout.sellerName || 'Seller name unavailable'}</td>
+                  <td data-label="Amount">{formatPkr(payout.amount)}</td>
+                  <td data-label="Method">{payoutMethodLabel(payout.method)}</td>
+                  <td data-label="Payout details">{payoutMaskedLabel({
                     method: payout.method,
                     last4: payout.maskedLast4,
                     configured: Boolean(payout.maskedLast4),
                   })}</td>
-                  <td>{payout.requiresApproval && !payout.approvedBy
+                  <td data-label="Approval">{payout.requiresApproval && !payout.approvedBy
                     ? <span className="admin-payout-badge">Needs second approval</span>
                     : payout.approvedBy ? 'Approved' : 'Not required'}</td>
-                  <td>{payoutAgeLabel(payout.initiatedAt)}</td>
-                  <td><a className="admin-button" href={`/admin/seller-payouts/${encodeURIComponent(payout.id)}`}>Open</a></td>
+                  <td data-label="Age">{payoutAgeLabel(payout.initiatedAt)}</td>
+                  <td className="admin-ready-to-pay-action" data-label="Action"><a className="admin-button" href={`/admin/seller-payouts/${encodeURIComponent(payout.id)}`}>Open</a></td>
                 </tr>
               ))}
             </tbody>
