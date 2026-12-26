@@ -20,6 +20,8 @@ jest.mock('../../src/middleware/rateLimit', () => ({
   createConfiguredRateLimiters: () => ({
     conversation: (_req, _res, next) => next(),
     message: (_req, _res, next) => next(),
+    conversationMessage: (_req, _res, next) => next(),
+    teamInbox: (_req, _res, next) => next(),
     offer: (_req, _res, next) => next(),
   }),
 }));

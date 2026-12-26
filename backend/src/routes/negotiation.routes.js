@@ -127,7 +127,7 @@ router.get('/conversations/:id/messages', validateConversationId, async (req, re
   )); // FR-28
 });
 
-router.post('/conversations/:id/messages', validateMessageRequest, limiters.message, async (req, res) => {
+router.post('/conversations/:id/messages', validateMessageRequest, limiters.conversationMessage, async (req, res) => {
   res.status(201).json(await negotiation.sendMessage(req.params.id, req.user.id, req.body.body));
 });
 

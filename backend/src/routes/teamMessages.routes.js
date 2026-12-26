@@ -30,11 +30,11 @@ function validateOnlyFields(body, fields) {
   }
 }
 
-router.get('/inbox', limiters.message, async (req, res) => {
+router.get('/inbox', limiters.teamInbox, async (req, res) => {
   res.json(await adminMessages.getTeamInbox(req.user.id));
 });
 
-router.get('/threads/:threadId', limiters.message, async (req, res) => {
+router.get('/threads/:threadId', limiters.teamInbox, async (req, res) => {
   validateUuid(req.params.threadId, 'threadId');
   res.json(await adminMessages.getTeamThread(req.params.threadId, req.user.id));
 });
@@ -47,7 +47,7 @@ router.post('/threads/:threadId/replies', limiters.message, async (req, res) => 
   ));
 });
 
-router.patch('/announcements/:announcementId/read', limiters.message, async (req, res) => {
+router.patch('/announcements/:announcementId/read', limiters.teamInbox, async (req, res) => {
   validateUuid(req.params.announcementId, 'announcementId');
   validateOnlyFields(req.body, []);
   res.json(await adminMessages.markAnnouncementRead(req.params.announcementId, req.user.id));

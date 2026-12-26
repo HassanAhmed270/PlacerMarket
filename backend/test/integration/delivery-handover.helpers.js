@@ -312,7 +312,22 @@ async function cleanupHarness(harness) {
     return;
   }
   await db.query('DELETE FROM supported_delivery_cities WHERE city_id = $1', [harness.fixture.cityId]);
-  await db.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [harness.extraUserIds]);
+  await db.query(
+    `UPDATE users SET city_id = NULL
+     WHERE id = ANY($1::uuid[]) AND EXISTS (
+       SELECT 1 FROM money_audit_events
+       WHERE actor_id = users.id OR requested_by = users.id OR approved_by = users.id
+     )`,
+    [harness.extraUserIds]
+  );
+  await db.query(
+    `DELETE FROM users
+     WHERE id = ANY($1::uuid[]) AND NOT EXISTS (
+       SELECT 1 FROM money_audit_events
+       WHERE actor_id = users.id OR requested_by = users.id OR approved_by = users.id
+     )`,
+    [harness.extraUserIds]
+  );
   await harness.fixture.cleanup();
 }
 

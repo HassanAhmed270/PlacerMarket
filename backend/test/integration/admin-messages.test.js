@@ -1,4 +1,7 @@
 const crypto = require('node:crypto');
+const { createClient } = require('redis');
+const { getSharedRedisClient, setSharedRedisClient } = require('../../src/lib/redis');
+const originalRedisClient = getSharedRedisClient();
 const {
   authHeader,
   cleanupHarness,
@@ -21,9 +24,26 @@ let harness;
 let outsiderId;
 let adminSessionId;
 let threadId;
+let burstThreadId;
 let messageId;
 let announcementIds = [];
 let originalEmailSecret;
+let redisClient;
+
+function accountHash(userId) {
+  return crypto.createHmac('sha256', JWT_SECRET).update(`user:${userId}`).digest('hex');
+}
+
+function accountLimiterKeys(userId) {
+  const hash = accountHash(userId);
+  return [
+    `pm:rl:{teamInbox}:account:${hash}:tenMinutes`,
+    `pm:rl:{message}:account:${hash}:minute`,
+    `pm:rl:{message}:account:${hash}:hour`,
+    `pm:rl:{marketingOptIn}:account:${hash}:hour`,
+    `pm:rl:{adminOps}:account:${hash}`,
+  ];
+}
 
 function adminAuthorization(sessionId) {
   return `Bearer ${signAccessToken(harness.adminId, {
@@ -62,7 +82,7 @@ async function insertBroadcastGrant() {
 }
 
 async function cleanupMessages() {
-  const ids = [threadId].filter(Boolean);
+  const ids = [threadId, burstThreadId].filter(Boolean);
   const announcements = announcementIds;
   await db.query(
     `DELETE FROM pgboss.job
@@ -82,8 +102,8 @@ async function cleanupMessages() {
   }
   await db.query(
     `DELETE FROM admin_message_threads
-     WHERE admin_id = $1 OR user_id = $2`,
-    [harness.adminId, harness.fixture.userId]
+     WHERE id = ANY($1::uuid[]) OR admin_id = $2 OR user_id = $3`,
+    [ids, harness.adminId, harness.fixture.userId]
   );
   await db.query('DELETE FROM admin_announcements WHERE admin_id = $1', [harness.adminId]);
   await db.query('DELETE FROM step_up_grants WHERE user_id = $1', [harness.adminId]);
@@ -92,6 +112,20 @@ async function cleanupMessages() {
 
 describe('FR-28 Admin direct messages and announcements', () => {
   beforeAll(async () => {
+    const redisUrl = process.env.TEST_REDIS_URL;
+    if (!redisUrl) throw new Error('TEST_REDIS_URL is required for Admin message limiter integration tests.');
+    const parsedRedisUrl = new URL(redisUrl);
+    if (!['redis:', 'rediss:'].includes(parsedRedisUrl.protocol) || !parsedRedisUrl.hostname) {
+      throw new Error('TEST_REDIS_URL must be a valid Redis URL.');
+    }
+    if (!['localhost', '127.0.0.1', '::1'].includes(parsedRedisUrl.hostname) &&
+        process.env.TEST_REDIS_ALLOW_REMOTE !== '1') {
+      throw new Error('TEST_REDIS_URL must target localhost unless TEST_REDIS_ALLOW_REMOTE=1 is explicit.');
+    }
+    redisClient = createClient({ url: redisUrl });
+    await redisClient.connect();
+    setSharedRedisClient(redisClient);
+
     harness = await createHarness();
     outsiderId = await db.query(
       `INSERT INTO users (full_name, phone, password_hash, city_id, role)
@@ -117,13 +151,28 @@ describe('FR-28 Admin direct messages and announcements', () => {
   });
 
   afterAll(async () => {
-    if (harness) {
-      await cleanupMessages();
-      await cleanupHarness(harness);
+    try {
+      if (harness) {
+        await cleanupMessages();
+        await cleanupHarness(harness);
+      }
+    } finally {
+      if (redisClient?.isOpen) {
+        if (harness) {
+          await redisClient.del([
+            ...accountLimiterKeys(harness.adminId),
+            ...accountLimiterKeys(harness.fixture.userId),
+            ...accountLimiterKeys(harness.unrelatedBuyerId),
+            ...accountLimiterKeys(outsiderId),
+          ]);
+        }
+        await redisClient.quit();
+      }
+      setSharedRedisClient(originalRedisClient);
+      if (originalEmailSecret === undefined) delete process.env.EMAIL_QUEUE_ENCRYPTION_SECRET;
+      else process.env.EMAIL_QUEUE_ENCRYPTION_SECRET = originalEmailSecret;
+      restoreHandoverTestEnvironment();
     }
-    if (originalEmailSecret === undefined) delete process.env.EMAIL_QUEUE_ENCRYPTION_SECRET;
-    else process.env.EMAIL_QUEUE_ENCRYPTION_SECRET = originalEmailSecret;
-    restoreHandoverTestEnvironment();
   });
 
   test('FR-28: direct threads are private, support replies both ways, unread state updates, and only generic email is queued', async () => {
@@ -190,7 +239,7 @@ describe('FR-28 Admin direct messages and announcements', () => {
     const inbox = await request(app).get('/api/team-messages/inbox').set('Authorization', recipientToken);
     expect(inbox.status).toBe(200);
     expect(inbox.body.unreadCount).toBe(1);
-    expect(JSON.stringify(inbox.body)).toContain(body);
+    expect(inbox.body.threads[0].lastMessageBody).toBe(body);
     expect(JSON.stringify(inbox.body)).not.toContain(`message-seller-${harness.fixture.suffix}@example.test`);
 
     const privateRead = await request(app)
@@ -353,4 +402,41 @@ describe('FR-28 Admin direct messages and announcements', () => {
       expect(response.status).toBe(403);
     }
   });
+
+  test('FR-28: inbox reads have a separate quota and the eleventh reply is rate limited', async () => {
+    const app = getApp();
+    const adminToken = adminAuthorization(adminSessionId);
+    const sent = await request(app)
+      .post('/api/admin/messages/direct')
+      .set('Authorization', adminToken)
+      .send({
+        recipientId: outsiderId,
+        category: 'service',
+        subject: 'Rate limit test',
+        body: 'A test message.',
+      });
+    expect(sent.status).toBe(201);
+    burstThreadId = sent.body.id;
+
+    const recipientToken = authHeader(outsiderId);
+    for (let index = 0; index < 15; index += 1) {
+      const inbox = await request(app)
+        .get('/api/team-messages/inbox')
+        .set('Authorization', recipientToken);
+      expect(inbox.status).toBe(200);
+    }
+
+    for (let index = 0; index < 10; index += 1) {
+      await request(app)
+        .post(`/api/team-messages/threads/${burstThreadId}/replies`)
+        .set('Authorization', recipientToken)
+        .send({ body: `Reply ${index + 1}` })
+        .expect(201);
+    }
+    await request(app)
+      .post(`/api/team-messages/threads/${burstThreadId}/replies`)
+      .set('Authorization', recipientToken)
+      .send({ body: 'Reply 11' })
+      .expect(429);
+  }, 30000);
 });

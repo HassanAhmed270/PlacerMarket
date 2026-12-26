@@ -135,6 +135,14 @@ function createConfiguredRateLimiters(env = process.env, clientProvider = getSha
     windowSeconds,
     clientProvider,
   });
+  const messageLimiter = createAccountRateLimiter({
+    category: 'message',
+    windows: [
+      { name: 'minute', max: limits.RATE_LIMIT_MESSAGE_MINUTE_MAX, windowSeconds: limits.RATE_LIMIT_MESSAGE_MINUTE_WINDOW_SECONDS },
+      { name: 'hour', max: limits.RATE_LIMIT_MESSAGE_HOURLY_MAX, windowSeconds: limits.RATE_LIMIT_MESSAGE_HOURLY_WINDOW_SECONDS },
+    ],
+    clientProvider,
+  });
   return Object.freeze({
     login: make('login', 'LOGIN'),
     signup: make('signup', 'SIGNUP'),
@@ -149,12 +157,16 @@ function createConfiguredRateLimiters(env = process.env, clientProvider = getSha
       ],
       clientProvider,
     }),
-    message: createAccountRateLimiter({
-      category: 'message',
-      windows: [
-        { name: 'minute', max: limits.RATE_LIMIT_MESSAGE_MINUTE_MAX, windowSeconds: limits.RATE_LIMIT_MESSAGE_MINUTE_WINDOW_SECONDS },
-        { name: 'hour', max: limits.RATE_LIMIT_MESSAGE_HOURLY_MAX, windowSeconds: limits.RATE_LIMIT_MESSAGE_HOURLY_WINDOW_SECONDS },
-      ],
+    message: messageLimiter,
+    conversationMessage: messageLimiter,
+    teamInbox: createAccountRateLimiter({
+      category: 'teamInbox',
+      windows: [{ name: 'tenMinutes', max: 120, windowSeconds: 600 }],
+      clientProvider,
+    }),
+    marketingOptIn: createAccountRateLimiter({
+      category: 'marketingOptIn',
+      windows: [{ name: 'hour', max: 20, windowSeconds: 3600 }],
       clientProvider,
     }),
     security: make('security', 'SECURITY'),

@@ -128,6 +128,14 @@ async function createFixture({ askingPrice = 10, listingStatus = 'draft' } = {})
            SELECT 1 FROM money_audit_events
            WHERE actor_id = $1 OR requested_by = $1 OR approved_by = $1
          )`,
+        [otherUserId]
+      );
+      await db.query(
+        `UPDATE users SET city_id = NULL
+         WHERE id = $1 AND EXISTS (
+           SELECT 1 FROM money_audit_events
+           WHERE actor_id = $1 OR requested_by = $1 OR approved_by = $1
+         )`,
         [userId]
       );
       await db.query(
@@ -138,7 +146,14 @@ async function createFixture({ askingPrice = 10, listingStatus = 'draft' } = {})
          )`,
         [userId]
       );
-      await db.query('DELETE FROM users WHERE id = $1', [otherUserId]);
+      await db.query(
+        `DELETE FROM users
+         WHERE id = $1 AND NOT EXISTS (
+           SELECT 1 FROM money_audit_events
+           WHERE actor_id = $1 OR requested_by = $1 OR approved_by = $1
+         )`,
+        [otherUserId]
+      );
       await db.query('DELETE FROM sub_categories WHERE id = $1', [subCategoryRows[0].id]);
       await db.query('DELETE FROM main_categories WHERE id = $1', [categoryRows[0].id]);
       await db.query('DELETE FROM cities WHERE id = $1', [cityRows[0].id]);

@@ -201,7 +201,7 @@ router.get('/me', requireAuth, async (req, res) => {
   res.set('Cache-Control', 'private, no-store').json(await users.getCurrentUser(req.user.id)); // FR-03
 });
 
-router.patch('/me/marketing-opt-in', requireAuth, limiters.message, async (req, res) => {
+router.patch('/me/marketing-opt-in', requireAuth, limiters.marketingOptIn, async (req, res) => {
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) ||
       Object.keys(req.body).some((key) => key !== 'marketingOptIn') ||
       typeof req.body.marketingOptIn !== 'boolean') {
