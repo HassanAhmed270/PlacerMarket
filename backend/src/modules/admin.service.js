@@ -29,6 +29,7 @@ const payout = require('./payout.service');
 const escrowPayments = require('./escrowPayments.service');
 const sellerPayouts = require('./sellerPayouts.service');
 const orders = require('./orders.service');
+const adminMessages = require('./adminMessages.service');
 const returnRequests = require('./returnRequests.service');
 const chargebacks = require('./chargebacks.service');
 const { ValidationError } = require('../lib/errors');
@@ -60,6 +61,51 @@ async function revealAdminUserContact(userId, actorId, context) {
     payoutId: sellerPayouts.getAdminContactContext,
     applicationId: users.getAdminSellerApplicationContactContext,
   });
+}
+
+/** FR-28: search marketplace users for a direct Admin message. */
+async function searchAdminMessageRecipients(query) {
+  return adminMessages.searchRecipients(query);
+}
+
+/** FR-28: count the recipients shown in the Admin broadcast confirmation. */
+async function getAdminAnnouncementRecipientCount(audience, category) {
+  return adminMessages.getAnnouncementRecipientCount(audience, category);
+}
+
+/** FR-28: delegate a direct Admin message to its owning service. */
+async function sendAdminDirectMessage(adminId, input) {
+  return adminMessages.sendDirectMessage(adminId, input);
+}
+
+/** FR-28: delegate an Admin reply to its owning service. */
+async function replyToAdminMessageThread(threadId, adminId, body) {
+  return adminMessages.sendThreadReply(threadId, adminId, body, true);
+}
+
+/** FR-28: delegate an Admin broadcast to its owning service. */
+async function sendAdminAnnouncement(adminId, sessionId, input) {
+  return adminMessages.sendAnnouncement(adminId, sessionId, input);
+}
+
+/** FR-28: list Admin direct threads and announcements. */
+async function getAdminMessageInbox(options) {
+  return adminMessages.getAdminInbox(options);
+}
+
+/** FR-28: read an Admin direct thread and its replies. */
+async function getAdminMessageThread(threadId, adminId) {
+  return adminMessages.getAdminThread(threadId, adminId);
+}
+
+/** FR-28: read an Admin announcement. */
+async function getAdminAnnouncement(announcementId) {
+  return adminMessages.getAdminAnnouncement(announcementId);
+}
+
+/** FR-28: archive a direct Admin support thread. */
+async function archiveAdminMessageThread(threadId, adminId) {
+  return adminMessages.archiveAdminThread(threadId, adminId);
 }
 
 /** FR-09a / SEC-35: Admin view contains masked payout metadata and safety flags only. */
@@ -227,6 +273,15 @@ module.exports = {
   reviewSellerApplication,
   getSellerApplicationQueue,
   revealAdminUserContact,
+  searchAdminMessageRecipients,
+  getAdminAnnouncementRecipientCount,
+  sendAdminDirectMessage,
+  replyToAdminMessageThread,
+  sendAdminAnnouncement,
+  getAdminMessageInbox,
+  getAdminMessageThread,
+  getAdminAnnouncement,
+  archiveAdminMessageThread,
   getSellerPayoutQueue,
   setSellerPayoutHold,
   clearSellerPayoutHold,

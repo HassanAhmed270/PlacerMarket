@@ -240,6 +240,7 @@ export function createApiClient({
     getCities: () => get('users/cities'),
     getMe: () => get('users/me', { authenticated: true }),
     setCity: (cityId) => send('PATCH', 'users/me/city', { cityId }, { authenticated: true }),
+    setMarketingOptIn: (marketingOptIn) => send('PATCH', 'users/me/marketing-opt-in', { marketingOptIn }, { authenticated: true }),
     getSizeOptions: (subCategoryId) => get(`catalog/size-options${queryString({ subCategoryId })}`),
     getDeliveryCities: () => get('delivery-cities'),
     getSearchVocabulary: () => get('discovery/vocabulary'),
@@ -256,6 +257,11 @@ export function createApiClient({
     getConversationMessages: (id) => get(`negotiation/conversations/${encodeURIComponent(id)}/messages`, { authenticated: true }),
     markConversationRead: (id) => send('PATCH', `negotiation/conversations/${encodeURIComponent(id)}/read`, {}, { authenticated: true }),
     sendConversationMessage: (id, body) => post(`negotiation/conversations/${encodeURIComponent(id)}/messages`, { body }, { authenticated: true }),
+    getTeamMessageInbox: () => get('team-messages/inbox', { authenticated: true }),
+    getTeamMessageThread: (id) => get(`team-messages/threads/${encodeURIComponent(id)}`, { authenticated: true }),
+    replyToTeamMessage: (id, body) => post(`team-messages/threads/${encodeURIComponent(id)}/replies`, { body }, { authenticated: true }),
+    markTeamAnnouncementRead: (id) => send('PATCH', `team-messages/announcements/${encodeURIComponent(id)}/read`, {}, { authenticated: true }),
+    openAnnouncementSupportThread: (id) => post(`team-messages/announcements/${encodeURIComponent(id)}/support-thread`, {}, { authenticated: true }),
     getNotifications: ({ unreadOnly = false } = {}) => get(`notifications${queryString({ unreadOnly: unreadOnly ? 'true' : '' })}`, { authenticated: true }),
     markNotificationRead: (id) => send('PATCH', `notifications/${encodeURIComponent(id)}/read`, {}, { authenticated: true }),
     getConditionTypes: () => get('catalog/condition-types'),
@@ -454,6 +460,27 @@ export function createApiClient({
       { userId, context },
       { authenticated: true },
     ),
+    getAdminMessages: (includeArchived = false) => get(
+      `admin/messages${queryString({ includeArchived: includeArchived ? 'true' : '' })}`,
+      { authenticated: true },
+    ),
+    searchAdminMessageRecipients: (query) => post(
+      'admin/messages/recipients/search', { query }, { authenticated: true },
+    ),
+    getAdminAnnouncementRecipientCount: (audience, category) => get(
+      `admin/messages/announcement-count${queryString({ audience, category })}`,
+      { authenticated: true },
+    ),
+    sendAdminDirectMessage: (input) => post('admin/messages/direct', input, { authenticated: true }),
+    sendAdminAnnouncement: (input) => post('admin/messages/announcements', input, { authenticated: true }),
+    getAdminMessageThread: (id) => get(`admin/messages/threads/${encodeURIComponent(id)}`, { authenticated: true }),
+    replyToAdminMessageThread: (id, body) => post(
+      `admin/messages/threads/${encodeURIComponent(id)}/replies`, { body }, { authenticated: true },
+    ),
+    archiveAdminMessageThread: (id) => send(
+      'PATCH', `admin/messages/threads/${encodeURIComponent(id)}/archive`, {}, { authenticated: true },
+    ),
+    getAdminAnnouncement: (id) => get(`admin/messages/announcements/${encodeURIComponent(id)}`, { authenticated: true }),
     getAdminDeliveryCities: () => get('admin/delivery-cities', { authenticated: true }),
     setAdminDeliveryCityActive: (cityId, active) => send(
       'PUT',

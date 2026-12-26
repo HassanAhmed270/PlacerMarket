@@ -334,6 +334,8 @@ function App() {
     page = paymentReturn ? <PaymentReturnPage orderId={paymentReturn} /> : <HomePage user={user} />
   } else if (path === '/favorites' || path === '/inbox' || path === '/notifications') {
     page = <ProtectedCustomerWorkspace path={path} />
+  } else if (/^\/inbox\/team\/[^/]+$/.test(path)) {
+    page = <ProtectedCustomerWorkspace path={path} teamThreadId={decodeURIComponent(path.slice('/inbox/team/'.length))} />
   } else if (/^\/inbox\/[^/]+$/.test(path)) {
     page = <ProtectedCustomerWorkspace path={path} conversationId={decodeURIComponent(path.slice('/inbox/'.length))} />
   } else if (staticPageRoutes.has(path)) {

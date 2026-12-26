@@ -21,6 +21,7 @@ import AdminReviews from './AdminReviews.jsx'
 import AdminReturns from './AdminReturns.jsx'
 import AdminChargebacks from './AdminChargebacks.jsx'
 import AdminConsistency from './AdminConsistency.jsx'
+import AdminMessages from './AdminMessages.jsx'
 import AdminSellerApplications from './AdminSellerApplications.jsx'
 import AdminCatalogView from './AdminCatalogView.jsx'
 import ModerationWorkspace from './ModerationWorkspace.jsx'
@@ -221,6 +222,7 @@ export default function AdminApp({ path }) {
   else if (chargebackId) page = <AdminChargebacks chargebackId={chargebackId} />
   else if (path === '/admin/chargebacks') page = <AdminChargebacks />
   else if (path === '/admin/consistency') page = <AdminConsistency />
+  else if (path === '/admin/messages') page = <AdminMessages />
   else page = <AdminOrders />
 
   return <AdminLayout onLogout={signOut} role={currentRole} path={path}>{page}</AdminLayout>

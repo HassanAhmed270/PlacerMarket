@@ -41,6 +41,13 @@ read-only; buyer refusal-at-the-door out of scope; chargeback statuses returned
 by the API but not rendered; and test-infrastructure debt around `Date.now`
 fixtures and tests that leave users behind.
 
+FR-28 Admin/team messaging uses migration 048 and separate Admin thread,
+message, announcement, and recipient tables; the listing-bound buyer/seller
+conversation tables remain unchanged. Promotion broadcasts use the user's
+`marketing_opt_in` preference and require a `message.broadcast` step-up grant;
+announcements are in-app only, and direct-message email checks use the generic
+notification pattern.
+
 **Phase 3 gate refresh (2026-10-25):** see `PHASE3_GATE_REPORT.md` for the
 item-by-item status. Backend unit/smoke passed 46 suites/581 tests; frontend
 tests passed 16/16, lint and production build passed, and the largest public

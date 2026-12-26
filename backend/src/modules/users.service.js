@@ -18,6 +18,8 @@
  *   registered email (FR-08a, FR-19b).
  * - admin.service.js delegates FR-52/53 user + seller-application management
  *   here instead of re-implementing it.
+ * - adminMessages.service.js uses the recipient search, eligibility, and active
+ *   Admin participant helpers for FR-28 without exposing their contact data.
  */
 
 const { randomUUID, randomBytes, createHash, createHmac } = require('node:crypto');
@@ -46,7 +48,7 @@ const STAFF_ROLES = new Set(['admin', 'moderator']);
 const STEP_UP_ACTIONS = Object.freeze([
   'payout.update', 'password.change', 'security.change', 'payout.force_release',
   'refund.request', 'refund.decide', 'payout.record', 'payout.approve', 'payout.export',
-  'commission.update', 'payout.reveal', 'identity.verify',
+  'commission.update', 'payout.reveal', 'identity.verify', 'message.broadcast',
 ]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ADMIN_CONTACT_CONTEXTS = new Set(['orderId', 'disputeId', 'payoutId', 'applicationId']);
@@ -935,7 +937,8 @@ async function getCurrentUser(userId) {
   const { rows } = await db.query(
     `SELECT u.id, u.full_name AS "fullName", u.phone, u.email,
             u.email_verified_at IS NOT NULL AS "emailVerified",
-            u.city_id AS "cityId", city.name AS "cityName", u.role
+            u.city_id AS "cityId", city.name AS "cityName", u.role,
+            u.marketing_opt_in AS "marketingOptIn"
      FROM users u
      LEFT JOIN cities city ON city.id = u.city_id
      WHERE u.id = $1`,
@@ -943,6 +946,76 @@ async function getCurrentUser(userId) {
   );
   if (!rows[0]) throw new NotFoundError('user', userId);
   return rows[0];
+}
+
+/** FR-28: change only the authenticated user's marketing preference. */
+async function updateMarketingOptIn(userId, marketingOptIn) {
+  if (typeof marketingOptIn !== 'boolean') {
+    throw new ValidationError('marketingOptIn must be a boolean.');
+  }
+  const { rows } = await db.query(
+    `UPDATE users SET marketing_opt_in = $2, updated_at = now()
+     WHERE id = $1 AND deleted_at IS NULL
+     RETURNING marketing_opt_in AS "marketingOptIn"`,
+    [userId, marketingOptIn]
+  );
+  if (!rows[0]) throw new NotFoundError('user', userId);
+  return rows[0];
+}
+
+/** FR-28: find eligible buyer/seller recipients without returning their contact details. */
+async function searchAdminMessageRecipients(query) {
+  if (typeof query !== 'string' || query.trim().length < 2 || query.trim().length > 100) {
+    throw new ValidationError('Recipient search must be 2 to 100 characters.');
+  }
+  const pattern = `%${query.trim().replace(/[\\%_]/g, '\\$&')}%`;
+  const { rows } = await db.query(
+    `SELECT u.id AS "userId", u.role,
+            CASE WHEN u.role = 'seller' THEN COALESCE(NULLIF(btrim(sp.display_alias), ''), u.full_name)
+                 ELSE u.full_name END AS "displayName"
+     FROM users u
+     LEFT JOIN seller_profiles sp ON sp.user_id = u.id
+     WHERE u.role IN ('buyer', 'seller')
+       AND u.is_suspended = false AND u.deleted_at IS NULL
+       AND (u.full_name ILIKE $1 ESCAPE '\\'
+         OR u.email ILIKE $1 ESCAPE '\\'
+         OR u.phone ILIKE $1 ESCAPE '\\'
+         OR sp.display_alias ILIKE $1 ESCAPE '\\')
+     ORDER BY "displayName", u.id
+     LIMIT 20`,
+    [pattern]
+  );
+  return rows;
+}
+
+/** FR-28: resolve one active marketplace messaging recipient inside a transaction. */
+async function getAdminMessageRecipient(client, userId) {
+  if (typeof userId !== 'string' || !UUID.test(userId)) {
+    throw new ValidationError('recipientId must be a valid UUID.');
+  }
+  const { rows } = await client.query(
+    `SELECT u.id, u.role, u.full_name, u.email, u.marketing_opt_in,
+            CASE WHEN u.role = 'seller' THEN COALESCE(NULLIF(btrim(sp.display_alias), ''), u.full_name)
+                 ELSE u.full_name END AS display_name
+     FROM users u
+     LEFT JOIN seller_profiles sp ON sp.user_id = u.id
+     WHERE u.id = $1 AND u.role IN ('buyer', 'seller')
+       AND u.is_suspended = false AND u.deleted_at IS NULL
+     FOR SHARE OF u`,
+    [userId]
+  );
+  return rows[0] || null;
+}
+
+/** FR-28: resolve an active Admin who can receive a support reply. */
+async function getActiveAdminMessageParticipant(client, adminId) {
+  const { rows } = await client.query(
+    `SELECT id, email FROM users
+     WHERE id = $1 AND role = 'admin' AND is_suspended = false AND deleted_at IS NULL
+     FOR SHARE`,
+    [adminId]
+  );
+  return rows[0] || null;
 }
 
 /** FR-04: admin-configured list of supported marketplace cities. */
@@ -1667,6 +1740,10 @@ module.exports = {
   lockAccountDeletionUser,
   anonymizeAccountUser,
   getCurrentUser,
+  updateMarketingOptIn,
+  searchAdminMessageRecipients,
+  getAdminMessageRecipient,
+  getActiveAdminMessageParticipant,
   requestEmailVerification,
   confirmEmailVerification,
   requestLoginEmailCode,

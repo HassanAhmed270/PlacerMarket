@@ -1,6 +1,8 @@
 /**
  * FR-51 and FR-77d: notifications persist in their owning service; event listeners
  * enqueue durable work and the worker creates notification rows.
+ * Direct-message email checks read admin message/thread records owned by
+ * adminMessages.service.js and recipient records owned by users.service.js.
  */
 
 const db = require('../db.service');
@@ -196,7 +198,9 @@ async function markRead(notificationId, userId) {
 /** FR-51 and FR-77d: resolve recipients and write rows in the worker's job transaction. */
 async function processNotificationJob(job, transactionDb) {
   const messageEmailCheck = job?.eventName === 'conversation.message_email_check';
-  if (!job || (!NOTIFICATION_EVENTS.includes(job.eventName) && !messageEmailCheck) ||
+  const adminMessageEmailCheck = job?.eventName === events.ADMIN_MESSAGE_EMAIL_CHECK;
+  if (!job || (!NOTIFICATION_EVENTS.includes(job.eventName) &&
+      !messageEmailCheck && !adminMessageEmailCheck) ||
       !job.payload || typeof job.payload !== 'object') {
     throw new TypeError('Unsupported notification job payload.');
   }
@@ -367,6 +371,52 @@ async function processNotificationJob(job, transactionDb) {
     await queue.enqueue(queue.QUEUES.EMAIL, { encryptedPayload }, {
       idempotencyKey: `conversation-unread:${eligible.conversation_id}:${eligible.message_id}`,
       orderingKey: `conversation-email-delivery:${eligible.conversation_id}`,
+      transaction: transactionDb,
+    });
+    return;
+  }
+
+  if (adminMessageEmailCheck) {
+    // Cross-module read: admin_messages/admin_message_threads (owned by adminMessages.service.js)
+    // and users (owned by users.service.js), to resolve the direct-message email recipient.
+    const { rows: eligibleMessages } = await transactionDb.executeSql(
+      `SELECT m.id AS message_id, t.id AS thread_id,
+              CASE WHEN m.sender_id = t.user_id THEN t.admin_id ELSE t.user_id END AS recipient_id,
+              recipient.email
+       FROM admin_messages m
+       JOIN admin_message_threads t ON t.id = m.thread_id
+       JOIN users sender ON sender.id = m.sender_id
+       JOIN users recipient
+         ON recipient.id = CASE WHEN m.sender_id = t.user_id THEN t.admin_id ELSE t.user_id END
+       WHERE t.id = $1 AND m.id = $2 AND m.read_at IS NULL
+         AND (m.sender_id = t.user_id OR sender.role = 'admin')
+         AND recipient.is_suspended = false AND recipient.deleted_at IS NULL
+         AND m.created_at <= now() - interval '15 minutes'`,
+      [job.payload.threadId, job.payload.messageId]
+    );
+    const eligible = eligibleMessages[0];
+    if (!eligible?.email) return;
+    const { rows: throttleRows } = await transactionDb.executeSql(
+      `INSERT INTO admin_message_email_throttles (thread_id, last_queued_at, last_message_id)
+       VALUES ($1, now(), $2)
+       ON CONFLICT (thread_id) DO UPDATE
+       SET last_queued_at = EXCLUDED.last_queued_at,
+           last_message_id = EXCLUDED.last_message_id
+       WHERE admin_message_email_throttles.last_queued_at <= now() - interval '1 hour'
+       RETURNING thread_id`,
+      [eligible.thread_id, eligible.message_id]
+    );
+    if (!throttleRows[0]) return;
+    const baseUrl = (process.env.PUBLIC_BASE_URL || 'http://localhost:5173').replace(/\/+$/, '');
+    const href = `${baseUrl}/inbox/team/${encodeURIComponent(eligible.thread_id)}`;
+    const encryptedPayload = encryptEmailPayload({
+      to: eligible.email,
+      subject: 'You have a new message from Poshaak',
+      text: `You have a new message from Poshaak. Open your inbox: ${href}`,
+    });
+    await queue.enqueue(queue.QUEUES.EMAIL, { encryptedPayload }, {
+      idempotencyKey: `admin-message-email:${eligible.thread_id}:${eligible.message_id}`,
+      orderingKey: `admin-message-email-delivery:${eligible.thread_id}`,
       transaction: transactionDb,
     });
     return;

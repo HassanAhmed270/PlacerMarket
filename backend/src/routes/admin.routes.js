@@ -56,6 +56,120 @@ function refundBody(body) {
   return body && typeof body === 'object' && !Array.isArray(body) ? body : {};
 }
 
+function validateMessageFields(body, fields) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).some((key) => !fields.includes(key))) {
+    throw new ValidationError('The message request contains unsupported fields.');
+  }
+}
+
+router.get(
+  '/messages',
+  noStoreOrderResponses,
+  requirePermission('message.send'),
+  limiters.adminOps,
+  async (req, res) => {
+    validateMessageFields(req.query, ['includeArchived']);
+    if (req.query.includeArchived !== undefined &&
+        !['true', 'false'].includes(req.query.includeArchived)) {
+      throw new ValidationError('includeArchived must be true or false.');
+    }
+    res.json(await admin.getAdminMessageInbox({
+      includeArchived: req.query.includeArchived === 'true',
+    }));
+  }
+);
+
+router.post(
+  '/messages/recipients/search',
+  noStoreOrderResponses,
+  requirePermission('message.send'),
+  limiters.adminOps,
+  async (req, res) => {
+    validateMessageFields(req.body, ['query']);
+    res.json(await admin.searchAdminMessageRecipients(req.body.query));
+  }
+);
+
+router.get(
+  '/messages/announcement-count',
+  noStoreOrderResponses,
+  requirePermission('message.send'),
+  limiters.adminOps,
+  async (req, res) => {
+    validateMessageFields(req.query, ['audience', 'category']);
+    res.json(await admin.getAdminAnnouncementRecipientCount(req.query.audience, req.query.category));
+  }
+);
+
+router.post(
+  '/messages/direct',
+  noStoreOrderResponses,
+  requirePermission('message.send'),
+  limiters.adminOps,
+  async (req, res) => {
+    validateMessageFields(req.body, ['recipientId', 'category', 'subject', 'body', 'orderId']);
+    res.status(201).json(await admin.sendAdminDirectMessage(req.user.id, req.body));
+  }
+);
+
+router.post(
+  '/messages/announcements',
+  noStoreOrderResponses,
+  requirePermission('message.send'),
+  limiters.adminOps,
+  async (req, res) => {
+    validateMessageFields(req.body, ['audience', 'category', 'subject', 'body', 'stepUpGrant']);
+    res.status(201).json(await admin.sendAdminAnnouncement(
+      req.user.id, req.authSessionId, req.body
+    ));
+  }
+);
+
+router.get(
+  '/messages/threads/:threadId',
+  noStoreOrderResponses,
+  requirePermission('message.send'),
+  limiters.adminOps,
+  async (req, res) => {
+    res.json(await admin.getAdminMessageThread(req.params.threadId, req.user.id));
+  }
+);
+
+router.post(
+  '/messages/threads/:threadId/replies',
+  noStoreOrderResponses,
+  requirePermission('message.send'),
+  limiters.adminOps,
+  async (req, res) => {
+    validateMessageFields(req.body, ['body']);
+    res.status(201).json(await admin.replyToAdminMessageThread(
+      req.params.threadId, req.user.id, req.body.body
+    ));
+  }
+);
+
+router.patch(
+  '/messages/threads/:threadId/archive',
+  noStoreOrderResponses,
+  requirePermission('message.send'),
+  limiters.adminOps,
+  async (req, res) => {
+    validateMessageFields(req.body, []);
+    res.json(await admin.archiveAdminMessageThread(req.params.threadId, req.user.id));
+  }
+);
+
+router.get(
+  '/messages/announcements/:announcementId',
+  noStoreOrderResponses,
+  requirePermission('message.send'),
+  limiters.adminOps,
+  async (req, res) => {
+    res.json(await admin.getAdminAnnouncement(req.params.announcementId));
+  }
+);
+
 router.get(
   '/orders/:orderId/refundable-balance',
   noStoreOrderResponses,

@@ -21,6 +21,12 @@ const ADMIN_GROUPS = [
     ],
   },
   {
+    label: 'Support',
+    links: [
+      { label: 'Messages', href: '/admin/messages', permission: 'message.send' },
+    ],
+  },
+  {
     label: 'Orders & money',
     links: [
       { label: 'Orders', href: '/admin/orders', permission: 'order.view_admin' },
