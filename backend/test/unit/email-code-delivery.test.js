@@ -9,12 +9,19 @@ const { encryptEmailPayload, decryptEmailPayload } = require('../../src/lib/emai
 const { hashCode, equalHash, reserveAddressSend, emailVerificationLocked } = require('../../src/lib/emailCodeDelivery');
 
 const secret = 'test-secret-material-that-is-at-least-32-bytes';
+const previousResendSeconds = process.env.EMAIL_CODE_RESEND_SECONDS;
 
 describe('FR-83d: email-code safety and delivery', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.EMAIL_QUEUE_ENCRYPTION_SECRET = secret;
     process.env.JWT_ACCESS_SECRET = secret;
+    process.env.EMAIL_CODE_RESEND_SECONDS = '60';
+  });
+
+  afterAll(() => {
+    if (previousResendSeconds === undefined) delete process.env.EMAIL_CODE_RESEND_SECONDS;
+    else process.env.EMAIL_CODE_RESEND_SECONDS = previousResendSeconds;
   });
 
   test('FR-83d: queued email payload encrypts the six-digit code at rest', () => {
